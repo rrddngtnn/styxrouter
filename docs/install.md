@@ -38,6 +38,25 @@ container network before starting on a reachable host. `HOST` does not change
 the native entrypoint's binding. Set `PORT` if the default `20128` is occupied.
 For remote use, read [reverse proxy configuration](reverse-proxy-origin-security.md).
 
+## Running with Node.js (optional)
+
+Bun 1.4.3 is the primary runtime, but the server can also run on Node.js
+(`>=22.22.2 <23` or `>=24.0.0 <27`) using Node's built-in `node:sqlite` driver
+and `@hono/node-server`. This is useful on `x86-64-v1` CPUs without SSE4.2
+(such as older Core 2 Duo hardware or baseline virtual machines) where Bun
+cannot start.
+
+```sh
+npm --prefix apps/server install --omit=dev --omit=optional
+npm run server:start:node
+```
+
+`server:start:node` runs `node --env-file-if-exists=.env --import tsx bin/styxrouter.ts`
+from `apps/server`. Passing `--omit=optional` avoids optional native packages
+whose prebuilt binaries may require newer CPU instructions. On low-RAM hosts,
+build `apps/panel/dist` on another machine and copy it into `apps/server/panel`
+rather than running Vite locally.
+
 ## First connection
 
 1. Sign in to the panel with the bootstrap password.

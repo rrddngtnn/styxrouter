@@ -54,6 +54,7 @@
   "license": "SEE LICENSE IN licenses/README.md",
   "scripts": {
     "start": "bun server/styx.ts",
+    "start:node": "node --env-file-if-exists=.env --import tsx bin/styxrouter.ts",
     "test": "bun scripts/test-isolated.ts",
     "typecheck": "bun --bun tsc --noEmit",
     "test:py": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
@@ -62,6 +63,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1112.0",
+    "@hono/node-server": "^2.1.5",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@toon-format/toon": "^4.1.1",
     "axios": "^1.21.1",
