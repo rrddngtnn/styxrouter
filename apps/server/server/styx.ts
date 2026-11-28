@@ -61,7 +61,9 @@ function ensureTranslators() {
   return translatorsReady;
 }
 
-app.get("/api/health", (c) => c.json({ ok: true, host: "hono-bun", version: "styx-0.1" }));
+const runtimeHost = process.versions.bun ? "hono-bun" : "hono-node";
+
+app.get("/api/health", (c) => c.json({ ok: true, host: runtimeHost, version: "styx-0.1" }));
 
 // Dashboard health card expects uptime + version
 app.get("/api/health/ping", (c) =>
@@ -584,7 +586,7 @@ const panelRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../panel");
 app.use("/panel/*", servePanel(panelRoot));
 
 const port = Number(process.env.PORT || 20128);
-console.log(`StyxRouter :${port} (Hono+Bun)`);
+console.log(`StyxRouter :${port} (${process.versions.bun ? "Hono+Bun" : "Hono+Node"})`);
 
 // ---------------------------------------------------------------------------
 // Proactive token health (closes the gap from the host swap): the old
@@ -649,8 +651,16 @@ void (async () => {
 // addresses when IPv6 is enabled on the host).
 export default {
   port, hostname: "0.0.0.0",
-  fetch(request: Request, server?: { requestIP?(request: Request): { address: string } | null; timeout?(request: Request, seconds: number): void }) {
+  fetch(
+    request: Request,
+    server?: {
+      requestIP?(request: Request): { address: string } | null;
+      timeout?(request: Request, seconds: number): void;
+      incoming?: { socket?: { remoteAddress?: string } };
+    }
+  ) {
     extendQuotaSyncTimeout(request, server);
-    return app.fetch(request, { peerAddress: server?.requestIP?.(request)?.address });
+    const peerAddress = server?.requestIP?.(request)?.address ?? server?.incoming?.socket?.remoteAddress;
+    return app.fetch(request, { peerAddress });
   },
 };
