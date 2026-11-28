@@ -1204,5 +1204,17 @@
     ],
     "reason": "Reviewed public upstream attribution; preserve required lineage and licence references.",
     "blob": "075256c740f0862ea7520c808152da081830d4cb"
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "README.md",
+    "surface": "historical_file",
+    "sha256": "b7e596c0afd91c449fb2bc4ca301f67948ddeee7170c7fef21cc547097130361",
+    "lines": [
+      135,
+      135
+    ],
+    "reason": "Reviewed public upstream attribution; preserve required lineage and licence references.",
+    "blob": "20d7149ba0134980ef79d360d402a2af5ef08215"
   }
 ]
