@@ -21,6 +21,7 @@ import {
   getPresetCostModelRows,
 } from "@/lib/db/usageAnalytics";
 import { getFallbackStats, getErrorTypeBreakdown } from "@/lib/db/callLogStats";
+import { getOpenDbInstance } from "@/lib/db/core";
 import { buildByProviderRows } from "@/lib/usage/providerDisplayNames";
 import { toNumber } from "@/shared/utils/numeric";
 
@@ -60,6 +61,26 @@ function getRangeStartIso(range: string): string | null {
 }
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// Aggregation over retained raw usage rows is expensive on low-power hosts.
+// Cache the final JSON for a short window, keyed by both query string and a
+// cheap SQLite change fingerprint so any usage write invalidates immediately.
+const ANALYTICS_CACHE_TTL_MS = 30_000;
+const ANALYTICS_CACHE_MAX_ENTRIES = 32;
+type AnalyticsCacheEntry = { fingerprint: string; expires: number; body: unknown };
+const analyticsCache = new Map<string, AnalyticsCacheEntry>();
+
+function analyticsFingerprint(): string {
+  const db = getOpenDbInstance();
+  if (!db) return "no-db";
+  try {
+    const dataVersion = Number((db.prepare("PRAGMA data_version").get() as any)?.data_version ?? 0);
+    const totalChanges = Number((db.prepare("SELECT total_changes() AS n").get() as any)?.n ?? 0);
+    return `${dataVersion}:${totalChanges}`;
+  } catch {
+    return "unknown";
+  }
+}
 
 type PricingByProvider = Record<string, Record<string, Record<string, unknown>>>;
 type UsageCostRow = {
@@ -334,6 +355,13 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const cacheKey = `${new URL(request.url).pathname}?${searchParams.toString()}`;
+    const now = Date.now();
+    const cached = analyticsCache.get(cacheKey);
+    if (cached && cached.expires > now && cached.fingerprint === analyticsFingerprint()) {
+      return Response.json(cached.body, { headers: { "X-StyxRouter-Analytics-Cache": "hit" } });
+    }
+
     const range = searchParams.get("range") || "30d";
     const provider = searchParams.get("provider") || null;
     const startDate = searchParams.get("startDate") || undefined;
@@ -945,6 +973,16 @@ export async function GET(request: Request) {
 
       analytics.presetSummaries = presetSummaries;
     }
+
+    if (analyticsCache.size >= ANALYTICS_CACHE_MAX_ENTRIES) {
+      const oldest = analyticsCache.keys().next().value;
+      if (oldest !== undefined) analyticsCache.delete(oldest);
+    }
+    analyticsCache.set(cacheKey, {
+      fingerprint: analyticsFingerprint(),
+      expires: Date.now() + ANALYTICS_CACHE_TTL_MS,
+      body: analytics,
+    });
 
     return Response.json(analytics);
   } catch (error) {
