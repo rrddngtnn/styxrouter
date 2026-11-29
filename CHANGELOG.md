@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| [v0.4.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.2) | 2026-11-30 | Analytics response cache with SQLite change-fingerprint invalidation |
 | [v0.4.1](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.1) | 2026-11-29 | Empty-stream pre-header guard and `[DONE]` error ordering, plus optional Node.js runtime support |
 | [v0.4.0](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.0) | 2026-11-27 | Unified panel workspaces, catalog effort contract, Antigravity signature scoping, and security updates |
 | [v0.3.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.3.2) | 2026-11-14 | Provider policy and quota workspaces |
