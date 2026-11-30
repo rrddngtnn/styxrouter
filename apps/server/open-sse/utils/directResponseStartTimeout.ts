@@ -5,7 +5,7 @@ type DirectFetch = (
   options: DirectFetchOptions
 ) => Promise<Response>;
 
-const DEFAULT_DIRECT_HEADERS_TIMEOUT_MS = 30_000;
+const DEFAULT_DIRECT_HEADERS_TIMEOUT_MS = 180_000;
 const DIRECT_RESPONSE_START_TIMEOUT_CODE = "DIRECT_RESPONSE_START_TIMEOUT";
 
 export function resolveDirectHeadersTimeoutMs(
