@@ -732,6 +732,8 @@ export function createSSEStream(options: StreamOptions = {}) {
   let passthroughHasToolCalls = false;
   /** Passthrough: whether a chunk with non-null finish_reason was seen (#7800) */
   let passthroughSawFinishReason = false;
+  /** Translate (OpenAI CC shape): whether a chunk with non-null finish_reason was emitted */
+  let translatedSawFinishReason = false;
   /** Passthrough: accumulate tool_calls deltas for call log responseBody */
   const passthroughToolCalls = new Map<string, ToolCall>();
   let passthroughToolCallSeq = 0;
@@ -1037,6 +1039,13 @@ export function createSSEStream(options: StreamOptions = {}) {
 
     const isFinishChunk =
       itemSanitized.type === "message_delta" || itemSanitized.choices?.[0]?.finish_reason;
+    if (
+      sourceFormat === FORMATS.OPENAI &&
+      !isResponsesEvent &&
+      itemSanitized.choices?.[0]?.finish_reason != null
+    ) {
+      translatedSawFinishReason = true;
+    }
     if (
       state?.finishReason &&
       isFinishChunk &&
@@ -2810,6 +2819,38 @@ export function createSSEStream(options: StreamOptions = {}) {
            * The usage buffer (state.usage) accumulates across chunks and is only
            * emitted once at stream end when merged into the final translated chunk.
            */
+
+          // Mirror #7800 for translate mode: if upstream closed an OpenAI Chat
+          // Completions stream after emitting chunks without ever sending a
+          // finish_reason (e.g. mid-stream safety cutoff or premature EOF),
+          // synthesize a terminal finish_reason chunk before `data: [DONE]` so
+          // strict OpenAI clients do not reject the stream with
+          // "OpenAI Chat stream ended without finish_reason".
+          if (
+            !doneSent &&
+            shouldEmitDoneTerminator &&
+            sourceFormat === FORMATS.OPENAI &&
+            forwardedValuableChunk &&
+            !translatedSawFinishReason
+          ) {
+            const fallbackFinishReason =
+              typeof state?.finishReason === "string" && state.finishReason
+                ? state.finishReason
+                : state?.toolCalls?.size
+                  ? "tool_calls"
+                  : "stop";
+            if (state) state.finishReason = fallbackFinishReason;
+            const syntheticFinishChunk = buildSyntheticChatChunk(
+              state?.messageId ? `chatcmpl-${state.messageId}` : null,
+              (typeof state?.model === "string" && state.model) || model,
+              {},
+              fallbackFinishReason
+            );
+            if (state?.usage) {
+              syntheticFinishChunk.usage = state.usage;
+            }
+            emitTranslatedClientItem(controller, syntheticFinishChunk);
+          }
 
           // Send [DONE] (only if not already sent during transform)
           if (!doneSent) {
