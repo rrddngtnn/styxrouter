@@ -43,7 +43,21 @@ export function Keys() {
   const rows = state.status === "ok" ? state.data.keys ?? [] : [];
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  async function closeCreate() {
+    if (busy !== null) return;
+    if (name.trim() && !await confirmation.confirm({
+      title: tr("Discard unsaved changes?"),
+      description: tr("The unsaved API key draft will be lost."),
+      resource: tr("New API key"),
+      action: tr("Discard changes"),
+      danger: true,
+    })) return;
+    setCreating(false);
+    setName("");
+  }
   const [editing, setEditing] = useState<KeyRow | null>(null);
+  const canCloseEditor = useRef<() => Promise<boolean>>(async () => true);
+  const closeEditor = async () => { if (await canCloseEditor.current()) setEditing(null); };
   const [secret, setSecret] = useState<{ title: string; key: string } | null>(null);
   useEffect(() => {
     const hide = () => { if (document.hidden) setSecret(null); };
@@ -151,8 +165,7 @@ export function Keys() {
       <Modal
         open={creating}
         onOpenChange={(open) => {
-          setCreating(open);
-          if (!open) setName("");
+          if (!open) void closeCreate();
         }}
         title={tr("Create API key")}
         description={tr("Issue a new Bearer token for inference clients (/v1/chat/completions, /v1/messages, /v1/responses).")}
@@ -173,7 +186,7 @@ export function Keys() {
             <button type="submit" className="btn-add" disabled={busy !== null || !name.trim()}>
               {busy === "create" ? "…" : "Create key"}
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setCreating(false)}>
+            <button type="button" className="btn-ghost" onClick={() => void closeCreate()}>
               {t("Cancel")}
             </button>
           </div>
@@ -183,7 +196,7 @@ export function Keys() {
       <Modal
         open={editing !== null}
         onOpenChange={(open) => {
-          if (!open) setEditing(null);
+          if (!open) void closeEditor();
         }}
         title={tr("Edit API key — {0}", {0: String(editing?.name ?? "")})}
         description={tr("Configure rate limits and optional model restrictions for this key.")}
@@ -191,6 +204,7 @@ export function Keys() {
         {editing && (
           <KeyEditor
             row={editing}
+            closeGuard={canCloseEditor}
             onSaved={() => {
               toast.success(`Updated key “${editing.name}”`);
               state.reload();
@@ -348,7 +362,7 @@ export function Keys() {
 
 const toLimit = (v: string) => (v.trim() === "" ? null : Number(v));
 
-function KeyEditor({ row, onSaved, onClose }: { row: KeyRow; onSaved: () => void; onClose: () => void }) {
+function KeyEditor({ row, onSaved, onClose, closeGuard }: { row: KeyRow; onSaved: () => void; onClose: () => void; closeGuard: React.RefObject<() => Promise<boolean>> }) {
   const tr = useTranslator();
   const { t } = usePreferences();
   const [name, setName] = useState(row.name ?? "");
@@ -362,6 +376,20 @@ function KeyEditor({ row, onSaved, onClose }: { row: KeyRow; onSaved: () => void
   const [models, setModels] = useState((row.allowedModels ?? []).join("\n"));
   const [addedModel, setAddedModel] = useState("");
   const { busy, error, run } = useAction(onSaved);
+  const confirmation = useConfirmation();
+  const snapshot = JSON.stringify([name, perDay, perMinute, noLog, usageLimitEnabled, dailyUsd, weeklyUsd, connections, models, addedModel]);
+  const initialSnapshot = useRef(snapshot);
+  const canClose = async () => busy === null && (snapshot === initialSnapshot.current || await confirmation.confirm({
+    title: tr("Discard unsaved changes?"),
+    description: tr("Unsaved key settings will be lost."),
+    resource: `${row.name ?? "API key"} / ${row.id}`,
+    action: tr("Discard changes"),
+    danger: true,
+  }));
+  useEffect(() => {
+    closeGuard.current = canClose;
+    return () => { closeGuard.current = async () => true; };
+  });
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -383,6 +411,7 @@ function KeyEditor({ row, onSaved, onClose }: { row: KeyRow; onSaved: () => void
 
   return (
     <form className="stack-form" onSubmit={save}>
+      {confirmation.dialog}
       <label>
         {t("Name")}
         <input type="text" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />
@@ -441,7 +470,7 @@ function KeyEditor({ row, onSaved, onClose }: { row: KeyRow; onSaved: () => void
         <button type="submit" className="btn-add" disabled={busy !== null || !name.trim()}>
           {busy ? "…" : tr("Save changes")}
         </button>
-        <button type="button" className="btn-ghost" onClick={onClose}>
+        <button type="button" className="btn-ghost" onClick={async () => { if (await canClose()) onClose(); }}>
           {t("Cancel")}
         </button>
       </div>

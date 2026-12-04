@@ -878,9 +878,11 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
 
   useEffect(() => { onDirtyChange?.(!!proxyUrl || !!targetId); }, [proxyUrl, targetId, onDirtyChange]);
 
+  const bindingUnavailable = busy || state.status !== "ok" || state.stale || state.pending;
+
   async function saveProxy(e: React.FormEvent) {
     e.preventDefault();
-    if (level !== "global" && !targetId.trim()) return;
+    if (bindingUnavailable || (level !== "global" && !targetId.trim())) return;
     setBusy(true);
     try {
       await api.put("/api/proxies/config", {
@@ -900,6 +902,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
   }
 
   async function clearScope(scopeLevel: "global" | "provider" | "key", id: string | null) {
+    if (bindingUnavailable) return;
     setBusy(true);
     try {
       await api.put("/api/proxies/config", { level: scopeLevel, id, proxyUrl: null });
@@ -929,7 +932,8 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
 
       {state.status === "loading" && <p role="status">{tr("Loading proxy bindings…")}</p>}
       {state.status === "error" && <p role="alert" className="bad">{state.error.message} <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Retry")}</button></p>}
-      <button type="button" className="btn-ghost" disabled={busy} onClick={state.reload}>{tr("Reload bindings")}</button>
+      {state.stale && <ReadFreshness resource="Outbound proxies" state={state} />}
+      <button type="button" className="btn-ghost" disabled={busy || state.pending} onClick={state.reload}>{tr("Reload bindings")}</button>
       <p className="muted">{tr("Stored global, provider and account-connection bindings; not client API keys. Effective egress also depends on global disable, explicit Proxy Off, client-key gates, registry or legacy bindings, combo selection and automatic fallback.")}</p>
       <form onSubmit={saveProxy} className="stack-form" style={{ marginBottom: 16 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
@@ -974,7 +978,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
           <button
             type="submit"
             className="btn-add"
-            disabled={busy || !proxyUrl.trim() || (level !== "global" && !targetId.trim())}
+            disabled={bindingUnavailable || !proxyUrl.trim() || (level !== "global" && !targetId.trim())}
           >
             <span>{tr("Assign proxy")}</span>
           </button>
@@ -992,7 +996,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
                   {data.global.host}:{data.global.port}
                 </code>
               </span>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => void clearScope("global", null)}>
+              <button type="button" className="btn-ghost" disabled={bindingUnavailable} onClick={() => void clearScope("global", null)}>
                 {tr("Remove")}
               </button>
             </div>
@@ -1006,7 +1010,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
                   {p.host}:{p.port}
                 </code>
               </span>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => void clearScope("provider", provId)}>
+              <button type="button" className="btn-ghost" disabled={bindingUnavailable} onClick={() => void clearScope("provider", provId)}>
                 {tr("Remove")}
               </button>
             </div>
@@ -1020,7 +1024,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
                   {p.host}:{p.port}
                 </code>
               </span>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => void clearScope("key", connId)}>
+              <button type="button" className="btn-ghost" disabled={bindingUnavailable} onClick={() => void clearScope("key", connId)}>
                 {tr("Remove")}
               </button>
             </div>

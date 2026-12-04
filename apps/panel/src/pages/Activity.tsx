@@ -1,7 +1,11 @@
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Play, Radio, RefreshCw, Terminal } from "lucide-react";
+import { useFilterQuery } from "../lib/filter-query.ts";
 import { useSearchParams } from "react-router-dom";
+import { pollEligible } from "../lib/polling.ts";
+
+const activityQuery = { errors: ["true"], limit: ["100", "250", "500"] };
 import { toast } from "sonner";
 import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
@@ -56,9 +60,11 @@ export interface CallLog {
 
 export function Activity() {
   const tr = useTranslator();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [limit, setLimit] = useState(250);
-  const [onlyErrors, setOnlyErrors] = useState(() => searchParams.get("errors") === "true");
+  const query = useFilterQuery(activityQuery, { errors: "false", limit: "250" });
+  const limit = Number(query.values.limit);
+  const onlyErrors = query.values.errors === "true";
+  const [searchParams] = useSearchParams();
+  // Dashboard model links seed the search; edits stay local to Activity.
   const [q, setQ] = useState(() => searchParams.get("q") ?? "");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -69,22 +75,18 @@ export function Activity() {
   const [dryRunBusy, setDryRunBusy] = useState(false);
 
   const toggleErrors = (checked: boolean) => {
-    setOnlyErrors(checked);
     setPage(1);
-    const next = new URLSearchParams(searchParams);
-    if (checked) next.set("errors", "true");
-    else next.delete("errors");
-    setSearchParams(next, { replace: true });
+    query.commit({ errors: String(checked) }, true);
   };
 
   const state = useFetch<CallLog[]>(`/api/usage/call-logs?limit=${limit}`);
   useEffect(() => {
-    if (!liveTail) return;
+    if (!liveTail || workspaceTab !== "logs" || state.pending) return;
     const timer = setInterval(() => {
-      state.reload();
+      if (pollEligible({ enabled: liveTail, visible: document.visibilityState === "visible", active: workspaceTab === "logs", pending: state.pending })) state.reload();
     }, 3000);
     return () => clearInterval(timer);
-  }, [liveTail, state.reload]);
+  }, [liveTail, workspaceTab, state.pending, state.reload]);
   const provs = useFetch<{ providers?: { id: string; name?: string }[] }>("/api/providers");
   const nodes = useFetch<{ nodes?: { id: string; name: string; prefix: string | null }[] }>("/api/provider-nodes");
   const providerNames = useMemo(() => {
@@ -187,7 +189,7 @@ export function Activity() {
         <select
           value={limit}
           onChange={(e) => {
-            setLimit(Number(e.target.value));
+            query.commit({ limit: e.target.value }, true);
             setPage(1);
           }}
           aria-label={tr("Fetch window")}

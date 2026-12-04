@@ -1,18 +1,19 @@
 import { useTranslator } from "../lib/useTranslator.ts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "../lib/api.ts";
 import { int, num, pctText, ms, usd, when } from "../lib/format.ts";
 import { accountProblem, type Analytics, type Connection, type ProviderInfo } from "../lib/types.ts";
+import { ReadFreshness } from "../components/OperationalUI";
 import { useFetch } from "../lib/useFetch.ts";
 import { useNow } from "../lib/useNow.ts";
 import { providerHealth } from "./dashboard-data.ts";
 import { TrafficGraph, type ChartMetric } from "./dashboard-traffic.tsx";
 import "./dashboard.css";
 
-type State<T> = { status: string; data?: T | null; error?: Error | null };
+type State<T> = { status: string; data?: T | null; error?: Error | null; stale?: boolean; pending?: boolean };
 interface Log { id: string; timestamp: string; model?: string; status?: number; duration?: number; error?: string | null }
 interface Props {
   range: string; onRange: (range: string) => void; now: number;
@@ -48,6 +49,8 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
   const tr = useTranslator();
   const [metric, setMetric] = useState<ChartMetric>("requests");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const actionLock = useRef(false);
+  const actionsDisabled = busyId !== null || conns.status !== "ok" || conns.stale || conns.pending;
   const accounts = conns.data?.connections ?? [];
   const names = new Map((provs.data?.providers ?? []).map(p => [p.id, p.name ?? p.id]));
   for (const n of nodes?.data?.nodes ?? []) {
@@ -60,6 +63,8 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
   const maxModelReqs = Math.max(1, ...topModels.map(m => m.requests));
 
   async function releaseCooldown(id: string) {
+    if (actionsDisabled || actionLock.current) return;
+    actionLock.current = true;
     setBusyId(id);
     try {
       await api.post(`/api/connections/${encodeURIComponent(id)}/release-cooldown`);
@@ -68,11 +73,14 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      actionLock.current = false;
       setBusyId(null);
     }
   }
 
   async function testAccount(id: string) {
+    if (actionsDisabled || actionLock.current) return;
+    actionLock.current = true;
     setBusyId(id);
     try {
       const res = await api.post<{ ok: boolean; error?: string | null }>(`/api/connections/${encodeURIComponent(id)}/test`);
@@ -82,6 +90,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      actionLock.current = false;
       setBusyId(null);
     }
   }
@@ -90,12 +99,12 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
     <div className="section-head">
       <div>
         <h1 style={{ marginBottom: 4 }}>{tr("Overview")}</h1>
-        {health.status !== "ok" || !health.data?.ok ? (
-          <span className={health.status === "ok" ? "bad" : "muted"}>
-            {health.status === "ok" ? tr("Gateway unhealthy") : tr("Gateway status unavailable")}
+        {health.status !== "ok" || health.stale || !health.data?.ok ? (
+          <span className={health.status === "ok" && !health.stale ? "bad" : "muted"}>
+            {health.status === "ok" && !health.stale ? tr("Gateway unhealthy") : tr("Gateway status unavailable")}
           </span>
         ) : (
-          <p className="muted" style={{ margin: 0 }}>{tr("Real-time gateway throughput, upstream account pools, and live model dispatch.")}</p>
+          <p className="muted" style={{ margin: 0 }}>{tr("Process reachable")}. {tr("Historical traffic and credential checks; inference is verified separately.")}</p>
         )}
       </div>
       <div className="row-actions">
@@ -115,6 +124,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
       </div>
     </div>
     {health.status === "error" && statusMessage(health)}
+    {health.stale && <ReadFreshness resource="Process health" state={health} />}
     <dl className="dashboard-summary">
       <div><dt>{tr("Requests ·")} {range}</dt><dd>{summary ? int(summary.totalRequests) : "—"}</dd><small className="muted">{summary ? tr("{0} est. cost", {0: String(usd(summary.totalCost))}) : "\u00a0"}</small></div>
       <div><dt>{tr("Tokens")}</dt><dd>{summary ? num(summary.totalTokens) : "—"}</dd><small className="muted">{summary ? tr("{0} in · {1} out", {0: String(num(summary.promptTokens)),1: String(num(summary.completionTokens))}) : "\u00a0"}</small></div>
@@ -129,7 +139,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
           <div className="row-actions">
             <div className="seg" role="group" aria-label={tr("Chart metric")}>
               {(["requests", "totalTokens", "cost"] as const).map(m => (
-                <button key={m} type="button" className={metric === m ? "seg-on" : ""} onClick={() => setMetric(m)}>
+                <button key={m} type="button" aria-pressed={metric === m} className={metric === m ? "seg-on" : ""} onClick={() => setMetric(m)}>
                   {tr(m === "totalTokens" ? "tokens" : m)}
                 </button>
               ))}
@@ -137,14 +147,16 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
             <Link to="/usage">{tr("Usage report →")}</Link>
           </div>
         </div>
+        {stats.stale && <ReadFreshness resource="Traffic" state={stats} />}
         {stats.status === "ok" ? <TrafficGraph days={stats.data?.dailyTrend ?? []} metric={metric} /> : statusMessage(stats)}
       </section>
       <section className="dashboard-region">
-        <div className="section-head"><h2>{tr("Provider health")}</h2><Link to="/providers">{tr("Manage →")}</Link></div>
+        <div className="section-head"><h2>{tr("Credential checks")}</h2><Link to="/providers">{tr("Manage →")}</Link></div>
+        {conns.stale && <ReadFreshness resource="Provider accounts" state={conns} />}
         {conns.status !== "ok" ? statusMessage(conns) : pools.length ? (
           <ul className="dashboard-list">
             {pools.map(pool => {
-              const pct = pool.active > 0 ? Math.round(((pool.healthy + pool.unchecked) / pool.active) * 100) : 0;
+              const pct = pool.active > 0 ? Math.round((pool.healthy / pool.active) * 100) : 0;
               const barTone = pool.problems ? "bad" : pool.healthy > 0 ? "ok" : pool.unchecked > 0 ? "warn" : "ok";
               return (
                 <li key={pool.id}>
@@ -153,10 +165,10 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
                     <small>{pool.active}/{pool.total} {tr("enabled")}</small>
                   </div>
                   <span className={pool.problems ? "bad" : "muted"}>
-                    {pool.healthy} {tr("checked healthy ·")} {pool.unchecked} {tr("unchecked")}{pool.problems ? ` · ${pool.problems} ${tr("problems")}` : ""}
+                    {pool.healthy} {tr("credential checks passed ·")} {pool.unchecked} {tr("unchecked")}{pool.problems ? ` · ${pool.problems} ${tr("problems")}` : ""}
                   </span>
                   <div className="meter" style={{ marginTop: 4 }}>
-                    <div className={`meter-fill ${barTone}`} style={{ width: `${pool.active === 0 ? 0 : Math.max(8, pct)}%` }} />
+                    <div className={`meter-fill ${barTone}`} style={{ width: `${pct}%` }} />
                   </div>
                 </li>
               );
@@ -168,6 +180,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
     <div className="dashboard-secondary">
       <section className="dashboard-region">
         <div className="section-head"><h2>{tr("Recent activity")}</h2><Link to="/activity?errors=true">{tr("View errors →")}</Link></div>
+        {logs.stale && <ReadFreshness resource="Recent activity" state={logs} />}
         {logs.status !== "ok" ? statusMessage(logs) : logs.data?.length ? (
           <ul className="dashboard-list">
             {logs.data.slice(0, 6).map(log => (
@@ -220,8 +233,8 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
                 <div className="section-head" style={{ marginBottom: 2 }}>
                   <Link to={`/providers/${encodeURIComponent(account.provider)}`}>{account.name ?? account.id}</Link>
                   <div className="row-actions" style={{ gap: 4 }}>
-                    <button type="button" className="btn-ghost" style={{ padding: "2px 7px", fontSize: 14 }} disabled={busyId !== null} onClick={() => void releaseCooldown(account.id)}>{tr("Clear")}</button>
-                    <button type="button" className="btn-ghost" style={{ padding: "2px 7px", fontSize: 14 }} disabled={busyId !== null} onClick={() => void testAccount(account.id)}>{tr("Test")}</button>
+                    <button type="button" className="btn-ghost" style={{ padding: "2px 7px", fontSize: 14 }} disabled={actionsDisabled} onClick={() => void releaseCooldown(account.id)}>{tr("Clear")}</button>
+                    <button type="button" className="btn-ghost" style={{ padding: "2px 7px", fontSize: 14 }} disabled={actionsDisabled} onClick={() => void testAccount(account.id)}>{tr("Test")}</button>
                   </div>
                 </div>
                 <span className="bad">{reason}</span>

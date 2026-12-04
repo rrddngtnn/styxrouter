@@ -325,10 +325,16 @@ export function buildTunnelSnippets(
   localPort: string,
   publicHost: string,
   sshTarget: string,
+  options?: { sshPort: string; remotePort: string },
 ): { title: string; file: string; body: string }[] {
   const port = localPort.trim() || "20128";
   const host = publicHost.trim() || "styx.example.com";
   const ssh = sshTarget.trim() || "user@your-vps-ip";
+  const sshPort = options?.sshPort ?? "22";
+  const remotePort = options?.remotePort ?? port;
+  for (const value of [sshPort, remotePort]) {
+    if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) throw new Error("Port must be an integer from 1 to 65535.");
+  }
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error("Port must be an integer from 1 to 65535.");
   const hostname = /^(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$/;
   if (["cloudflared", "tailscale", "caddy"].includes(mode) && (!hostname.test(host) || host.split(".").some(label => !label || label.length > 63 || label.startsWith("-") || label.endsWith("-")))) throw new Error("Enter a DNS hostname only (no scheme, port, or path).");
@@ -353,12 +359,12 @@ export function buildTunnelSnippets(
         {
           title: "Foreground SSH local port-forward (run on your laptop; Ctrl-C to stop)",
           file: "bash / zsh",
-          body: `ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:${port}:127.0.0.1:${port} ${ssh}\n\n# Now point local Claude Code / Codex / OpenCode at:\n# http://127.0.0.1:${port}`,
+          body: `ssh -N ${options ? `-p ${sshPort} ` : ""}-o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:${port}:127.0.0.1:${remotePort} ${ssh}\n\n# Now point local Claude Code / Codex / OpenCode at:\n# http://127.0.0.1:${port}`,
         },
         {
           title: "Persistent SSH config profile",
           file: "~/.ssh/config",
-          body: `Host styx-tunnel\n  HostName ${ssh.includes("@") ? ssh.split("@")[1] : ssh}\n${ssh.includes("@") ? `  User ${ssh.split("@")[0]}\n` : ""}  ExitOnForwardFailure yes\n  LocalForward 127.0.0.1:${port} 127.0.0.1:${port}\n  ServerAliveInterval 30\n  ServerAliveCountMax 3\n\n# Connect with: ssh -N styx-tunnel (Ctrl-C to stop)`,
+          body: `Host styx-tunnel\n  HostName ${ssh.includes("@") ? ssh.split("@")[1] : ssh}\n${ssh.includes("@") ? `  User ${ssh.split("@")[0]}\n` : ""}  ExitOnForwardFailure yes\n${options ? `  Port ${sshPort}\n` : ""}  LocalForward 127.0.0.1:${port} 127.0.0.1:${remotePort}\n  ServerAliveInterval 30\n  ServerAliveCountMax 3\n\n# Connect with: ssh -N styx-tunnel (Ctrl-C to stop)`,
         },
       ];
     case "cloudflared":
@@ -418,6 +424,8 @@ export function Tools() {
       : "styx.yourdomain.com",
   );
   const [sshTarget, setSshTarget] = useState("user@your-vps-ip");
+  const [sshPort, setSshPort] = useState("22");
+  const [remotePort, setRemotePort] = useState("");
   const [fresh, setFresh] = useState<{ title: string; key: string } | null>(null);
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<{
@@ -431,8 +439,7 @@ export function Tools() {
   const catalog = models.status === "ok" ? models.data.data ?? [] : [];
   const defaultModel =
     catalog.find((m) => m.owned_by && m.owned_by !== "combo")?.id ??
-    catalog[0]?.id ??
-    "antigravity/gemini-4-argon-high";
+    catalog[0]?.id ?? "";
 
   const { busy, error, run, confirmationDialog } = useAction();
   const confirmation = useConfirmation();
@@ -476,12 +483,12 @@ export function Tools() {
     }, { title: tr("Create client API key?"), description: tr("Creates a credential for this client. Save it securely."), resource: name, action: tr("Create key"), danger: true });
     if (made && intent.current === version && !document.hidden) {
       setKey(made.key);
-      setFresh({ title: `New key “${made.name}”`, key: made.key });
+      setFresh({ title: tr("New client API key"), key: made.key });
     }
   }
 
   async function runLiveProbe() {
-    if (probe.current || reviewing.current || !hasRealKey) return;
+    if (probe.current || reviewing.current || !hasRealKey || !shownModel) return;
     const target = `${normalizeRouterBase(shownBase)}/v1/chat/completions`;
     const version = intent.current;
     reviewing.current = true;
@@ -523,11 +530,11 @@ export function Tools() {
   let snippetError = "";
   let tunnelError = "";
   try {
-    snippets = buildSnippets(tool, shownBase, "YOUR_STYX_KEY", shownModel);
-    if (hasRealKey) secretSnippets = buildSnippets(tool, shownBase, shownKey, shownModel);
+    snippets = buildSnippets(tool, shownBase, "YOUR_STYX_KEY", shownModel || "provider/model-id");
+    if (hasRealKey) secretSnippets = buildSnippets(tool, shownBase, shownKey, shownModel || "provider/model-id");
   }
   catch (e) { snippetError = e instanceof Error ? e.message : "Invalid connection settings."; }
-  try { tunnelSnippets = buildTunnelSnippets(tunnelMode, localPort, publicHost, sshTarget); }
+  try { tunnelSnippets = buildTunnelSnippets(tunnelMode, localPort, publicHost, sshTarget, tunnelMode === "ssh" ? { sshPort: sshPort.trim(), remotePort: remotePort.trim() || localPort.trim() || "20128" } : undefined); }
   catch (e) { tunnelError = e instanceof Error ? e.message : "Invalid tunnel settings."; }
 
   return (
@@ -545,10 +552,15 @@ export function Tools() {
             <KeyRound size={14} />
             <span>{busy === "key" ? tr("Generating…") : tr("Generate key for {0}", {0: String(activeSpec.name)})}</span>
           </button>
-          <button type="button" className="btn-add" disabled={probing || !hasRealKey || !!snippetError} onClick={runLiveProbe}>
+          <button type="button" className="btn-add" disabled={probing || !hasRealKey || !shownModel || !!snippetError} onClick={runLiveProbe}>
             <Play size={14} />
             <span>{probing ? tr("Testing…") : tr("Test connection")}</span>
           </button>
+          {probing && <button type="button" className="btn-ghost" onClick={() => {
+            probe.current?.abort();
+            probe.current = null;
+            setProbing(false);
+          }}>{tr("Cancel request")}</button>}
         </div>
       </div>
 
@@ -579,13 +591,13 @@ export function Tools() {
             <small className={hasRealKey ? "ok" : "muted"}>
               {hasRealKey
                 ? tr("Key supplied. Previews use a placeholder.")
-                : tr("Using placeholder YOUR_STYX_KEY — generate or paste a key before copying.")}
+                : tr("Previews use YOUR_STYX_KEY. Add a key to enable copying with credentials.")}
             </small>
           </label>
 
           <div className="tools-field">
             <ModelPicker
-              label={tr("Target model (default: {0})", {0: String(defaultModel)})}
+              label={defaultModel ? tr("Target model (default: {0})", {0: defaultModel}) : tr("Target model")}
               value={model}
               onChange={setModel}
               catalog={catalog}
@@ -681,7 +693,7 @@ export function Tools() {
               <div className="tools-key-notice">
                 <span>
                   {tr("Snippets currently contain")} <code>YOUR_STYX_KEY</code>{tr(". Click")}{" "}
-                  <strong>{tr("Generate key for")} {activeSpec.name}</strong> {tr("to inject a working Bearer token automatically.")}
+                  <strong>{tr("Generate key for")} {activeSpec.name}</strong> {tr("to enable Copy with key.")}
                 </span>
               </div>
             )}
@@ -748,6 +760,13 @@ export function Tools() {
                   />
                 </label>
               </div>
+              {tunnelMode === "ssh" && <details>
+                <summary>{tr("SSH port overrides")}</summary>
+                <div className="tools-config-grid">
+                  <label className="tools-field">{tr("SSH server port")}<input inputMode="numeric" value={sshPort} onChange={e => setSshPort(e.target.value)} /></label>
+                  <label className="tools-field">{tr("Remote StyxRouter port")}<input inputMode="numeric" value={remotePort} placeholder={localPort || "20128"} onChange={e => setRemotePort(e.target.value)} /></label>
+                </div>
+              </details>}
               <div className="row-actions" style={{ marginTop: 12, flexWrap: "wrap" }}>
                 <button
                   type="button"
@@ -826,7 +845,7 @@ export function Tools() {
   );
 }
 
-function SnippetCard({ title, file, body, secretBody }: { title: string; file: string; body: string; secretBody?: string }) {
+export function SnippetCard({ title, file, body, secretBody }: { title: string; file: string; body: string; secretBody?: string }) {
   const tr = useTranslator();
   const [copied, setCopied] = useState(false);
   const confirmation = useConfirmation();

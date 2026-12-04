@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { LoadingState } from "../PageStates.tsx";
 import { TableScroll } from "../TableScroll.tsx";
 import { api, type JsonValue } from "../../lib/api.ts";
+import { ReadFreshness } from "../OperationalUI";
 import { useAction } from "../../lib/actions.tsx";
 import { when } from "../../lib/format.ts";
 import { useFetch } from "../../lib/useFetch.ts";
@@ -442,6 +443,7 @@ export function RoutingDecisionTracePanel() {
       </div>
 
       {trace.status === "loading" && <LoadingState label={tr("Loading routing decision trace")} />}
+      {(trace.stale || trace.status === "error") && <ReadFreshness resource="Routing trace" state={trace} />}
       {trace.status === "ok" && filtered.length === 0 && (
         <p className="muted" style={{ margin: 0 }}>{tr("No routing trace events recorded matching this filter.")}</p>
       )}
@@ -535,8 +537,10 @@ export function ModelDefaultsPanel() {
 
   if (state.status === "loading") return <LoadingState label={tr("Loading AI & modality defaults")} />;
 
+  const cannotSave = busy !== null || state.status !== "ok" || state.stale || state.pending;
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (cannotSave) return;
     await run("save-ai", () =>
       api.patch("/api/settings", {
         thinkingBudget: {
@@ -559,6 +563,8 @@ export function ModelDefaultsPanel() {
 
   return (
     <section className="settings-card">
+      <ReadFreshness resource="AI defaults" state={state} />
+      {(state.stale || state.status === "error") && <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Retry")}</button>}
       <form className="stack-form" onSubmit={save}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 24, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 14 }}>
@@ -667,7 +673,7 @@ export function ModelDefaultsPanel() {
         </div>
         {error && <div className="bad">{error}</div>}
         <div style={{ paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
-          <button type="submit" className="btn-add" disabled={busy !== null}>
+          <button type="submit" className="btn-add" disabled={cannotSave}>
             {busy ? "…" : tr("Save AI & modality defaults")}
           </button>
         </div>
