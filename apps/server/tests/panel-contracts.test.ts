@@ -56,7 +56,7 @@ beforeAll(async () => {
       JWT_SECRET: "panel-contracts-jwt-secret-0123456789abcdef",
       INITIAL_PASSWORD: "panel-contracts-password",
     },
-  }));
+  }, new URL("./helpers/panel-contracts-server.ts", import.meta.url)));
   await waitReady();
   // The API is closed without a session: log in once and send the cookie on every call.
   const login = await fetch(`${BASE}/api/auth/login`, {
@@ -97,10 +97,12 @@ describe("keys endpoint never leaks secrets", () => {
 
 describe("oauth init never echoes session secrets", () => {
   test("init response contains no token-shaped fields", async () => {
-    // provider with a device flow we know: glm (init may fail upstream from
-    // a test env — but the RESPONSE must never carry secret material either way)
     const { status, body } = await j("/api/oauth/glm/init", { method: "POST" });
-    expect([200, 500]).toContain(status);
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      providerId: "glm", authUrl: "https://example.test/authorize", state: "fixture-flow-id",
+      userCode: null, expiresIn: expect.any(Number), interval: 3,
+    });
     const serialized = JSON.stringify(body);
     expect(serialized).not.toMatch(/_zcodePollToken/i);
     expect(serialized).not.toMatch(/deviceCode[^"]*":"[A-Za-z0-9]{32,}/);
