@@ -112,10 +112,27 @@ function ProviderCatalog() {
   const nodesState = useFetch<{ nodes?: Node[] }>("/api/provider-nodes");
   const [editingNode, setEditingNode] = useState<"new" | null>(null);
   const navigate = useNavigate();
+  const createConfirmation = useConfirmation();
   const createDirty = useRef(false);
-  const cancelCreate = () => {
-    if (createDirty.current && !window.confirm(tr("Discard this endpoint draft?"))) return;
-    setEditingNode(null);
+  const reviewingCreate = useRef(false);
+  const createSubmitting = useRef(false);
+  const cancelCreate = async () => {
+    if (reviewingCreate.current || createSubmitting.current) return;
+    reviewingCreate.current = true;
+    try {
+      if (createDirty.current && !await createConfirmation.confirm({
+        title: tr("Discard unsaved changes?"),
+        description: tr("Unsaved provider settings will be lost."),
+        resource: tr("Custom provider settings"),
+        action: tr("Discard changes"),
+        danger: true,
+      })) return;
+      if (createSubmitting.current) return;
+      createDirty.current = false;
+      setEditingNode(null);
+    } finally {
+      reviewingCreate.current = false;
+    }
   };
   const [search, setSearch] = useState("");
   const { providerView, setProviderView } = usePreferences();
@@ -162,6 +179,7 @@ function ProviderCatalog() {
   const filteredNodes = filterProviders(nodes, search);
   return (
     <div className="page">
+      {createConfirmation.dialog}
       <h1>{tr("Providers")}</h1>
       <p className="muted">{tr("Select any provider card to open its dedicated page — connect OAuth accounts, add or bulk-import API keys, and run bulk actions on that provider’s accounts.")}</p>
 
@@ -259,6 +277,7 @@ function ProviderCatalog() {
               >
                 {editingNode === "new" && <NodeForm
                   onDirtyChange={(dirty) => { createDirty.current = dirty; }}
+                  onSubmittingChange={(submitting) => { createSubmitting.current = submitting; }}
                   onCancel={cancelCreate}
                   onDone={(node, addKey) => {
                     createDirty.current = false;
@@ -376,7 +395,7 @@ export function CustomNodeCard({ node, view, accounts, activeAccounts }: {
   </article>;
 }
 
-export function NodeForm({ node, onDone, onCancel, onDirtyChange }: { node?: Node; onDone: (node?: Node, addKey?: boolean) => void; onCancel: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingChange }: { node?: Node; onDone: (node?: Node, addKey?: boolean) => void; onCancel: () => void; onDirtyChange?: (dirty: boolean) => void; onSubmittingChange?: (submitting: boolean) => void }) {
   const tr = useTranslator();
   const editing = Boolean(node);
   const [form, setForm] = useState(
@@ -406,6 +425,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange }: { node?: Nod
     e.preventDefault();
     if (submitting.current || uncertain) return;
     submitting.current = true;
+    onSubmittingChange?.(true);
     setBusy(true);
     setError("");
     const addKey = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "later";
@@ -438,7 +458,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange }: { node?: Nod
         setError(rejected ? error.message : tr(editing ? "Endpoint could not be saved." : "Creation was not confirmed. Close and reload the provider list before creating again."));
         if (!editing && !rejected) setUncertain(true);
       }
-    } finally { submitting.current = false; if (alive.current) setBusy(false); }
+    } finally { submitting.current = false; onSubmittingChange?.(false); if (alive.current) setBusy(false); }
   }
 
   return (
@@ -474,7 +494,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange }: { node?: Nod
           {busy ? "…" : editing ? tr("Save") : tr("Create & add API key")}
         </button>
         {!editing && <button type="submit" name="next" value="later" className="btn-ghost" disabled={busy || uncertain || !form.name.trim() || !form.baseUrl.trim()}>{tr("Create without key")}</button>}
-        <button type="button" className="btn-ghost" onClick={onCancel}>{tr("Cancel")}</button>
+        <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>{tr("Cancel")}</button>
       </div>
     </form>
   );
