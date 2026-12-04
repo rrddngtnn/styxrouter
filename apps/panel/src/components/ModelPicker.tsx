@@ -19,6 +19,7 @@ export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabl
   const state = useFetch<{ data?: CatalogOption[] }>(catalog ? null : "/v1/models?configuredOnly=true&prefix=canonical");
   const options = catalog ?? (state.status === "ok" ? state.data.data ?? [] : []);
   const hint = !catalog && state.status === "loading" ? tr("Loading catalog. Manual model IDs are available.")
+    : !catalog && state.stale ? tr("Model catalog: Cached data — refresh failed. You can still enter a model ID manually.")
     : !catalog && state.status === "error" ? tr("Catalog unavailable. Enter a model ID manually.")
     : options.length === 0 ? tr("No configured models. Enter a model ID manually.")
     : tr("Choose a catalog model or enter an ID manually.");

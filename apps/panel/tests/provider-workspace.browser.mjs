@@ -50,7 +50,7 @@ test('models deep link renders provider inventory and manual-only actions',async
 test('model create edit and delete use provider-scoped CRUD',async()=>{
  const s=await setup();try{const p=s.page;await p.goto(`${origin}/providers/alpha?tab=models`);await p.getByRole('button',{name:'Add model'}).click();await p.getByLabel('Model ID').fill('new-model');await p.getByLabel('Display name').fill('New');await p.getByRole('button',{name:'Save model'}).click();await p.getByText('New',{exact:true}).waitFor();
  await p.locator('[data-model-id="manual"]').getByRole('button',{name:'Edit'}).click();await p.getByLabel('Display name').fill('Renamed');await p.getByRole('button',{name:'Save model'}).click();await p.getByText('Renamed',{exact:true}).waitFor();
- p.once('dialog',d=>d.accept());await p.locator('[data-model-id="manual"]').getByRole('button',{name:'Delete'}).click();await p.locator('[data-model-id="manual"]').waitFor({state:'detached'});
+ await p.locator('[data-model-id="manual"]').getByRole('button',{name:'Delete'}).click();await p.getByRole('dialog',{name:'Delete manual model?'}).getByRole('button',{name:'Delete',exact:true}).click();await p.locator('[data-model-id="manual"]').waitFor({state:'detached'});
  assert.deepEqual(s.requests.filter(r=>['POST','PATCH','DELETE'].includes(r.method)).map(({method,path,body})=>({method,path,body})),[{method:'POST',path:'/api/providers/alpha/models',body:{id:'new-model',name:'New'}},{method:'PATCH',path:'/api/providers/alpha/models/manual',body:{name:'Renamed'}},{method:'DELETE',path:'/api/providers/alpha/models/manual',body:null}]);assert.deepEqual(s.unexpected,[]);assert.deepEqual(s.errors,[]);
  }finally{await s.context.close();}
 });

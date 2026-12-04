@@ -1,3 +1,4 @@
+import { ReadFreshness } from "../components/OperationalUI";
 import { useRef, useState } from "react";
 import { api, type JsonValue } from "../lib/api.ts";
 import { useFetch } from "../lib/useFetch.ts";
@@ -15,16 +16,18 @@ export function ProviderImport({providerId,onSaved}:{providerId:string;onSaved:(
   const [results,setResults]=useState<Result[]>([]);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const submitting = useRef(false);
   const access=useRef<HTMLInputElement>(null),refresh=useRef<HTMLInputElement>(null),text=useRef<HTMLTextAreaElement>(null),file=useRef<HTMLInputElement>(null);
   // A random in-memory HMAC key binds resubmission to the preview without retaining raw credentials.
   const key=useRef<CryptoKey | null>(null), digest=useRef<string | null>(null);
   const contract=contracts.status==="ok" ? contracts.data.providers.find(c=>c.id===provider) : undefined;
   const allowed=!!contract && (mode==="json" ? contract.json : mode==="pair" ? contract.accessRefresh : contract.access);
-  const formatAllowed=mode==="json" ? !!contract && contracts.status==="ok" && contracts.data.providers.some(c=>c.json) : allowed;
+  const formatAllowed = !contracts.stale && !contracts.pending && (mode==="json" ? !!contract && contracts.status==="ok" && contracts.data.providers.some(c=>c.json) : allowed);
   function clear() { if(access.current)access.current.value=""; if(refresh.current)refresh.current.value=""; if(text.current)text.current.value=""; if(file.current)file.current.value=""; }
   function reset() { clear(); key.current=null;digest.current=null;setPhase("input");setResults([]);setError(""); }
   async function submit(e:React.FormEvent) {
-    e.preventDefault(); if(busy || !formatAllowed)return;
+    e.preventDefault(); if(submitting.current || !formatAllowed)return;
+    submitting.current = true;
     setBusy(true);setError("");
     try {
       let accounts:JsonValue;
@@ -46,11 +49,12 @@ export function ProviderImport({providerId,onSaved}:{providerId:string;onSaved:(
       const safe=result.results.map((r,i)=>({index:Number.isSafeInteger(r.index)?r.index:i,valid:r.valid===true,error:typeof r.error==="string" && safeErrors.has(r.error)?r.error:undefined,provider:typeof r.provider==="string" && /^[a-zA-Z0-9_-]{1,100}$/.test(r.provider)?r.provider:undefined,providerSource:["explicit","host","fallback"].includes(r.providerSource ?? "")?r.providerSource:undefined,mode:["access","access+refresh"].includes(r.mode ?? "")?r.mode:undefined,expiresAt:typeof r.expiresAt==="string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(r.expiresAt)?r.expiresAt:null,refreshable:r.refreshable===true,id:typeof r.id==="string" && /^[a-zA-Z0-9_-]{1,100}$/.test(r.id)?r.id:undefined}));
       if(phase==="preview") {setPhase("result");onSaved();} else setPhase("preview");
       setResults(safe);
-    } catch { clear();setError(tr("Import request failed. Check the input and try again.")); } finally {setBusy(false);}
+    } catch { clear();setError(tr("Import request failed. Check the input and try again.")); } finally {submitting.current = false;setBusy(false);}
   }
   return <section className="card provider-import" style={{marginTop:16}}><h2>{tr("Import credentials")}</h2>
     <p className="muted">{tr("Paste JSON, upload a JSON file, or enter access and optional refresh tokens. Preview contains no credentials.")}</p>
     <p className="muted">{tr("The fallback provider is used only when an entry has no provider or host. Preview sends credentials for validation without saving them.")}</p>
+    {contracts.stale && <><ReadFreshness resource="Import support" state={contracts} /><button type="button" onClick={contracts.reload}>{tr("Retry")}</button></>}
     {contracts.status==="loading" && <p role="status">{tr("Loading import support")}</p>}
     {contracts.status==="error" && <p role="alert">{tr("Could not load import support")} <button type="button" onClick={contracts.reload}>{tr("Retry")}</button></p>}
     {contracts.status==="ok" && <><label>{tr("Fallback provider")}<select value={provider} onChange={e=>{reset();setProvider(e.target.value);}}>{!contract && <option value={providerId}>{providerId} — {tr("Unsupported")}</option>}{contracts.data.providers.map(c=><option key={c.id} value={c.id}>{c.id}{c.supported?"":` — ${tr("Unsupported")}`}</option>)}</select></label>

@@ -39,10 +39,11 @@ export function Login() {
   }
 
   return (
-    <div className="login-page">
+    <main className="login-page">
       <form className="login-card" onSubmit={onSubmit}>
         <div className="login-head">
           <BrandMark />
+          <h1 className="sr-only">{tr("Management console")}</h1>
           <p className="muted" style={{ margin: "6px 0 0", fontSize: 14 }}>{tr("Sign in with your administrator passphrase to manage providers, routing, and keys.")}</p>
         </div>
         <label>
@@ -51,18 +52,20 @@ export function Login() {
             type="password"
             autoComplete="current-password"
             placeholder="••••••••••••"
-            autoFocus
+            name="password"
+            aria-invalid={error !== null}
+            aria-describedby={error ? "login-error" : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
         </label>
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" id="login-error" role="alert">{error}</div>}
         <button type="submit" disabled={submitting}>
           <Lock size={14} />
           <span>{submitting ? tr("Signing in…") : tr("Sign in")}</span>
         </button>
       </form>
-    </div>
+    </main>
   );
 }

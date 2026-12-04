@@ -1,10 +1,12 @@
 import {useConfirmation} from '../components/ConfirmationDialog';
 import {canRedeemCredit,redemptionOutcome} from '../lib/banked-reset';
 import {creditIdentity,beginCreditAttempt,readCreditAttempts,settleCreditAttempt} from '../lib/banked-reset-ledger';
+import { quotaResetLabel } from "../lib/quota-reset-label";
+import { nextTabIndex } from "../lib/tab-navigation";
 import { ReadFreshness } from "../components/OperationalUI";
 import { usePreferences } from "../lib/preferences.tsx";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useBlocker, useSearchParams } from "react-router-dom";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Link, UNSAFE_DataRouterContext, useBlocker, useSearchParams } from "react-router-dom";
 
 export type QuotaView = "accounts" | "pools";
 export const quotaView = (value: string | null): QuotaView => value === "pools" ? "pools" : "accounts";
@@ -12,10 +14,11 @@ export function QuotaWorkspaceTabs({ view, onChange, count }: { view: QuotaView;
   const tr = useQuotaTranslator();
   const views: QuotaView[] = ["accounts", "pools"];
   return <div className="tabs quota-workspace-tabs" role="tablist" aria-label={tr("Quota workspaces")}>
-    {views.map((item, index) => <button key={item} id={`quota-tab-${item}`} role="tab" type="button" className={`tab ${view === item ? "active" : ""}`} aria-selected={view === item} aria-controls={`quota-panel-${item}`} tabIndex={view === item ? 0 : -1} onClick={() => onChange(item)} onKeyDown={e => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    {views.map((item, index) => <button key={item} id={`quota-tab-${item}`} role="tab" type="button" className={view === item ? "tab active" : "tab"} aria-selected={view === item} aria-controls={`quota-panel-${item}`} tabIndex={view === item ? 0 : -1} onClick={() => onChange(item)} onKeyDown={e => {
+      const nextIndex = nextTabIndex(e.key, index, views.length);
+      if (nextIndex === null) return;
       e.preventDefault();
-      const next = views[e.key === "Home" ? 0 : e.key === "End" ? 1 : 1 - index];
+      const next = views[nextIndex];
       onChange(next);
       document.getElementById(`quota-tab-${next}`)?.focus();
     }}>{tr(item === "accounts" ? "Account Quota" : "Shared Pools")}{item === "pools" && count !== null ? ` (${count})` : ""}</button>)}
@@ -90,6 +93,16 @@ const fmtUsedLimit = (w: { used?: number | null; total?: number | null; remainin
   return DASH;
 };
 
+function QuotaPoolLeaveModal({ dirty }: { dirty: boolean }) {
+  const tr = useQuotaTranslator();
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  return (
+      <Modal open={blocker.state === "blocked"} onOpenChange={open => { if (!open && blocker.state === "blocked") blocker.reset(); }} title={tr("Discard pool draft?")} description={tr("Leaving Quota will discard the unsaved pool draft. Switching workspaces preserves it.")}>
+        <div className="row-actions"><button className="btn-ghost" onClick={() => blocker.state === "blocked" && blocker.reset()}>{tr("Keep editing")}</button><button className="btn-danger" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{tr("Discard draft")}</button></div>
+      </Modal>
+  );
+}
+
 export function Quota() {
   const tr = useQuotaTranslator();
   const [params, setParams] = useSearchParams();
@@ -99,7 +112,7 @@ export function Quota() {
   }, [view]);
   const [poolCountValue, setPoolCountValue] = useState<number | null>(null);
   const [poolDirty, setPoolDirty] = useState(false);
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => poolDirty && currentLocation.pathname !== nextLocation.pathname);
+  const hasDataRouter = Boolean(useContext(UNSAFE_DataRouterContext));
   useEffect(() => {
     if (!poolDirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
@@ -349,9 +362,7 @@ export function Quota() {
       <section id="quota-panel-pools" role="tabpanel" aria-labelledby="quota-tab-pools" hidden={view !== "pools"}>
         <QuotaPoolsSection active={view === "pools"} onCount={setPoolCountValue} onDirty={setPoolDirty} />
       </section>
-      <Modal open={blocker.state === "blocked"} onOpenChange={open => { if (!open && blocker.state === "blocked") blocker.reset(); }} title={tr("Discard pool draft?")} description={tr("Leaving Quota will discard the unsaved pool draft. Switching workspaces preserves it.")}>
-        <div className="row-actions"><button className="btn-ghost" onClick={() => blocker.state === "blocked" && blocker.reset()}>{tr("Keep editing")}</button><button className="btn-danger" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{tr("Discard draft")}</button></div>
-      </Modal>
+      {hasDataRouter && <QuotaPoolLeaveModal dirty={poolDirty} />}
       <Modal
         open={resetCreditTarget !== null}
         onOpenChange={(open) => {
@@ -607,7 +618,7 @@ export function quotaPage(rows: QuotaRow[], search: string, requestedPage: numbe
   return { rows: filtered.slice((page - 1) * size, page * size), total, pages, page };
 }
 
-export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
+export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
   rows: QuotaRow[]; names: Map<string, string>; now?: number; live: Record<string, Live>; syncingAll: boolean;
   onRefresh: (id: string) => void; onCheckGroup: (rows: QuotaRow[]) => void;
   selectedProvider?: string; onSelectProvider?: (provider: string) => void;
@@ -674,12 +685,16 @@ export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheck
         const bankedResetCredits = typeof resetObservation === "number" && Number.isSafeInteger(resetObservation) && resetObservation >= 0 ? resetObservation : null;
         const fetched = stale ? (typeof response?._staleSince === "string" ? response._staleSince : row.fetchedAt) : (!cachedNewer && fresh.length && status?.checkedAt ? status.checkedAt : row.fetchedAt);
         const renderWindow = (w: QuotaWindow) => {
+          const reset = quotaResetLabel(w.resetAt, now);
+          const invalidPercent = w.percentRemaining != null && (!Number.isFinite(w.percentRemaining) || w.percentRemaining < 0 || w.percentRemaining > 100);
           const isFresh = !stale && !cachedNewer && w.stale !== true && fresh.includes(w);
           return <section className="quota-window" key={w.key}>
             <div className="quota-window-head"><strong>{tr(w.label)}</strong><span>{w.unlimited ? tr("Unlimited") : w.percentRemaining != null ? tr("{0} left", {0: fmtPct(w.percentRemaining)}) : tr("Remaining unknown")}</span></div>
+            {invalidPercent && <p className="bad">{tr("Invalid upstream percentage; meter is display-clamped.")}</p>}
             {w.percentRemaining != null && Number.isFinite(w.percentRemaining) && !w.unlimited && <Meter value={w.percentRemaining} />}
-            <div className="quota-window-head"><span>{w.used != null && w.total != null ? tr("{0} used", {0: fmtUsedLimit(w)}) : fmtUsedLimit(w)}</span><span>{tr("Reset")}: {when(w.resetAt)}</span></div>
+            <div className="quota-window-head"><span>{w.used != null && w.total != null ? tr("{0} used", {0: fmtUsedLimit(w)}) : fmtUsedLimit(w)}</span><span>{tr("Reset")}: {reset.kind === "unknown" ? tr(reset.label) : reset.label}</span></div>
             <small className="muted">{stale || w.stale || (!cachedNewer && fresh.length > 0 && !isFresh) ? tr("Stale") : isFresh ? tr("Fresh") : tr("Cached")} · {w.fetchedAt ? `${tr("Updated")}: ${when(w.fetchedAt)}` : tr("Time unknown")}</small>
+            {reset.kind === "past" && <small className="muted">{tr("Reset time elapsed; check provider to verify allowance.")}</small>}
             {!!w.models?.length && <details><summary>{tr("Models (")}{w.models.length})</summary>{w.models.join(", ")}</details>}
           </section>;
         };
@@ -689,7 +704,7 @@ export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheck
           {row.provider === "codex" && (bankedResetCredits != null || onOpenResetCredits) && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span>
-                {tr("Banked reset credits")}: <strong>{bankedResetCredits != null ? bankedResetCredits : tr("Unknown")}</strong>{bankedResetCredits != null && ` (${tr(stale || (cachedNewer || !response) && row.bankedResetCreditsStale ? "Stale" : "Cached")})`}
+                {tr("Banked reset credits")}: <strong>{bankedResetCredits != null ? bankedResetCredits : tr("Unknown")}</strong>{bankedResetCredits != null && ` · ${tr(stale || (cachedNewer || !response) && row.bankedResetCreditsStale ? "Stale" : "Cached")}`}
               </span>
               {onOpenResetCredits && row.isActive !== false && (
                 <button
@@ -699,7 +714,7 @@ export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheck
                   disabled={busy}
                   onClick={() => onOpenResetCredits(row)}
                 >
-                  {!stale && bankedResetCredits != null && bankedResetCredits > 0 ? tr("Redeem reset") : tr("Reset credits")}
+                  {tr("Reset credits")}
                 </button>
               )}
             </div>

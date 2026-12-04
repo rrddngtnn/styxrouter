@@ -5,6 +5,8 @@ import { Activity, Cpu, Database, DatabaseBackup, GitBranch, KeyRound, Trash2, W
 import { toast } from "sonner";
 import { LoadingState } from "../components/PageStates.tsx";
 import { api } from "../lib/api.ts";
+import { ReadFreshness } from "../components/OperationalUI";
+import { useFilterQuery } from "../lib/filter-query";
 import { useAction } from "../lib/actions.tsx";
 import { when } from "../lib/format.ts";
 import { useFetch } from "../lib/useFetch.ts";
@@ -18,11 +20,14 @@ import { TableScroll } from "../components/TableScroll.tsx";
 
 type SettingsBag = Record<string, unknown>;
 type SettingsTab = "health" | "security" | "backups" | "advanced";
+const settingsTabs = { tab: ["health", "security", "backups", "advanced"] } as const;
 
 export function Settings() {
   const tr = useTranslator();
   const { t } = usePreferences();
-  const [tab, setTab] = useState<SettingsTab>("health");
+  const workspace = useFilterQuery(settingsTabs, { tab: "health" });
+  const tab = workspace.values.tab;
+  const setTab = (tab: SettingsTab) => workspace.commit({ tab });
   const state = useFetch<SettingsBag>("/api/settings");
 
   return (
@@ -294,6 +299,7 @@ function DatabaseBackupsSection() {
   return (
     <section className="settings-card">
       {confirmationDialog}
+      {state.stale && <ReadFreshness resource="Database backups" state={state} />}
       <div className="section-head" style={{ marginBottom: 12 }}>
         <div>
           <h2 style={{ marginBottom: 4 }}>{t("Database Backups")}</h2>

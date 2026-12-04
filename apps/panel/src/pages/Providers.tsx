@@ -582,6 +582,8 @@ export function ProviderDetail() {
   const [batchDialog, setBatchDialog] = useState<"rename" | "add" | "remove" | "cooldown" | "delete" | "disable" | null>(null);
   const [batchValue, setBatchValue] = useState("");
   const [batchError, setBatchError] = useState("");
+  const batchTrigger = useRef<HTMLButtonElement | null>(null);
+  const restoreBatchFocus = useRef(false);
   const [results, setResults] = useState<Record<string, string>>({});
   const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [newKey, setNewKey] = useState("");
@@ -591,6 +593,20 @@ export function ProviderDetail() {
   const { busy, error: actionError, run, confirmationDialog } = useAction(refresh);
   const inventoryReady = [state, accountsState, nodesState].every(reader => reader.status === "ok" && !reader.stale && !reader.pending);
   const locked = busy !== null || bulkBusy || !inventoryReady;
+  const batchFocusFallback = () => {
+    restoreBatchFocus.current = true;
+    return document.getElementById("provider-connected-accounts-heading");
+  };
+  useEffect(() => {
+    if (locked || !restoreBatchFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      restoreBatchFocus.current = false;
+      if (document.activeElement?.id === "provider-connected-accounts-heading" && !batchTrigger.current?.disabled) {
+        batchTrigger.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [locked]);
   const rotatingAccount = useMemo(
     () => (rotatingId ? providerAccounts.find((a) => a.id === rotatingId) ?? null : null),
     [rotatingId, providerAccounts],
@@ -659,6 +675,7 @@ export function ProviderDetail() {
     }
     setBulkBusy(true);
     setBulkResults([]);
+    if (action === "delete") requestAnimationFrame(() => document.getElementById("provider-connected-accounts-heading")?.focus());
     try {
       const out = await runBulk(ids, action, (method, path, body) =>
         method === "PATCH" ? api.patch(path, body!) : method === "DELETE" ? api.delete(path) : api.post(path),
@@ -1085,19 +1102,19 @@ export function ProviderDetail() {
                   type="button"
                   className={action === "delete" ? "btn-danger" : "btn-ghost"}
                   disabled={locked || ids.length === 0}
-                  onClick={() => { if (action === "cooldown") { setBatchValue(""); setBatchError(""); setBatchDialog(action); } else void bulk(action); }}
+                  onClick={(event) => { if (action === "cooldown") { batchTrigger.current = event.currentTarget; setBatchValue(""); setBatchError(""); setBatchDialog(action); } else void bulk(action); }}
                 >
                   {tr(text)}
                 </button>
               ))}
               {([ ["rename", "Rename selected"], ["add", "Add tag"], ["remove", "Remove tag"] ] as const).map(([action, text]) => (
-                <button key={action} type="button" className="btn-ghost" disabled={locked || ids.length === 0} onClick={() => { setBatchValue(""); setBatchError(""); setBatchDialog(action); }}>{tr(text)}</button>
+                <button key={action} type="button" className="btn-ghost" disabled={locked || ids.length === 0} onClick={(event) => { batchTrigger.current = event.currentTarget; setBatchValue(""); setBatchError(""); setBatchDialog(action); }}>{tr(text)}</button>
               ))}
             </div>
           )}
         </div>
 
-        <Modal returnFocusFallback={() => document.getElementById("provider-connected-accounts-heading")} open={batchDialog !== null} onOpenChange={(open) => { if (!open && !bulkBusy) setBatchDialog(null); }} title={tr(batchDialog === "rename" ? "Rename selected" : batchDialog === "add" ? "Add tag" : batchDialog === "remove" ? "Remove tag" : batchDialog === "delete" ? "Delete selected" : batchDialog === "disable" ? "Disable selected" : "Clear cooldown")} description={tr(ids.length === 1 ? "{0} selected account from {1}." : "{0} selected accounts from {1}.", {0: ids.length, 1: String(target.label)}) + (batchDialog === "delete" ? ` ${tr("Stored credentials will be removed.")}` : "")}>
+        <Modal returnFocusFallback={batchFocusFallback} open={batchDialog !== null} onOpenChange={(open) => { if (!open && !bulkBusy) setBatchDialog(null); }} title={tr(batchDialog === "rename" ? "Rename selected" : batchDialog === "add" ? "Add tag" : batchDialog === "remove" ? "Remove tag" : batchDialog === "delete" ? "Delete selected" : batchDialog === "disable" ? "Disable selected" : "Clear cooldown")} description={tr(ids.length === 1 ? "{0} selected account from {1}." : "{0} selected accounts from {1}.", {0: ids.length, 1: String(target.label)}) + (batchDialog === "delete" ? ` ${tr("Stored credentials will be removed.")}` : "")}>
           {(batchDialog === "rename" || batchDialog === "add" || batchDialog === "remove") && <label>{tr(batchDialog === "rename" ? "Rename pattern" : "Tag")}<input value={batchValue} maxLength={batchDialog === "rename" ? 200 : 64} onChange={e => setBatchValue(e.target.value)} /></label>}
           {batchDialog === "rename" && <p className="muted">{tr("Use {name} and {index} in the pattern.")}</p>}
           {batchError && <p role="alert" className="bad">{tr(batchError)}</p>}
