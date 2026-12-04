@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| [v0.4.5](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.5) | 2026-12-04 | Restore the indigo panel palette, classic sidebar, and Overview grid while retaining custom model discovery |
 | [v0.4.4](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.4) | 2026-12-04 | Add model catalog discovery (`Fetch Models`) for custom OpenAI- and Anthropic-compatible provider nodes |
 | [v0.4.3](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.3) | 2026-11-30 | Raise Node.js direct headers timeout default to 180s and synthesize missing translated OpenAI finish_reason |
 | [v0.4.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.2) | 2026-11-30 | Analytics response cache with SQLite change-fingerprint invalidation |
