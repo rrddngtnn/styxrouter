@@ -1,14 +1,9 @@
 import {useConfirmation} from '../components/ConfirmationDialog';
-import {BankedResetCredits} from '../components/BankedResetCredits';
 import {canRedeemCredit,redemptionOutcome} from '../lib/banked-reset';
 import {creditIdentity,beginCreditAttempt,readCreditAttempts,settleCreditAttempt} from '../lib/banked-reset-ledger';
-import {quotaResetLabel} from "../lib/quota-reset-label";
-import { useWorkspaceTabs } from "../lib/workspace-tabs.ts";
-import {QuotaWindowInspector} from "../components/QuotaWindowInspector";
-import "../components/quota-interactions.css";
-import { TagFilter } from "../components/TagFilter.tsx";
-import {ReadFreshness} from "../components/OperationalUI";
-import {CardFrame} from "../components/OperationalUI";
+import { quotaResetLabel } from "../lib/quota-reset-label";
+import { nextTabIndex } from "../lib/tab-navigation";
+import { ReadFreshness } from "../components/OperationalUI";
 import { usePreferences } from "../lib/preferences.tsx";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, UNSAFE_DataRouterContext, useBlocker, useSearchParams } from "react-router-dom";
@@ -19,22 +14,15 @@ export function QuotaWorkspaceTabs({ view, onChange, count }: { view: QuotaView;
   const tr = useQuotaTranslator();
   const views: QuotaView[] = ["accounts", "pools"];
   return <div className="tabs quota-workspace-tabs" role="tablist" aria-label={tr("Quota workspaces")}>
-    {views.map((item, index) => <button key={item} id={`quota-tab-${item}`} role="tab" type="button" className={`tab ${view === item ? "active" : ""}`} aria-selected={view === item} aria-controls={`quota-panel-${item}`} tabIndex={view === item ? 0 : -1} onClick={() => onChange(item)} onKeyDown={e => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    {views.map((item, index) => <button key={item} id={`quota-tab-${item}`} role="tab" type="button" className={view === item ? "tab active" : "tab"} aria-selected={view === item} aria-controls={`quota-panel-${item}`} tabIndex={view === item ? 0 : -1} onClick={() => onChange(item)} onKeyDown={e => {
+      const nextIndex = nextTabIndex(e.key, index, views.length);
+      if (nextIndex === null) return;
       e.preventDefault();
-      const next = views[e.key === "Home" ? 0 : e.key === "End" ? 1 : 1 - index];
+      const next = views[nextIndex];
       onChange(next);
       document.getElementById(`quota-tab-${next}`)?.focus();
     }}>{tr(item === "accounts" ? "Account Quota" : "Shared Pools")}{item === "pools" && count !== null ? ` (${count})` : ""}</button>)}
   </div>;
-}
-
-function QuotaPoolLeaveModal({ dirty }: { dirty: boolean }) {
-  const tr = useQuotaTranslator();
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
-  return <Modal open={blocker.state === "blocked"} onOpenChange={open => { if (!open && blocker.state === "blocked") blocker.reset(); }} title={tr("Discard pool draft?")} description={tr("Leaving Quota will discard the unsaved pool draft. Switching workspaces preserves it.")}>
-    <div className="row-actions"><button className="btn-ghost" onClick={() => blocker.state === "blocked" && blocker.reset()}>{tr("Keep editing")}</button><button className="btn-danger" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{tr("Discard draft")}</button></div>
-  </Modal>;
 }
 import { toast } from "sonner";
 import { Pagination } from "../components/Pagination.tsx";
@@ -50,31 +38,20 @@ import "./quota.css";
 import { beginPoolWrite, poolWriteBlocked, poolWriteStorage, settlePoolWrite } from "../lib/pool-write-guard.ts";
 
 const quotaId: Record<string, string> = {
-  "Unsupported":"Tidak didukung", "Rate-limit reset credit":"Kredit reset batas laju", "Redeem this credit":"Gunakan kredit ini", "Redeem earliest expiring credit":"Gunakan kredit terdekat kedaluwarsa", "Redeeming…":"Menggunakan kredit…", "Available banked resets":"Reset tersimpan tersedia", "No expiration reported":"Kedaluwarsa tidak dilaporkan", "Refresh inventory":"Muat ulang inventaris", "Querying upstream reset-credit inventory…":"Memeriksa inventaris kredit reset penyedia…",
-  "Check this account’s inventory before reviewing a credit. No credit is spent automatically.":"Periksa inventaris akun ini sebelum meninjau kredit. Kredit tidak digunakan otomatis.",
-  "No verified reset-credit API is available for this provider.":"API kredit reset terverifikasi tidak tersedia untuk penyedia ini.",
-  "Spend one banked reset credit? This cannot be undone; the upstream service decides which exhausted limit is reset.":"Gunakan satu kredit reset tersimpan? Tindakan ini tidak dapat dibatalkan; penyedia menentukan batas mana yang direset.",
-  "Outcome unknown. Do not redeem again. Review this account’s inventory and provider history before taking further action.":"Hasil belum diketahui. Jangan gunakan kredit lagi. Tinjau inventaris akun dan riwayat penyedia sebelum tindakan berikutnya.",
-  "Safety storage unavailable. Redemption disabled; request diagnostics.":"Penyimpanan pengaman tidak tersedia. Penukaran dinonaktifkan; minta diagnostik.",
-  "Outcome unknown. Inventory alone cannot prove which attempt succeeded. Redemption is locked for this account in this tab; request diagnostics. Attempt ID:":"Hasil belum diketahui. Inventaris saja tidak membuktikan percobaan mana yang berhasil. Penukaran akun ini dikunci pada tab ini; minta diagnostik. ID percobaan:",
-  "Redemption rejected. Refresh inventory and review again before retrying.":"Penukaran ditolak. Segarkan inventaris dan tinjau kembali sebelum mencoba lagi.",
-  "Request diagnostics. Attempt ID:":"Minta diagnostik. ID percobaan:",
-  "Safety storage unavailable. No credit was sent. Redemption disabled; request diagnostics.":"Penyimpanan pengaman tidak tersedia. Kredit tidak dikirim. Penukaran dinonaktifkan; minta diagnostik.",
-  "Reset time not reported":"Waktu reset tidak dilaporkan", "Reset time elapsed; check provider to verify allowance.":"Waktu reset terlewati; periksa penyedia untuk memverifikasi kuota.", "Checked locally":"Diperiksa secara lokal", "Check all eligible provider accounts":"Periksa semua akun penyedia yang memenuhi syarat", "Quota workspace":"Ruang kerja kuota", "Connect an account to create a pool, or retry account inventory if unavailable.":"Hubungkan akun untuk membuat pool, atau muat ulang inventaris akun jika tidak tersedia.",
-  "Pool creation was not confirmed. Draft preserved; do not submit again.": "Pembuatan pool belum terkonfirmasi. Draf dipertahankan; jangan kirim lagi.",
-  "Pool name (e.g. team-alpha)": "Nama pool (mis. tim-alfa)",
-  "Account Quota": "Kuota Akun", "Shared Pools": "Pool Bersama", "Quota workspaces": "Ruang kerja kuota", "Pool name": "Nama pool", "Primary account": "Akun utama", "Choose an account": "Pilih akun", "Create pool": "Buat pool", "Reload pools": "Muat ulang pool", "Search pools": "Cari pool", "Retry accounts": "Coba lagi akun", "Retry pools": "Coba lagi pool", "Loading pools…": "Memuat pool…", "Loading accounts…": "Memuat akun…", "No shared pools yet.": "Belum ada pool bersama.", "Members": "Anggota", "Disabled": "Dinonaktifkan", "Account identity unavailable": "Identitas akun tidak tersedia", "Selected account unavailable": "Akun pilihan tidak tersedia", "Delete shared pool?": "Hapus pool bersama?", "Delete pool": "Hapus pool", "Cancel": "Batal", "Delete": "Hapus", "Discard pool draft?": "Buang draf pool?", "Keep editing": "Lanjutkan mengedit", "Discard draft": "Buang draf",
-  "Pool definitions are not upstream remaining quota. Account tag and search filters do not apply here.": "Definisi pool bukan sisa kuota upstream. Filter tag dan pencarian akun tidak berlaku di sini.",
-  "Unable to load pools. Retry pools.": "Tidak dapat memuat pool. Coba lagi pool.", "Stale pool definitions shown.": "Menampilkan definisi pool lama.",
-  "Unable to load account inventory. Pool definitions remain available.": "Tidak dapat memuat inventaris akun. Definisi pool tetap tersedia.",
-  "Leaving Quota will discard the unsaved pool draft. Switching workspaces preserves it.": "Meninggalkan Kuota akan membuang draf pool yang belum disimpan. Beralih ruang kerja mempertahankannya.",
-  "Remove this pool definition and its managed routing combos? This does not delete the account.": "Hapus definisi pool ini dan kombo routing terkelolanya? Akun tidak dihapus.",
-  "Group accounts into named quota-share pools (auto-minting quotaShared-* routing combos).": "Kelompokkan akun dalam pool kuota bernama (membuat kombo routing quotaShared-* otomatis).",
-  "Pool created; list reloaded.": "Pool dibuat; daftar dimuat ulang.", "Pool removed; list reloaded.": "Pool dihapus; daftar dimuat ulang.",
-  "Pool created. Verifying pool list…": "Pool dibuat. Memverifikasi daftar pool…", "Pool removed. Verifying pool list…": "Pool dihapus. Memverifikasi daftar pool…",
-  "Pool created, but list could not be verified. Retry pools.": "Pool dibuat, tetapi daftar belum dapat diverifikasi. Coba lagi pool.", "Pool removed, but list could not be verified. Retry pools.": "Pool dihapus, tetapi daftar belum dapat diverifikasi. Coba lagi pool.",
-  "Unable to create pool. Draft preserved; check accounts and retry.": "Tidak dapat membuat pool. Draf dipertahankan; periksa akun dan coba lagi.", "Unable to remove pool. List preserved.": "Tidak dapat menghapus pool. Daftar dipertahankan.",
-  "Selected account is unavailable. Choose an account again; draft preserved.": "Akun pilihan tidak tersedia. Pilih akun lagi; draf dipertahankan.",
+    "Pool creation was not confirmed. Draft preserved; do not submit again.": "Pembuatan pool belum terkonfirmasi. Draf dipertahankan; jangan kirim lagi.",
+    "Pool name (e.g. team-alpha)": "Nama pool (mis. tim-alfa)",
+    "Account Quota": "Kuota Akun", "Shared Pools": "Pool Bersama", "Quota workspaces": "Ruang kerja kuota", "Pool name": "Nama pool", "Primary account": "Akun utama", "Choose an account": "Pilih akun", "Create pool": "Buat pool", "Reload pools": "Muat ulang pool", "Search pools": "Cari pool", "Retry accounts": "Coba lagi akun", "Retry pools": "Coba lagi pool", "Loading pools…": "Memuat pool…", "Loading accounts…": "Memuat akun…", "No shared pools yet.": "Belum ada pool bersama.", "Members": "Anggota", "Disabled": "Dinonaktifkan", "Account identity unavailable": "Identitas akun tidak tersedia", "Selected account unavailable": "Akun pilihan tidak tersedia", "Delete shared pool?": "Hapus pool bersama?", "Delete pool": "Hapus pool", "Cancel": "Batal", "Delete": "Hapus", "Discard pool draft?": "Buang draf pool?", "Keep editing": "Lanjutkan mengedit", "Discard draft": "Buang draf",
+    "Pool definitions are not upstream remaining quota. Account tag and search filters do not apply here.": "Definisi pool bukan sisa kuota upstream. Filter tag dan pencarian akun tidak berlaku di sini.",
+    "Unable to load pools. Retry pools.": "Tidak dapat memuat pool. Coba lagi pool.", "Stale pool definitions shown.": "Menampilkan definisi pool lama.",
+    "Unable to load account inventory. Pool definitions remain available.": "Tidak dapat memuat inventaris akun. Definisi pool tetap tersedia.",
+    "Leaving Quota will discard the unsaved pool draft. Switching workspaces preserves it.": "Meninggalkan Kuota akan membuang draf pool yang belum disimpan. Beralih ruang kerja mempertahankannya.",
+    "Remove this pool definition and its managed routing combos? This does not delete the account.": "Hapus definisi pool ini dan kombo routing terkelolanya? Akun tidak dihapus.",
+    "Group accounts into named quota-share pools (auto-minting quotaShared-* routing combos).": "Kelompokkan akun dalam pool kuota bernama (membuat kombo routing quotaShared-* otomatis).",
+    "Pool created; list reloaded.": "Pool dibuat; daftar dimuat ulang.", "Pool removed; list reloaded.": "Pool dihapus; daftar dimuat ulang.",
+    "Pool created. Verifying pool list…": "Pool dibuat. Memverifikasi daftar pool…", "Pool removed. Verifying pool list…": "Pool dihapus. Memverifikasi daftar pool…",
+    "Pool created, but list could not be verified. Retry pools.": "Pool dibuat, tetapi daftar belum dapat diverifikasi. Coba lagi pool.", "Pool removed, but list could not be verified. Retry pools.": "Pool dihapus, tetapi daftar belum dapat diverifikasi. Coba lagi pool.",
+    "Unable to create pool. Draft preserved; check accounts and retry.": "Tidak dapat membuat pool. Draf dipertahankan; periksa akun dan coba lagi.", "Unable to remove pool. List preserved.": "Tidak dapat menghapus pool. Daftar dipertahankan.",
+    "Selected account is unavailable. Choose an account again; draft preserved.": "Akun pilihan tidak tersedia. Pilih akun lagi; draf dipertahankan.",
   "Filter by tag": "Filter berdasarkan tag", "Apply tag filter": "Terapkan filter tag", "Clear tag filter": "Hapus filter tag",
   "Hide providers": "Sembunyikan penyedia", "Show providers": "Tampilkan penyedia", "No matching providers.": "Tidak ada penyedia yang cocok.",
   "Quota not provided": "Kuota tidak diberikan", "Catalog only; not proof of availability": "Hanya katalog; bukan bukti ketersediaan",
@@ -107,24 +84,32 @@ const fmtPct = (pct?: number | null) => {
 
 const fmtUsedLimit = (w: { used?: number | null; total?: number | null; remaining?: number | null }) => {
   if (w.used != null && w.total != null) {
-    // Magnitude is not unit evidence. The details retain unrounded values.
+    // Antigravity reports synthetic 0..1000 fraction units; show remaining/total or hide synthetic 1000 when percentage is already shown.
+    if (w.total === 1000 && w.remaining == null) return `${int(w.used)} / 1,000 pts`;
+    if (w.remaining != null && w.total >= 10000) return `${int(w.used)} / ${int(w.total)} (${int(w.remaining)} left)`;
     return `${int(w.used)} / ${int(w.total)}`;
   }
   if (w.remaining != null) return `${int(w.remaining)} left`;
   return DASH;
 };
 
+function QuotaPoolLeaveModal({ dirty }: { dirty: boolean }) {
+  const tr = useQuotaTranslator();
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  return (
+      <Modal open={blocker.state === "blocked"} onOpenChange={open => { if (!open && blocker.state === "blocked") blocker.reset(); }} title={tr("Discard pool draft?")} description={tr("Leaving Quota will discard the unsaved pool draft. Switching workspaces preserves it.")}>
+        <div className="row-actions"><button className="btn-ghost" onClick={() => blocker.state === "blocked" && blocker.reset()}>{tr("Keep editing")}</button><button className="btn-danger" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{tr("Discard draft")}</button></div>
+      </Modal>
+  );
+}
+
 export function Quota() {
   const tr = useQuotaTranslator();
   const [params, setParams] = useSearchParams();
-  const workspace = quotaView(params.get("view") ?? params.get("tab"));
-  const workspaceTabs = useWorkspaceTabs(workspace);
-  const changeWorkspace = (next: QuotaView) => {
-    const query = new URLSearchParams(params);
-    query.set("tab", next);
-    query.delete("view");
-    setParams(query);
-  };
+  const view = quotaView(params.get("view") ?? params.get("tab"));
+  useEffect(() => {
+    if (document.activeElement?.getAttribute("role") === "tab" && document.activeElement.id.startsWith("quota-tab-")) document.getElementById(`quota-tab-${view}`)?.focus();
+  }, [view]);
   const [poolCountValue, setPoolCountValue] = useState<number | null>(null);
   const [poolDirty, setPoolDirty] = useState(false);
   const hasDataRouter = Boolean(useContext(UNSAFE_DataRouterContext));
@@ -145,7 +130,7 @@ export function Quota() {
   const [syncSummary, setSyncSummary] = useState<string | null>(null);
   const confirmation = useConfirmation();
   const currentRows = useRef<QuotaRow[]>([]);
-  currentRows.current = state.status === "ok" ? state.data.providers ?? [] : [];
+  currentRows.current = state.status === "ok" && !state.stale && !state.pending ? state.data.providers ?? [] : [];
   const resetRequest = useRef(0);
   const reviewBusy = useRef(false);
   useEffect(()=>()=>{resetRequest.current++;},[]);
@@ -170,7 +155,7 @@ export function Quota() {
   }>({ loading: false, redeeming: false, availableCount: null, credits: [], error: null });
 
   async function openResetCredits(row: QuotaRow) {
-    if (redeemBusy.current || reviewBusy.current || row.provider !== "codex" || row.isActive === false) return;
+    if (state.stale || state.pending || redeemBusy.current || reviewBusy.current || row.provider !== "codex" || row.isActive === false) return;
     const request = ++resetRequest.current;
     setResetCreditTarget(Object.freeze({...row}));
     setResetCreditState({ loading: true, redeeming: false, availableCount: null, credits: [], error: null });
@@ -352,37 +337,11 @@ export function Quota() {
   return (
     <div className="page quota-page">
       {confirmation.dialog}
-      {workspace === "accounts" && <ReadFreshness state={state} />}<ReadFreshness resource="Providers" state={provs}/><ReadFreshness resource="Custom Providers" state={nodes}/>
-      <div className="section-head" style={{ marginBottom: 16 }}>
-        <div>
-          <h1 style={{ marginBottom: 4 }}>{tr("Quota")}</h1>
-          <p className="muted" style={{ margin: 0 }}>{tr("Choose a provider to explore account allowances, model windows, and reset times. Quotas are cached until refreshed.")}</p>
-        </div>
-      </div>
-      <div className="tabs" role="tablist" onKeyDown={workspaceTabs.onKeyDown} aria-label={tr("Quota workspace")}>
-        <button
-          type="button"
-          role="tab"
-          {...workspaceTabs.tabProps("accounts")}
-          aria-selected={workspace === "accounts"}
-          className={workspace === "accounts" ? "tab active" : "tab"}
-          onClick={() => changeWorkspace("accounts")}
-        >
-          <span>{tr("Account Quota")}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          {...workspaceTabs.tabProps("pools")}
-          aria-selected={workspace === "pools"}
-          className={workspace === "pools" ? "tab active" : "tab"}
-          onClick={() => changeWorkspace("pools")}
-        >
-          <span>{tr("Shared Pools")}{poolCountValue !== null ? ` (${poolCountValue})` : ""}</span>
-        </button>
-      </div>
-      <div {...workspaceTabs.panelProps}>
-        <div hidden={workspace !== "accounts"}>
+      <ReadFreshness state={state} />
+      <h1>{tr("Quota")}</h1>
+      <p className="muted">{tr("Choose a provider to explore account allowances, model windows, and reset times. Quotas are cached until refreshed.")}</p>
+      <QuotaWorkspaceTabs view={view} count={poolCountValue} onChange={next => { const query = new URLSearchParams(params); query.set("view", next); query.delete("tab"); setParams(query); }} />
+      <section id="quota-panel-accounts" role="tabpanel" aria-labelledby="quota-tab-accounts" hidden={view !== "accounts"}>
       <div className="toolbar">
         <button type="button" className="btn-add" disabled={syncingAll} onClick={syncAllNow}>
           {syncingAll ? tr("Syncing all…") : tr("Sync all quotas")}
@@ -390,17 +349,19 @@ export function Quota() {
         <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Reload cached view")}</button>
         {syncSummary && <span className="muted">{syncSummary}</span>}
       </div>
-      <TagFilter value={tagInput} applied={tag} onChange={setTagInput} tr={tr}
-        onApply={() => setTag(tagInput.trim())} onClear={() => { setTagInput(""); setTag(""); }} />
+      <form className="toolbar" onSubmit={e => { e.preventDefault(); setTag(tagInput.trim()); }}>
+        <input type="search" aria-label={tr("Filter by tag")} placeholder={tr("Filter by tag")} maxLength={64} value={tagInput} onChange={e => setTagInput(e.target.value)} />
+        <button type="submit" className="btn-ghost" aria-label={tr("Apply tag filter")}>{tr("Apply tag filter")}</button>
+        <button type="button" className="btn-ghost" onClick={() => { setTagInput(""); setTag(""); }}>{tr("Clear tag filter")}</button>
+      </form>
       {state.status === "loading" && <p>{tr("Loading...")}</p>}
       {state.status === "error" && <p className="bad">{state.error.message}</p>}
       {state.status === "ok" && !state.data.providers?.length && <p className="muted">{tag ? tr("No matching accounts.") : tr("No accounts connected.")}</p>}
       {state.status === "ok" && <QuotaBrowser rows={state.data.providers ?? []} names={names} live={live} syncingAll={syncingAll} onRefresh={refresh} onCheckGroup={checkGroup} selectedProvider={selectedProvider} onSelectProvider={setSelectedProvider} onOpenResetCredits={openResetCredits} />}
-        </div>
-        <div hidden={workspace !== "pools"}>
-          <QuotaPoolsSection active={workspace === "pools"} onCount={setPoolCountValue} onDirty={setPoolDirty} />
-        </div>
-      </div>
+      </section>
+      <section id="quota-panel-pools" role="tabpanel" aria-labelledby="quota-tab-pools" hidden={view !== "pools"}>
+        <QuotaPoolsSection active={view === "pools"} onCount={setPoolCountValue} onDirty={setPoolDirty} />
+      </section>
       {hasDataRouter && <QuotaPoolLeaveModal dirty={poolDirty} />}
       <Modal
         open={resetCreditTarget !== null}
@@ -410,7 +371,7 @@ export function Quota() {
         title={tr("Codex Banked Reset Credits")}
         description={
           resetCreditTarget
-            ? `${resetCreditTarget.name} (${resetCreditTarget.connectionId})`
+            ? `${resetCreditTarget.name} (${resetCreditTarget.connectionId.slice(0, 8)})`
             : ""
         }
       >
@@ -447,7 +408,7 @@ export function Quota() {
                       <button
                         type="button"
                         className="btn-add"
-                        disabled={resetCreditState.redeeming || !canRedeemCredit({...resetCreditState,provider:resetCreditTarget.provider,isActive:resetCreditTarget.isActive},c.selectionToken)}
+                        disabled={resetCreditState.redeeming || !!resetCreditState.error}
                         onClick={() => void redeemResetCredit(c.selectionToken)}
                       >
                         {resetCreditState.redeeming ? tr("Redeeming…") : tr("Redeem this credit")}
@@ -461,7 +422,7 @@ export function Quota() {
               <button
                 type="button"
                 className="btn-add"
-                disabled={resetCreditState.redeeming || !canRedeemCredit({...resetCreditState,provider:resetCreditTarget.provider,isActive:resetCreditTarget.isActive},resetCreditState.credits[0]?.selectionToken ?? "")}
+                disabled={resetCreditState.loading || resetCreditState.redeeming || !!resetCreditState.error || !resetCreditState.credits.length}
                 onClick={() => void redeemResetCredit()}
               >
                 {resetCreditState.redeeming ? tr("Redeeming…") : tr("Redeem earliest expiring credit")}
@@ -469,7 +430,7 @@ export function Quota() {
               <button
                 type="button"
                 className="btn-ghost"
-                disabled={resetCreditState.loading || resetCreditState.redeeming || reviewBusy.current}
+                disabled={resetCreditState.loading || resetCreditState.redeeming}
                 onClick={() => void openResetCredits(resetCreditTarget)}
               >
                 {tr("Refresh inventory")}
@@ -657,7 +618,7 @@ export function quotaPage(rows: QuotaRow[], search: string, requestedPage: numbe
   return { rows: filtered.slice((page - 1) * size, page * size), total, pages, page };
 }
 
-export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
+export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
   rows: QuotaRow[]; names: Map<string, string>; now?: number; live: Record<string, Live>; syncingAll: boolean;
   onRefresh: (id: string) => void; onCheckGroup: (rows: QuotaRow[]) => void;
   selectedProvider?: string; onSelectProvider?: (provider: string) => void;
@@ -701,7 +662,7 @@ export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheck
     <div className="toolbar">
       <input aria-label={tr("Search accounts")} type="search" placeholder={tr("Search accounts")} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
       <span className="muted">{result.total} {tr(result.total === 1 ? "account" : "accounts")}</span>
-      <button className="btn-ghost" disabled={busy || !pool.some(r => r.quotaSupported !== false && r.isActive !== false)} onClick={() => onCheckGroup(pool)}>{tr("Check all eligible provider accounts")}</button>
+      <button className="btn-ghost" disabled={busy || !pool.some(r => r.quotaSupported !== false && r.isActive !== false)} onClick={() => onCheckGroup(pool)}>{tr("Refresh provider")}</button>
     </div>
     <div className="quota-account-grid">
       {result.rows.map(row => {
@@ -724,23 +685,40 @@ export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheck
         const bankedResetCredits = typeof resetObservation === "number" && Number.isSafeInteger(resetObservation) && resetObservation >= 0 ? resetObservation : null;
         const fetched = stale ? (typeof response?._staleSince === "string" ? response._staleSince : row.fetchedAt) : (!cachedNewer && fresh.length && status?.checkedAt ? status.checkedAt : row.fetchedAt);
         const renderWindow = (w: QuotaWindow) => {
-          const reset = quotaResetLabel(w.resetAt);
+          const reset = quotaResetLabel(w.resetAt, now);
+          const invalidPercent = w.percentRemaining != null && (!Number.isFinite(w.percentRemaining) || w.percentRemaining < 0 || w.percentRemaining > 100);
           const isFresh = !stale && !cachedNewer && w.stale !== true && fresh.includes(w);
           return <section className="quota-window" key={w.key}>
             <div className="quota-window-head"><strong>{tr(w.label)}</strong><span>{w.unlimited ? tr("Unlimited") : w.percentRemaining != null ? tr("{0} left", {0: fmtPct(w.percentRemaining)}) : tr("Remaining unknown")}</span></div>
-            {!w.unlimited && w.remaining != null && <p className="quota-remaining">{tr("Remaining")}: <strong>{w.remaining}</strong>{w.total != null ? ` / ${w.total}` : ""}</p>}
-            {w.percentRemaining != null && (!Number.isFinite(w.percentRemaining) || w.percentRemaining < 0 || w.percentRemaining > 100) && <p className="bad">{tr("Invalid upstream percentage; meter is display-clamped. See window details.")}</p>}
+            {invalidPercent && <p className="bad">{tr("Invalid upstream percentage; meter is display-clamped.")}</p>}
             {w.percentRemaining != null && Number.isFinite(w.percentRemaining) && !w.unlimited && <Meter value={w.percentRemaining} />}
             <div className="quota-window-head"><span>{w.used != null && w.total != null ? tr("{0} used", {0: fmtUsedLimit(w)}) : fmtUsedLimit(w)}</span><span>{tr("Reset")}: {reset.kind === "unknown" ? tr(reset.label) : reset.label}</span></div>
-            <small className="muted">{stale || w.stale || (!cachedNewer && fresh.length > 0 && !isFresh) ? tr("Stale") : isFresh ? tr("Fresh") : tr("Cached")} · {w.fetchedAt ? `${tr(isFresh ? "Checked locally" : "Updated")}: ${when(w.fetchedAt)}` : tr("Time unknown")}</small>
-            {reset.kind === "past" && <p className="muted">{tr("Reset time elapsed; check provider to verify allowance.")}</p>}
+            <small className="muted">{stale || w.stale || (!cachedNewer && fresh.length > 0 && !isFresh) ? tr("Stale") : isFresh ? tr("Fresh") : tr("Cached")} · {w.fetchedAt ? `${tr("Updated")}: ${when(w.fetchedAt)}` : tr("Time unknown")}</small>
+            {reset.kind === "past" && <small className="muted">{tr("Reset time elapsed; check provider to verify allowance.")}</small>}
             {!!w.models?.length && <details><summary>{tr("Models (")}{w.models.length})</summary>{w.models.join(", ")}</details>}
           </section>;
         };
-        return <CardFrame as="article" kind="quota" className="quota-account" key={row.connectionId}>
-          <header><div className="quota-account-identity"><ProviderIcon providerId={row.provider} label={providerLabel(row.provider,names)} size={24}/><div><h3>{row.name}</h3><small className="muted">{providerLabel(row.provider,names)}</small><span className="vendor-badge">{plan ?? tr("Plan unknown")}</span></div></div><button type="button" className="btn-ghost" disabled={busy || row.isActive === false || row.quotaSupported === false} onClick={() => onRefresh(row.connectionId)}>{status?.busy ? tr("Checking…") : tr("Check now")}</button></header>
+        return <article className="quota-account" key={row.connectionId}>
+          <header><div><h3>{row.name}</h3><span className="vendor-badge">{plan ?? tr("Plan unknown")}</span></div><button type="button" className="btn-ghost" disabled={busy || row.isActive === false || row.quotaSupported === false} onClick={() => onRefresh(row.connectionId)}>{status?.busy ? tr("Checking…") : tr("Check now")}</button></header>
           <div className={row.isActive === false ? "muted" : tokenTone(row.tokenStatus)}>{row.isActive === false && <>{tr("Disabled ·")} </>}{tr("Token")}: {tr(row.tokenStatus)}</div>
-          {(row.provider === "codex" || row.provider === "claude") && <BankedResetCredits provider={row.provider} accountId={row.connectionId} count={bankedResetCredits} stale={stale || !!row.bankedResetCreditsStale} disabled={busy || row.isActive === false} onReview={onOpenResetCredits?()=>onOpenResetCredits(row):undefined} tr={tr}/>}
+          {row.provider === "codex" && (bankedResetCredits != null || onOpenResetCredits) && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <span>
+                {tr("Banked reset credits")}: <strong>{bankedResetCredits != null ? bankedResetCredits : tr("Unknown")}</strong>{bankedResetCredits != null && ` · ${tr(stale || (cachedNewer || !response) && row.bankedResetCreditsStale ? "Stale" : "Cached")}`}
+              </span>
+              {onOpenResetCredits && row.isActive !== false && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ padding: "2px 8px" }}
+                  disabled={busy}
+                  onClick={() => onOpenResetCredits(row)}
+                >
+                  {tr("Reset credits")}
+                </button>
+              )}
+            </div>
+          )}
           {row.provider === "codebuddy-cn" && <>
             <div>{tr("Credit")}: {tr(row.creditStatus === "observed" ? (stale ? "Stale" : "Observed") : row.creditStatus === "stale" ? "Stale" : "Unknown")}</div>
             {row.accountCooldownUntil && <div>{tr("Account cooldown")}: {when(row.accountCooldownUntil)}</div>}
@@ -753,9 +731,10 @@ export function QuotaBrowser({ rows, names, live, syncingAll, onRefresh, onCheck
             {unreported.length > 4 && <details className="quota-more"><summary>{tr("Quota not provided")} ({unreported.length - 4})</summary><p className="muted">{unreported.slice(4).join(", ")}</p></details>}
           </>}
           {row.quotaSupported === false ? <p className="muted">{tr("Upstream quota API unavailable")}</p> : windows.length === 0 ? <p className="muted">{row.fetchedAt ? tr("Quota unavailable") : tr("Not synced yet")}</p> : <>
-            <QuotaWindowInspector windows={windows} renderWindow={renderWindow}/>
+            {windows.slice(0, 3).map(renderWindow)}
+            {windows.length > 3 && <details className="quota-more"><summary>{tr("More quota windows")} ({windows.length - 3})</summary>{windows.slice(3).map(renderWindow)}</details>}
           </>}
-        </CardFrame>;
+        </article>;
       })}
     </div>
     {!result.total && <p className="muted">{tr("No matching accounts.")}</p>}

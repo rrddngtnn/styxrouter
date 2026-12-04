@@ -1,14 +1,9 @@
-import { DropdownMenu } from "@radix-ui/themes";
-import {saveResourceAnchor,useResourceAnchor} from "../lib/resource-anchor";
-import { useMobile } from "../lib/use-mobile";
-import { TagFilter } from "../components/TagFilter.tsx";
-import {usePageReady} from "../lib/page-ready";
-import {ReadFreshness} from "../components/OperationalUI";
-import {CardFrame} from "../components/OperationalUI";
 import { useTranslator } from "../lib/useTranslator.ts";
+import { useConfirmation } from "../components/ConfirmationDialog";
+import { ReadFreshness } from "../components/OperationalUI";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, KeyRound, LayoutGrid, Link2, List, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, KeyRound, Layers, LayoutGrid, Link2, List, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { usePreferences } from "../lib/preferences.tsx";
 import {
@@ -25,7 +20,6 @@ import {
   type BulkResult,
 } from "../lib/account-management.ts";
 import { api, ApiError, type JsonValue } from "../lib/api.ts";
-import {useConfirmation} from "../components/ConfirmationDialog";
 import { Modal, useAction } from "../lib/actions.tsx";
 import { DASH } from "../lib/format.ts";
 import { useFetch } from "../lib/useFetch.ts";
@@ -65,11 +59,11 @@ export function CredentialExpiryHint({ expiresAt }: { expiresAt?: string | null 
 }
 
 interface Account {
+  modelDiscoveryEligible?: boolean;
   id: string;
   provider: string;
   name: string | null;
   authType?: string;
-  modelDiscoveryEligible?: boolean;
   tags?: string[];
   excludedModels?: string[];
   tokenExpiresAt?: string | null;
@@ -106,20 +100,40 @@ export function Providers() {
 function ProviderCatalog() {
   const tr = useTranslator();
   const [searchParams, setSearchParams] = useSearchParams();
-  const mobile = useMobile();
   const initialTab = searchParams.get("tab");
   const tab: Tab =
     initialTab === "apikey" || initialTab === "custom"
       ? initialTab
       : "oauth";
-  const setTab = (next: Tab) => { const updated=new URLSearchParams(searchParams); updated.set("tab",next); setSearchParams(updated); };
+  const setTab = (next: Tab) => setSearchParams({ tab: next }, { replace: true });
 
   const state = useFetch<ProvidersResponse>("/api/providers");
   const accountsState = useFetch<{ connections?: Account[] }>("/api/connections");
   const nodesState = useFetch<{ nodes?: Node[] }>("/api/provider-nodes");
   const [editingNode, setEditingNode] = useState<"new" | null>(null);
   const navigate = useNavigate();
-  const nodeCanClose = useRef<() => Promise<boolean>>(async () => true);
+  const createConfirmation = useConfirmation();
+  const createDirty = useRef(false);
+  const reviewingCreate = useRef(false);
+  const createSubmitting = useRef(false);
+  const cancelCreate = async () => {
+    if (reviewingCreate.current || createSubmitting.current) return;
+    reviewingCreate.current = true;
+    try {
+      if (createDirty.current && !await createConfirmation.confirm({
+        title: tr("Discard unsaved changes?"),
+        description: tr("Unsaved provider settings will be lost."),
+        resource: tr("Custom provider settings"),
+        action: tr("Discard changes"),
+        danger: true,
+      })) return;
+      if (createSubmitting.current) return;
+      createDirty.current = false;
+      setEditingNode(null);
+    } finally {
+      reviewingCreate.current = false;
+    }
+  };
   const [search, setSearch] = useState("");
   const { providerView, setProviderView } = usePreferences();
 
@@ -165,18 +179,16 @@ function ProviderCatalog() {
   const filteredNodes = filterProviders(nodes, search);
   return (
     <div className="page">
+      {createConfirmation.dialog}
       <h1>{tr("Providers")}</h1>
-      {[state,accountsState,nodesState].map((state,index)=><ReadFreshness key={index} state={state}/>)}
       <p className="muted">{tr("Select any provider card to open its dedicated page — connect OAuth accounts, add or bulk-import API keys, and run bulk actions on that provider’s accounts.")}</p>
 
       {state.status === "loading" && <LoadingState label={tr("Loading providers")} />}
       {state.status === "error" && <p className="bad">{state.error.message}</p>}
 
-      {(
+      {state.status === "ok" && (
         <>
-          {mobile ? <label className="mobile-category-select">{tr("Provider category")}<select value={tab} onChange={e=>setTab(e.target.value as Tab)}>
-            <option value="oauth">{tr("OAuth Logins")}</option><option value="apikey">{tr("API Keys")}</option><option value="custom">{tr("Custom Providers")}</option>
-          </select></label> : <div className="tabs" role="tablist">
+          <div className="tabs" role="tablist">
             <button
               role="tab"
               aria-selected={tab === "oauth"}
@@ -198,7 +210,7 @@ function ProviderCatalog() {
               onClick={() => setTab("custom")}
             >{tr("Custom Providers")}<span className="tab-count">{nodes.length}</span>
             </button>
-          </div>}
+          </div>
 
           <>
           <div className="panel-provider-search">
@@ -230,7 +242,7 @@ function ProviderCatalog() {
               </button>
             </div>
           </div>
-          {state.status !== "ok" && tab !== "custom" ? <p role="status">{tr("Provider inventory unavailable")}</p> : tab !== "custom" ? (
+          {tab !== "custom" ? (
             <div className={providerView === "rows" ? "provider-grid provider-grid-rows" : "provider-grid"}>
               {list.map((p) => (
                 <ProviderCard
@@ -257,16 +269,18 @@ function ProviderCatalog() {
               </div>
               <Modal
                 open={editingNode === "new"}
-                onOpenChange={async (open) => {
-                  if (!open && await nodeCanClose.current()) setEditingNode(null);
+                onOpenChange={(open) => {
+                  if (!open) cancelCreate();
                 }}
                 title={tr("New custom provider")}
                 description={tr("Register an OpenAI- or Anthropic-compatible upstream endpoint under its own routing prefix.")}
               >
                 {editingNode === "new" && <NodeForm
-                  registerClose={(check) => { nodeCanClose.current = check; }}
-                  onCancel={() => setEditingNode(null)}
+                  onDirtyChange={(dirty) => { createDirty.current = dirty; }}
+                  onSubmittingChange={(submitting) => { createSubmitting.current = submitting; }}
+                  onCancel={cancelCreate}
                   onDone={(node, addKey) => {
+                    createDirty.current = false;
                     setEditingNode(null);
                     refresh();
                     if (node && addKey) navigate(`/providers/${encodeURIComponent(node.id)}?tab=custom`, { state: { createdNode: { ...node, customHeaders: null }, addKeyFor: node.id } });
@@ -337,7 +351,7 @@ export function ProviderCard({ provider, tab, view = "cards", accounts, activeAc
   const tr = useTranslator();
   const name = provider.name ?? provider.id;
   const href = `/providers/${encodeURIComponent(provider.id)}?tab=${tab}`;
-  return <CardFrame as="article" kind="provider" className={`provider-card identity-card${view === "rows" ? " provider-card-row" : ""}`}>
+  return <article className={`provider-card identity-card${view === "rows" ? " provider-card-row" : ""}`}>
     <Link to={href} className="provider-card-main">
       <ProviderIcon providerId={provider.id} label={name} />
       <div className="provider-card-info">
@@ -353,7 +367,7 @@ export function ProviderCard({ provider, tab, view = "cards", accounts, activeAc
     <footer><Link to={href} className="btn-add provider-card-action" aria-label={`${accounts !== null && accounts > 0 ? tr("Manage") : accounts === 0 ? tr("Connect") : tr("Manage")} ${name}`}>
       {accounts !== null && accounts > 0 ? tr("Manage ({0})", {0: String(accounts)}) : accounts === 0 ? tr("Connect") : tr("Manage")}
     </Link></footer>
-  </CardFrame>;
+  </article>;
 }
 
 export function CustomNodeCard({ node, view, accounts, activeAccounts }: {
@@ -361,7 +375,7 @@ export function CustomNodeCard({ node, view, accounts, activeAccounts }: {
 }) {
   const tr = useTranslator();
   const href = `/providers/${encodeURIComponent(node.id)}?tab=custom`;
-  return <CardFrame as="article" kind="provider" className={`provider-card identity-card${view === "rows" ? " provider-card-row" : ""}`}>
+  return <article className={`provider-card identity-card${view === "rows" ? " provider-card-row" : ""}`}>
     <Link to={href} className="provider-card-main">
       <ProviderIcon providerId={`custom:${node.id}`} label={node.name} />
       <div className="provider-card-info">
@@ -378,10 +392,10 @@ export function CustomNodeCard({ node, view, accounts, activeAccounts }: {
     <footer><Link to={href} state={accounts === 0 ? { createdNode: { ...node, customHeaders: null }, addKeyFor: node.id } : undefined} className="btn-add provider-card-action custom-credential-action" aria-label={`${accounts === 0 ? tr("Add API key") : tr("Manage")} ${node.name}`}>
       {accounts !== null && accounts > 0 ? tr("Manage ({0})", {0: String(accounts)}) : accounts === 0 ? tr("Add API key") : tr("Manage")}
     </Link></footer>
-  </CardFrame>;
+  </article>;
 }
 
-export function NodeForm({ node, onDone, onCancel, registerClose, onDirtyChange }: { node?: Node; onDone: (node?: Node, addKey?: boolean) => void; onCancel: () => void; registerClose?: (check: () => Promise<boolean>) => void; onDirtyChange?: (dirty: boolean) => void }) {
+export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingChange }: { node?: Node; onDone: (node?: Node, addKey?: boolean) => void; onCancel: () => void; onDirtyChange?: (dirty: boolean) => void; onSubmittingChange?: (submitting: boolean) => void }) {
   const tr = useTranslator();
   const editing = Boolean(node);
   const [form, setForm] = useState(
@@ -397,11 +411,7 @@ export function NodeForm({ node, onDone, onCancel, registerClose, onDirtyChange 
         }
       : { ...blankNode },
   );
-  const initialForm = useRef(JSON.stringify(form));
-  const confirmation = useConfirmation();
-  const canClose = async () => JSON.stringify(form) === initialForm.current || await confirmation.confirm({title:tr("Discard unsaved changes?"),description:tr("Unsaved provider settings will be lost."),resource:tr("Custom provider settings"),action:tr("Discard changes"),danger:true});
-  useEffect(() => { registerClose?.(canClose); return () => registerClose?.(async () => true); }, [form]);
-  useEffect(() => { onDirtyChange?.(JSON.stringify(form) !== initialForm.current); }, [form, onDirtyChange]);
+  useEffect(() => { onDirtyChange?.(JSON.stringify(form) !== JSON.stringify(blankNode)); }, [form, onDirtyChange]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [uncertain, setUncertain] = useState(false);
@@ -415,6 +425,7 @@ export function NodeForm({ node, onDone, onCancel, registerClose, onDirtyChange 
     e.preventDefault();
     if (submitting.current || uncertain) return;
     submitting.current = true;
+    onSubmittingChange?.(true);
     setBusy(true);
     setError("");
     const addKey = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "later";
@@ -447,12 +458,11 @@ export function NodeForm({ node, onDone, onCancel, registerClose, onDirtyChange 
         setError(rejected ? error.message : tr(editing ? "Endpoint could not be saved." : "Creation was not confirmed. Close and reload the provider list before creating again."));
         if (!editing && !rejected) setUncertain(true);
       }
-    } finally { submitting.current = false; if (alive.current) setBusy(false); }
+    } finally { submitting.current = false; onSubmittingChange?.(false); if (alive.current) setBusy(false); }
   }
 
   return (
     <form className="stack-form" onSubmit={submit}>
-      {confirmation.dialog}
       <label>{tr("Name")}<input value={form.name} onChange={set("name")} required maxLength={200} />
       </label>
       <label>{tr("Wire format")}<select value={form.type} onChange={set("type")} disabled={editing}>
@@ -484,23 +494,19 @@ export function NodeForm({ node, onDone, onCancel, registerClose, onDirtyChange 
           {busy ? "…" : editing ? tr("Save") : tr("Create & add API key")}
         </button>
         {!editing && <button type="submit" name="next" value="later" className="btn-ghost" disabled={busy || uncertain || !form.name.trim() || !form.baseUrl.trim()}>{tr("Create without key")}</button>}
-        <button type="button" className="btn-ghost" onClick={async () => { if (await canClose()) onCancel(); }}>{tr("Cancel")}</button>
+        <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>{tr("Cancel")}</button>
       </div>
     </form>
   );
 }
 
 export function ProviderDetail() {
-  const confirmation = useConfirmation();
-  const reviewLock = useRef(false);
   const tr = useTranslator();
+  const confirmation = useConfirmation();
+  const bulkLock = useRef(false);
   const { providerId = "" } = useParams<{ providerId: string }>();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const mobile = useMobile();
+  const [searchParams] = useSearchParams();
   const location = useLocation();
-  const listScroll = useRef(0);
-  const wasInspecting = useRef(false);
-  const inspect = searchParams.get("tab") === "models" || searchParams.get("tab") === "import" ? null : searchParams.get("inspect");
   const navigate = useNavigate();
   const handoff = location.state as { createdNode?: Node; addKeyFor?: string } | null;
 
@@ -522,7 +528,6 @@ export function ProviderDetail() {
     state.reload();
     accountsState.reload();
     nodesState.reload();
-    flowsState.reload();
     setTagRevision(r => r + 1);
   };
 
@@ -546,16 +551,6 @@ export function ProviderDetail() {
     () => accountsForProvider(allAccounts, providerId, backTab),
     [allAccounts, providerId, backTab],
   );
-  const inspected = inspect ? providerAccounts.find(a => a.id === inspect) : null;
-  const anchorKey=`${location.pathname}?auth=${backTab}:${location.state?.accountInspect?location.state?.listEntry:location.key}`;
-  useResourceAnchor(anchorKey,!loading,mobile&&!inspect,"[data-resource-anchor]");
-  const openAccount = (id: string) => { saveResourceAnchor(anchorKey,"[data-resource-anchor]");listScroll.current = window.scrollY; const next = new URLSearchParams(searchParams); next.set("inspect", id); setSearchParams(next, {state: {accountInspect: true,listEntry:location.key}}); };
-  const closeAccount = () => { if (location.state?.accountInspect) navigate(-1); else { const next = new URLSearchParams(searchParams); next.delete("inspect"); setSearchParams(next, {replace: true}); } };
-  useEffect(() => {
-    if (!mobile) return;
-    if (inspect) { wasInspecting.current=true; window.scrollTo(0,0); document.getElementById("account-inspect-heading")?.focus({preventScroll:true}); }
-    else if (wasInspecting.current) { wasInspecting.current=false; document.getElementById("provider-connected-accounts-heading")?.focus({preventScroll:true}); /* entry anchor restores after ready */ }
-  }, [inspect, mobile, inspected?.id]);
   const activeCount = useMemo(
     () => providerAccounts.filter((a) => a.isActive && a.testStatus === "active").length,
     [providerAccounts],
@@ -581,14 +576,12 @@ export function ProviderDetail() {
   }, [addingKey]);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editingNode, setEditingNode] = useState(false);
-  const nodeCanClose = useRef<() => Promise<boolean>>(async () => true);
   const [label, setLabel] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [augmentApiUrl,setAugmentApiUrl]=useState("");
   useEffect(() => { setApiKey(""); setLabel(""); setAddingKey(handoff?.addKeyFor === providerId && handoff?.createdNode?.id === providerId); }, [providerId]);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [selectionMode,setSelectionMode] = useState(false);
   const [accountSearch, setAccountSearch] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [tagFilter, setTagFilter] = useState("");
@@ -609,21 +602,31 @@ export function ProviderDetail() {
   const [batchDialog, setBatchDialog] = useState<"rename" | "add" | "remove" | "cooldown" | "delete" | "disable" | null>(null);
   const [batchValue, setBatchValue] = useState("");
   const [batchError, setBatchError] = useState("");
+  const batchTrigger = useRef<HTMLButtonElement | null>(null);
+  const restoreBatchFocus = useRef(false);
   const [results, setResults] = useState<Record<string, string>>({});
   const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [newKey, setNewKey] = useState("");
   const [editingRulesAccount, setEditingRulesAccount] = useState<Account | null>(null);
   const [excludedModelsText, setExcludedModelsText] = useState("");
 
-  const reconcileInventory = async () => {
-    // A successful write response alone does not verify the displayed inventory.
-    try {
-      await Promise.all([api.get('/api/providers'),api.get('/api/connections'),api.get('/api/provider-nodes')]);
-    } catch { throw new Error(tr('Write acknowledged; inventory refresh failed. Reload before another action.')); }
-    finally { refresh(); }
+  const { busy, error: actionError, run, confirmationDialog } = useAction(refresh);
+  const inventoryReady = [state, accountsState, nodesState].every(reader => reader.status === "ok" && !reader.stale && !reader.pending);
+  const locked = busy !== null || bulkBusy || !inventoryReady;
+  const batchFocusFallback = () => {
+    restoreBatchFocus.current = true;
+    return document.getElementById("provider-connected-accounts-heading");
   };
-  const { busy, error: actionError, run, confirmationDialog } = useAction(reconcileInventory);
-  const locked = busy !== null || bulkBusy || accountsState.status !== "ok" || accountsState.stale || state.status !== "ok" || state.stale || nodesState.status !== "ok" || nodesState.stale;
+  useEffect(() => {
+    if (locked || !restoreBatchFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      restoreBatchFocus.current = false;
+      if (document.activeElement?.id === "provider-connected-accounts-heading" && !batchTrigger.current?.disabled) {
+        batchTrigger.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [locked]);
   const rotatingAccount = useMemo(
     () => (rotatingId ? providerAccounts.find((a) => a.id === rotatingId) ?? null : null),
     [rotatingId, providerAccounts],
@@ -656,11 +659,18 @@ export function ProviderDetail() {
   }
 
   async function deleteNode() {
-    if (!target?.node) return;
+    if (!target?.node || locked) return;
+    const id = target.node.id;
     const out = await run(
       "del-node",
-      () => api.delete(`/api/provider-nodes/${target.node!.id}`),
-      {title:tr("Delete custom provider?"),description:tr("Its accounts stay but lose their route."),resource:`${target.label} / ${target.node.id}`,action:tr("Delete"),danger:true},
+      () => api.delete(`/api/provider-nodes/${encodeURIComponent(id)}`),
+      {
+        title: tr("Delete custom provider?"),
+        description: tr("This deletes the endpoint and all its connected accounts, including stored credentials. It also removes this provider’s local model configuration."),
+        resource: `${target.label} / ${id}`,
+        action: tr("Delete"),
+        danger: true,
+      },
     );
     if (out) {
       toast.success(`Deleted custom provider "${target.label}"`);
@@ -670,13 +680,22 @@ export function ProviderDetail() {
 
   async function bulk(action: BulkAction) {
     const ids = selectedAccounts(visibleAccounts, selected);
-    if (locked || reviewLock.current || ids.length === 0) return;
-    reviewLock.current = true;
-    const accepted = await confirmation.confirm({title:tr(action === "delete" ? "Delete selected accounts?" : action === "disable" ? "Disable selected accounts?" : action === "enable" ? "Enable selected accounts?" : "Review selected accounts"),description:`${ids.length} accounts from ${target?.label ?? providerId}. Only this snapshot will change.`+(action === "delete" ? " Stored credentials will be removed." : ""),resource:ids.map(id=>`${visibleAccounts.find(a=>a.id===id)?.name ?? "Account"} / ${id}`).join("\n"),action:tr(action === "delete" ? "Delete" : action === "disable" ? "Disable" : action === "enable" ? "Enable" : "Continue"),danger:true});
-    reviewLock.current = false;
-    if(!accepted) return;
+    if (locked || bulkLock.current || ids.length === 0) return;
+    bulkLock.current = true;
+    const accepted = await confirmation.confirm({
+      title: tr(action === "enable" ? "Enable selected accounts?" : action === "disable" ? "Disable selected accounts?" : action === "delete" ? "Delete selected accounts?" : "Test selected accounts?"),
+      description: tr(action === "delete" ? "Stored credentials will be removed. Only the listed accounts will change." : "Only the listed accounts will be affected."),
+      resource: ids.join("\n"),
+      action: tr(action === "enable" ? "Enable" : action === "disable" ? "Disable" : action === "delete" ? "Delete" : "Test"),
+      danger: action !== "test",
+    });
+    if (!accepted || currentProviderId.current !== providerId) {
+      bulkLock.current = false;
+      return;
+    }
     setBulkBusy(true);
     setBulkResults([]);
+    if (action === "delete") requestAnimationFrame(() => document.getElementById("provider-connected-accounts-heading")?.focus());
     try {
       const out = await runBulk(ids, action, (method, path, body) =>
         method === "PATCH" ? api.patch(path, body!) : method === "DELETE" ? api.delete(path) : api.post(path),
@@ -691,6 +710,7 @@ export function ProviderDetail() {
         setSelected((s) => new Set([...s].filter((id) => !out.some((r) => r.id === id && r.ok))));
       }
     } finally {
+      bulkLock.current = false;
       setBulkBusy(false);
       refresh();
     }
@@ -698,12 +718,13 @@ export function ProviderDetail() {
 
   async function submitBatch() {
     const ids = selectedAccounts(visibleAccounts, selected);
-    if (!batchDialog || locked || !ids.length) return;
+    if (!batchDialog || locked || bulkLock.current || !ids.length) return;
     if ((batchDialog === "rename" || batchDialog === "add" || batchDialog === "remove") && !batchValue.trim()) { setBatchError("Enter a value."); return; }
     if (batchDialog === "delete" || batchDialog === "disable") { const action = batchDialog; setBatchDialog(null); await bulk(action); return; }
     if (ids.length > 100) { setBatchError("Select at most 100 accounts."); return; }
     const action = batchDialog;
     const value = batchValue.trim();
+    bulkLock.current = true;
     setBulkBusy(true); setBulkResults([]); setBatchError("");
     try {
       const path = action === "rename" ? "bulk-rename" : action === "cooldown" ? "bulk-release-cooldown" : "bulk-tags";
@@ -713,7 +734,7 @@ export function ProviderDetail() {
       const results = ids.map(id => { const r = byId.get(id); return { id, ok: r?.success === true, message: r?.success ? "Success" : r?.error ?? "No result returned" }; });
       setBulkResults(results); setResults(Object.fromEntries(results.map(r => [r.id, r.message]))); setBatchDialog(null);
     } catch (e) { setBatchError(e instanceof Error ? e.message : "Request failed"); }
-    finally { setBulkBusy(false); refresh(); }
+    finally { bulkLock.current = false; setBulkBusy(false); refresh(); }
   }
 
   async function test(id: string) {
@@ -746,76 +767,6 @@ export function ProviderDetail() {
     }
   }
 
-  function accountActions(a: Account) {
-    const isApiKey = a.authType === "apikey" || a.authType === "api_key";
-    const failing = a.testStatus !== null && a.testStatus !== "active";
-    const labelText = a.name ?? a.id.slice(0, 8);
-    return <div className="row-actions">                      <button type="button" className="btn-ghost" disabled={locked} onClick={() => test(a.id)} title="Credential check, not model inference">{tr("Test")}</button>
-                      <AccountModelTest account={a} disabled={locked} />
-                      {!isApiKey && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={locked}
-                          title={tr("Force an immediate OAuth refresh_token exchange and extend access_token expiry")}
-                          onClick={() => refreshToken(a.id)}
-                        >
-                          {busy === `refresh-tok-${a.id}` ? "…" : tr("Refresh token")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        disabled={locked}
-                        onClick={() => {
-                          setEditingRulesAccount(a);
-                          setExcludedModelsText((a.excludedModels ?? []).join("\n"));
-                        }}
-                      >
-                        {tr("Model rules")}
-                      </button>
-                      {isApiKey && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={locked}
-                          onClick={() => {
-                            setRotatingId(a.id);
-                            setNewKey("");
-                          }}
-                        >{tr("Rotate key")}</button>
-                      )}
-                      {(failing || a.backoffLevel > 0) && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={locked}
-                          onClick={() => run(`cool-${a.id}`, () => api.post(`/api/connections/${a.id}/release-cooldown`))}
-                        >{tr("Clear error")}</button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        disabled={locked}
-                        onClick={() => run(`toggle-${a.id}`, () => api.patch(`/api/connections/${a.id}`, { isActive: !a.isActive }))}
-                      >
-                        {a.isActive ? tr("Disable") : tr("Enable")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-danger"
-                        disabled={locked}
-                        onClick={() =>
-                          run(
-                            `del-${a.id}`,
-                            () => api.delete(`/api/connections/${a.id}`),
-                            {title:tr("Delete provider account?"),description:tr("Its stored credentials are removed."),resource:`${target?.label ?? a.provider} / ${labelText} / ${a.id}`,action:tr("Delete"),danger:true},
-                          )
-                        }
-                      >{tr("Delete")}</button>
-</div>;
-  }
-  usePageReady(!loading || !!target);
   if (loading && !target) {
     return (
       <div className="page">
@@ -829,21 +780,19 @@ export function ProviderDetail() {
     return (
       <div className="page">
         <p><Link to={backHref}>{tr("← All Providers")}</Link></p>
-        <h1>{state.status === 'error' || nodesState.status === 'error' ? tr("Unable to load provider") : tr("Provider not found")}</h1>
-        <ReadFreshness resource="Providers" state={state}/><ReadFreshness resource="Custom Providers" state={nodesState}/><ReadFreshness resource="Provider accounts" state={accountsState}/>
+        <h1>{tr("Provider not found")}</h1>
         <p className="muted">{tr("No provider or custom endpoint matches")}<code>{providerId}</code>.</p>
       </div>
     );
   }
 
   const ids = selectedAccounts(visibleAccounts, selected);
-  const status = activeCount > 0 ? "ok" : providerAccounts.length === 0 ? "disabled" : providerAccounts.every(a => a.testStatus === null) ? "unknown" : "down";
+  const status = activeCount > 0 ? "ok" : providerAccounts.length === 0 ? "disabled" : "down";
 
   return (
     <div className="page">
       {confirmation.dialog}{confirmationDialog}
-      {[["Providers",state],["Provider accounts",accountsState],["Custom Providers",nodesState],["OAuth providers",flowsState]].map(([resource,reader])=><ReadFreshness key={resource as string} resource={resource as string} state={reader as typeof state}/>)}
-      {!(mobile && inspect) && <>
+      <ReadFreshness state={accountsState} />
       <p style={{ marginBottom: 12 }}>
         <Link to={backHref} className="back-link">
           <ArrowLeft size={14} />
@@ -851,15 +800,15 @@ export function ProviderDetail() {
         </Link>
       </p>
 
-      <div className="section-head provider-context-head" style={{ alignItems: "flex-start", marginBottom: 20 }}>
+      <div className="section-head" style={{ alignItems: "flex-start", marginBottom: 20 }}>
         <div>
           <h1 style={{ marginBottom: 6, display: "flex", alignItems: "center", gap: 10 }}>
-            <ProviderIcon providerId={providerId} label={String(target.label)} size={24}/>{target.label}
+            {target.label}
             <code className="provider-id">{target.code}</code>
             <span className="vendor-badge">{target.badge}</span>
           </h1>
           <div className="provider-meta" style={{ fontSize: 14 }}>
-            <span className={`health ${accountsState.stale || accountsState.status !== "ok" ? "unknown" : status}`}>{accountsState.stale ? tr("stale") : accountsState.status !== "ok" ? tr("unknown") : status === "disabled" ? tr("no accounts") : status}</span>
+            <span className={`health ${status}`}>{status === "disabled" ? tr("no accounts") : status}</span>
             <span>
               {providerAccounts.length > 0
                 ? tr("{0}/{1} active accounts", {0: String(activeCount),1: String(providerAccounts.length)})
@@ -884,15 +833,12 @@ export function ProviderDetail() {
                 <KeyRound size={14} />
                 <span>{tr("Add API key")}</span>
               </button>
-
+              <button type="button" className="btn-ghost" onClick={() => setBulkOpen(true)}>
+                <Layers size={14} />
+                <span>{tr("Bulk import")}</span>
+              </button>
             </>
           )}
-          {mobile ? <DropdownMenu.Root><DropdownMenu.Trigger><button type="button" className="btn-ghost" aria-label={tr("Provider actions")}>•••</button></DropdownMenu.Trigger><DropdownMenu.Content>
-            {(backTab === "apikey" || backTab === "custom") && target.canApiKey && <DropdownMenu.Item onSelect={() => setBulkOpen(true)}>{tr("Bulk import")}</DropdownMenu.Item>}
-            <DropdownMenu.Item onSelect={refresh}>{tr("Reload")}</DropdownMenu.Item>
-            {target.isCustomNode && <><DropdownMenu.Item onSelect={() => setEditingNode(true)}>{tr("Edit endpoint")}</DropdownMenu.Item><DropdownMenu.Separator/><DropdownMenu.Item color="red" disabled={locked} onSelect={() => void deleteNode()}>{tr("Delete provider")}</DropdownMenu.Item></>}
-          </DropdownMenu.Content></DropdownMenu.Root> : <>
-            {(backTab === "apikey" || backTab === "custom") && target.canApiKey && <button type="button" className="btn-ghost" onClick={() => setBulkOpen(true)}>{tr("Bulk import")}</button>}
           {target.isCustomNode && (
             <>
               <button type="button" className="btn-ghost" onClick={() => setEditingNode(true)}>
@@ -909,12 +855,11 @@ export function ProviderDetail() {
             <RefreshCw size={14} />
             <span>{tr("Reload")}</span>
           </button>
-          </>}
         </div>
       </div>
 
-      </>}
       {target.isCustomNode && accountsState.status === "ok" && providerAccounts.length === 0 && <p className="muted" role="status">{tr("No accounts connected")} — {tr("Add an API key to connect an account. The endpoint is saved.")}</p>}
+
       {flow?.flowType && (
         <Modal
           open={connecting}
@@ -1006,12 +951,11 @@ export function ProviderDetail() {
       {target.node && (
         <Modal
           open={editingNode}
-          onOpenChange={async (open) => { if (open || await nodeCanClose.current()) setEditingNode(open); }}
+          onOpenChange={setEditingNode}
           title={tr("Edit {0} endpoint", {0: String(target.label)})}
           description={tr("Update the upstream base URL, API type, or path overrides.")}
         >
           <NodeForm
-            registerClose={(check) => { nodeCanClose.current = check; }}
             node={target.node}
             onCancel={() => setEditingNode(false)}
             onDone={() => {
@@ -1126,7 +1070,7 @@ export function ProviderDetail() {
         )}
       </Modal>
 
-      {!(mobile && inspect) && <nav className="provider-workspace-tabs" aria-label={tr("Provider workspace")}>
+      <nav className="provider-workspace-tabs" aria-label={tr("Provider workspace")}>
         {(
           !target.isCustomNode
             ? ([ ["accounts", "Accounts"], ["models", "Models"], ["import", "Import"] ] as const)
@@ -1136,46 +1080,19 @@ export function ProviderDetail() {
             key={id}
             aria-current={detailTab === id ? "page" : undefined}
             className={detailTab === id ? "active" : ""}
-            to={(() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete("inspect");
-              if (id === "accounts") { next.set("tab", backTab); next.delete("auth"); }
-              else { next.set("tab", id); next.set("auth", backTab); }
-              return `?${next.toString()}`;
-            })()}
+            to={id === "accounts" ? `?tab=${encodeURIComponent(backTab)}` : `?tab=${id}&auth=${encodeURIComponent(backTab)}`}
           >
             {tr(title)}
           </Link>
         ))}
-      </nav>}
-      {detailTab === "models" && <ProviderModels key={`${providerId}:${backTab}`} providerId={providerId} accounts={providerAccounts} />}
+      </nav>
+      {detailTab === "models" && <ProviderModels key={`${providerId}:${backTab}`} providerId={providerId} accounts={inventoryReady ? providerAccounts : undefined} />}
       {detailTab === "import" && <ProviderImport key={providerId} providerId={providerId} onSaved={refresh} />}
-      {mobile && inspect && <section className="account-inspect">
-        <button type="button" className="btn-ghost back-link" onClick={closeAccount}>{tr("← Accounts")}</button>
-        <h1 id="account-inspect-heading" tabIndex={-1}>{inspected?.name ?? tr("Account details")}</h1>
-        {inspected ? <>
-          <p>{target.label} · {target.code}</p>
-          <dl className="account-facts">
-            <dt>{tr("Account ID")}</dt><dd><code>{inspected.id}</code><button type="button" className="btn-ghost" onClick={() => navigator.clipboard?.writeText(inspected.id)}>{tr("Copy")}</button></dd>
-            <dt>{tr("Auth")}</dt><dd>{inspected.authType ?? "oauth"}</dd>
-            <dt>{tr("Status")}</dt><dd>{inspected.isActive ? tr("Enabled") : tr("Disabled")} · {inspected.testStatus ?? tr("unchecked")}</dd>
-            <dt>{tr("Backoff")}</dt><dd>{inspected.backoffLevel}</dd>
-            <dt>{tr("Cooldown")}</dt><dd>{inspected.rateLimitedUntil ?? tr("unknown")}</dd>
-            <dt>{tr("Expiry")}</dt><dd>{inspected.tokenExpiresAt ?? tr("unknown")}</dd>
-            <dt>{tr("Tags")}</dt><dd>{inspected.tags?.join(", ") || DASH}</dd>
-            <dt>{tr("Excluded model patterns")}</dt><dd>{inspected.excludedModels?.join(", ") || DASH}</dd>
-            <dt>{tr("Last result / error")}</dt><dd>{results[inspected.id] ?? inspected.lastError ?? DASH}</dd>
-          </dl>
-          {accountActions(inspected)}
-          {actionError && <p role="alert" className="bad">{actionError}</p>}
-        </> : <p role="status">{accountsState.status === "loading" ? tr("Loading accounts") : tr("Account not found")}</p>}
-      </section>}
-      {detailTab === "accounts" && !(mobile && inspect) && <section className="accounts card" style={{ marginTop: 16 }}>
+      {detailTab === "accounts" && <section className="accounts card" style={{ marginTop: 16 }}>
         <div className="section-head" style={{ marginBottom: 12 }}>
           <h2 id="provider-connected-accounts-heading" tabIndex={-1} style={{ margin: 0 }}>{tr("Connected accounts")}<span className="tab-count">{providerAccounts.length}</span>
           </h2>
-          {mobile && visibleAccounts.length > 0 && <button type="button" className="btn-ghost" aria-pressed={selectionMode} onClick={() => { setSelectionMode(value => !value); setSelected(new Set()); }}>{tr(selectionMode ? "Cancel selection" : "Select")}</button>}
-          {visibleAccounts.length > 0 && (!mobile || selectionMode) && (
+          {visibleAccounts.length > 0 && (
             <div className="toolbar" style={{ margin: 0 }}>
               <label className="check">
                 <input
@@ -1191,7 +1108,7 @@ export function ProviderDetail() {
                   }}
                 />{tr("Select all visible (")}{ids.length}/{visibleAccounts.length})
               </label>
-              {ids.length > 0 && <DropdownMenu.Root><DropdownMenu.Trigger><button type="button" className="btn-ghost" disabled={locked}>{tr("Actions")} ({ids.length})</button></DropdownMenu.Trigger><DropdownMenu.Content> {(
+              {(
                 [
                   ["enable", "Enable"],
                   ["disable", "Disable"],
@@ -1200,16 +1117,24 @@ export function ProviderDetail() {
                   ["delete", "Delete selected"],
                 ] as const
               ).map(([action, text]) => (
-                <DropdownMenu.Item key={action} color={action === "delete" ? "red" : undefined} disabled={locked} onSelect={() => { if (action === "cooldown") { setBatchValue(""); setBatchError(""); setBatchDialog(action); } else void bulk(action); }}>{tr(text)}</DropdownMenu.Item>
+                <button
+                  key={action}
+                  type="button"
+                  className={action === "delete" ? "btn-danger" : "btn-ghost"}
+                  disabled={locked || ids.length === 0}
+                  onClick={(event) => { if (action === "cooldown") { batchTrigger.current = event.currentTarget; setBatchValue(""); setBatchError(""); setBatchDialog(action); } else void bulk(action); }}
+                >
+                  {tr(text)}
+                </button>
               ))}
               {([ ["rename", "Rename selected"], ["add", "Add tag"], ["remove", "Remove tag"] ] as const).map(([action, text]) => (
-                <DropdownMenu.Item key={action} disabled={locked} onSelect={() => { setBatchValue(""); setBatchError(""); setBatchDialog(action); }}>{tr(text)}</DropdownMenu.Item>
-              ))}</DropdownMenu.Content></DropdownMenu.Root>}
+                <button key={action} type="button" className="btn-ghost" disabled={locked || ids.length === 0} onClick={(event) => { batchTrigger.current = event.currentTarget; setBatchValue(""); setBatchError(""); setBatchDialog(action); }}>{tr(text)}</button>
+              ))}
             </div>
           )}
         </div>
 
-        <Modal returnFocusFallback={() => document.getElementById("provider-connected-accounts-heading")} open={batchDialog !== null} onOpenChange={(open) => { if (!open && !bulkBusy) setBatchDialog(null); }} title={tr(batchDialog === "rename" ? "Rename selected" : batchDialog === "add" ? "Add tag" : batchDialog === "remove" ? "Remove tag" : batchDialog === "delete" ? "Delete selected" : batchDialog === "disable" ? "Disable selected" : "Clear cooldown")} description={tr(ids.length === 1 ? "{0} selected account from {1}." : "{0} selected accounts from {1}.", {0: ids.length, 1: String(target.label)}) + (batchDialog === "delete" ? ` ${tr("Stored credentials will be removed.")}` : "")}>
+        <Modal returnFocusFallback={batchFocusFallback} open={batchDialog !== null} onOpenChange={(open) => { if (!open && !bulkBusy) setBatchDialog(null); }} title={tr(batchDialog === "rename" ? "Rename selected" : batchDialog === "add" ? "Add tag" : batchDialog === "remove" ? "Remove tag" : batchDialog === "delete" ? "Delete selected" : batchDialog === "disable" ? "Disable selected" : "Clear cooldown")} description={tr(ids.length === 1 ? "{0} selected account from {1}." : "{0} selected accounts from {1}.", {0: ids.length, 1: String(target.label)}) + (batchDialog === "delete" ? ` ${tr("Stored credentials will be removed.")}` : "")}>
           {(batchDialog === "rename" || batchDialog === "add" || batchDialog === "remove") && <label>{tr(batchDialog === "rename" ? "Rename pattern" : "Tag")}<input value={batchValue} maxLength={batchDialog === "rename" ? 200 : 64} onChange={e => setBatchValue(e.target.value)} /></label>}
           {batchDialog === "rename" && <p className="muted">{tr("Use {name} and {index} in the pattern.")}</p>}
           {batchError && <p role="alert" className="bad">{tr(batchError)}</p>}
@@ -1221,9 +1146,11 @@ export function ProviderDetail() {
             value={accountSearch} disabled={locked} onChange={(event) => { setAccountSearch(event.target.value); setSelected(new Set()); }} />
           </label>
           {accountSearch && <button type="button" className="btn-ghost" disabled={locked} onClick={() => { setAccountSearch(""); setSelected(new Set()); }}>{tr("Clear search")}</button>}
-          <TagFilter value={tagInput} applied={tagFilter} onChange={setTagInput} disabled={locked} tr={tr}
-            onApply={() => { const value = tagInput.trim(); if (value) setTagFilter(value); }}
-            onClear={() => { setTagFilter(""); setTagInput(""); }} />
+          <form onSubmit={event => { event.preventDefault(); const value = tagInput.trim(); if (value) setTagFilter(value); }} className="panel-provider-search">
+            <label>{tr("Filter by tag")}<input type="search" aria-label={tr("Filter by tag")} maxLength={64} value={tagInput} disabled={locked} onChange={event => setTagInput(event.target.value)} /></label>
+            <button type="submit" className="btn-ghost" disabled={locked || !tagInput.trim()}>{tr("Apply tag filter")}</button>
+            {tagFilter && <button type="button" className="btn-ghost" disabled={locked} onClick={() => { setTagFilter(""); setTagInput(""); }}>{tr("Clear tag filter")}</button>}
+          </form>
           <small className="muted provider-result-count" role="status">{visibleAccounts.length} / {providerAccounts.length} {tr("accounts")}</small>
         </div>
         {tagFilter && !tagReady && <p role="status">{tr("Loading tag filter…")}</p>}
@@ -1250,14 +1177,7 @@ export function ProviderDetail() {
           <EmptyState title={tr("No matching accounts")} description={tr("Try another account name or tag.")} />
         ) : (
           <>
-          {mobile ? <ul className="account-resource-list" aria-label={tr("Connected accounts")}>
-            {visibleAccounts.map(a => <li key={a.id} data-resource-anchor={a.id} className={selected.has(a.id) ? "selected" : ""}>
-              {selectionMode && <label className="account-select"><input type="checkbox" aria-label={tr("Select {0}", {0: a.name ?? a.id})} checked={selected.has(a.id)} disabled={locked} onChange={e => { const checked=e.target.checked; setSelected(previous => { const next=new Set(previous); checked ? next.add(a.id) : next.delete(a.id); return next; }); }} /></label>}
-              <div><button type="button" className="account-resource-name" onClick={() => openAccount(a.id)}>{a.name ?? a.id.slice(0,8)}</button>
-              <p>{a.authType ?? "oauth"} · {a.isActive ? tr("Enabled") : tr("Disabled")}</p>
-              <p className="muted">{tr("Credentials")}: {a.testStatus ?? tr("unchecked")}<CredentialExpiryHint expiresAt={a.tokenExpiresAt}/></p></div>
-            </li>)}
-          </ul> : <TableScroll label="Connected accounts" stickySelection>
+          <TableScroll label="Connected accounts" stickySelection>
           <table className="table">
             <thead>
               <tr>
@@ -1314,7 +1234,7 @@ export function ProviderDetail() {
                     <td>
                       <span className="auth-type">{isApiKey ? "apikey" : a.authType ?? "oauth"}</span>
                     </td>
-                    <td className={!a.isActive || a.testStatus === null ? "muted" : failing ? "bad" : "ok"}>
+                    <td className={!a.isActive ? "muted" : failing ? "bad" : "ok"}>
                       {!a.isActive ? tr("disabled") : a.testStatus ?? tr("unchecked")}
                       {a.backoffLevel > 0 ? ` · backoff ${a.backoffLevel}` : ""}
                       <CredentialExpiryHint expiresAt={a.tokenExpiresAt} />
@@ -1322,15 +1242,77 @@ export function ProviderDetail() {
                     <td className="cell-error" title={a.lastError ?? undefined}>
                       {results[a.id] ?? (a.lastError ? a.lastError.replace(/\s+/g, " ").slice(0, 80) : "")}
                     </td>
-                    <td className="provider-account-actions">
-                      {accountActions(a)}
+                    <td className="row-actions">
+                      <button type="button" className="btn-ghost" disabled={locked} onClick={() => test(a.id)} title="Credential check, not model inference">{tr("Test")}</button>
+                      <AccountModelTest account={a} disabled={locked} />
+                      {!isApiKey && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={locked}
+                          title={tr("Force an immediate OAuth refresh_token exchange and extend access_token expiry")}
+                          onClick={() => refreshToken(a.id)}
+                        >
+                          {busy === `refresh-tok-${a.id}` ? "…" : tr("Refresh token")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={locked}
+                        onClick={() => {
+                          setEditingRulesAccount(a);
+                          setExcludedModelsText((a.excludedModels ?? []).join("\n"));
+                        }}
+                      >
+                        {tr("Model rules")}
+                      </button>
+                      {isApiKey && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={locked}
+                          onClick={() => {
+                            setRotatingId(a.id);
+                            setNewKey("");
+                          }}
+                        >{tr("Rotate key")}</button>
+                      )}
+                      {(failing || a.backoffLevel > 0) && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={locked}
+                          onClick={() => run(`cool-${a.id}`, () => api.post(`/api/connections/${a.id}/release-cooldown`))}
+                        >{tr("Clear error")}</button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={locked}
+                        onClick={() => run(`toggle-${a.id}`, () => api.patch(`/api/connections/${a.id}`, { isActive: !a.isActive }))}
+                      >
+                        {a.isActive ? tr("Disable") : tr("Enable")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        disabled={locked}
+                        onClick={() =>
+                          run(
+                            `del-${a.id}`,
+                            () => api.delete(`/api/connections/${a.id}`),
+                            {title:tr("Delete provider account?"),description:tr("Its stored credentials are removed."),resource:`${target?.label ?? a.provider} / ${labelText} / ${a.id}`,action:tr("Delete"),danger:true},
+                          )
+                        }
+                      >{tr("Delete")}</button>
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          </TableScroll>}
+          </TableScroll>
           </>
         )}
       </section>}

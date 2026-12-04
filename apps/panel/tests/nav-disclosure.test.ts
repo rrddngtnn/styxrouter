@@ -11,7 +11,7 @@ import {initialNavState,navIsExpanded,navLabel,navReducer} from '../src/componen
 test('desktop persistent sidebar toggles independently from transient mobile drawer',()=>{
  let state=initialNavState(true);expect(navIsExpanded(state)).toBe(true);expect(state.open).toBe(false);
  state=navReducer(state,{type:'close'});expect(navIsExpanded(state)).toBe(true);
- state=navReducer(state,{type:'toggle'});expect(navIsExpanded(state)).toBe(false);expect(navLabel(state)).toBe('Expand navigation');
+ state=navReducer(state,{type:'toggle'});expect(navIsExpanded(state)).toBe(false);expect(navLabel(state)).toBe('Expand sidebar');
  state=navReducer(state,{type:'breakpoint',desktop:false});expect(state.open).toBe(false);
  state=navReducer(state,{type:'toggle'});expect(state.open).toBe(true);
  state=navReducer(state,{type:'breakpoint',desktop:true});expect(state.open).toBe(false);expect(navIsExpanded(state)).toBe(false);

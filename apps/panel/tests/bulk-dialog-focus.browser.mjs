@@ -35,7 +35,7 @@ for (const width of [320, 1280]) test(`bulk dialog keyboard and focus restoratio
   release(); await dialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.activeElement?.textContent==='Rename selected');
   const deleteButton=page.getByRole('button',{name:'Delete selected'}); await deleteButton.focus(); await page.keyboard.press('Enter');
-  await dialog.getByRole('button',{name:'Confirm'}).click(); await dialog.waitFor({state:'hidden'});
+  await dialog.getByRole('button',{name:'Delete',exact:true}).click(); await dialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.activeElement?.id==='provider-connected-accounts-heading');
   assert.equal(await deleteButton.isDisabled(),true);
   releaseDelete();

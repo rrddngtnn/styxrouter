@@ -20,7 +20,7 @@ for (const width of [320,390]) for (const theme of ['light','dark']) for (const 
       await page.route('**/*', async route => {
         const req=route.request(), u=new URL(req.url());
         if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/v1/')) {
-          const fixtures={'/api/auth/status':{authenticated:true},'/api/providers':{providers:[]},'/api/provider-nodes':{nodes:[]},'/api/connections':{connections:[]},'/api/oauth/providers':{providers:[]},'/api/usage/quota':{providers:[]}};
+          const fixtures={'/api/auth/status':{authenticated:true},'/api/providers':{providers:[]},'/api/provider-nodes':{nodes:[]},'/api/connections':{connections:[]},'/api/oauth/providers':{providers:[]},'/api/usage/quota':{providers:[]},'/api/quota/pools':{pools:[]}};
           if (req.method() !== 'GET' || !(u.pathname in fixtures)) { unexpected.push(`${req.method()} ${u.pathname}`); return route.fulfill({status:501,json:{error:'Unexpected fixture request'}}); }
           return route.fulfill({json:fixtures[u.pathname]});
         }

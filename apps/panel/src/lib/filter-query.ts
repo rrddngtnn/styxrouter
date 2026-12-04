@@ -15,5 +15,3 @@ export function useFilterQuery(schema:FilterSchema,defaults:Record<string,string
  const commit=(patch:Record<string,string>,replace=false)=>setParams(previous=>writeFilterQuery(previous,schema,patch),{replace});
  return {values,commit};
 }
-export const pageValues=Array.from({length:10000},(_,i)=>String(i+1));
-export const pageSizes=['15','20','50','100'];
