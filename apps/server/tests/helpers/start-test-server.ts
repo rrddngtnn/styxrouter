@@ -5,8 +5,8 @@ import { stopTestProcess } from "./stop-test-process";
 
 // Read the actual bound port from our child before sending any request. Never
 // probe a port selected by another process or use a reserve-and-release port.
-export async function startTestServer(bun: string, options: SpawnOptions): Promise<{ proc: ChildProcess; base: string }> {
-  const proc = spawn(bun, [fileURLToPath(new URL("./ephemeral-server.ts", import.meta.url))], {
+export async function startTestServer(bun: string, options: SpawnOptions, entrypoint = new URL("./ephemeral-server.ts", import.meta.url)): Promise<{ proc: ChildProcess; base: string }> {
+  const proc = spawn(bun, [fileURLToPath(entrypoint)], {
     ...options, stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
