@@ -1,7 +1,6 @@
 import {useConfirmation} from "../ConfirmationDialog";
 import {applyEmergencyActivation} from "../../lib/emergency-activation";
-import {useMobile} from "../../lib/use-mobile";
-import {ReadFreshness, StatusBadge} from "../OperationalUI";
+import { ReadFreshness } from "../OperationalUI";
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -109,7 +108,6 @@ interface VersionRowProps {
 }
 
 function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: VersionRowProps) {
-  const mobile=useMobile();
   const tr = useTranslator();
   const [draft, setDraft] = useState(status?.pinnedVersion ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -126,9 +124,7 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
   };
 
   return (
-    <details className="cli-version-section" open={!mobile || undefined}>
-      <summary><strong>{title}</strong> · {status?.pinnedVersion ?? tr("Auto (unpinned)")}</summary>
-    <div className="cli-version-body">
+    <div className="card version-drift-card" style={{ padding: 14 }}>
       <div className="section-head" style={{ marginBottom: 10 }}>
         <div>
           <strong style={{ fontSize: 15 }}>{title}</strong>
@@ -165,7 +161,7 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
       </div>
 
       <form onSubmit={handleSavePin} className="row-actions" style={{ flexWrap: "wrap", gap: 8 }}>
-        <label className="cli-pin-field"><span>{tr("Pinned version")} (x.y.z)</span><input
+        <input
           type="text"
           className="version-pin-input"
           aria-label={`${title} ${tr("Pinned version")}`}
@@ -176,7 +172,7 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
             if (validationError) setValidationError(null);
           }}
           style={{ maxWidth: 220 }}
-        /></label>
+        />
         <button type="submit" className="btn-add" disabled={busy || !draft.trim()}>
           <span>{tr("Pin version")}</span>
         </button>
@@ -196,7 +192,7 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
         )}
       </form>
       {validationError && <p className="bad" style={{ marginTop: 8, marginBottom: 0 }}>{validationError}</p>}
-    </div></details>
+    </div>
   );
 }
 
@@ -448,7 +444,6 @@ export function HealthAndVersionsView({
 }
 
 export function HealthAndVersionsSettings() {
-  const tr=useTranslator();
   const zcode = useFetch<VersionStatus>("/api/versions/zcode/status");
   const agIde = useFetch<VersionStatus>("/api/versions/antigravity/ide/status");
   const agCli = useFetch<VersionStatus>("/api/versions/antigravity/cli/status");
@@ -564,11 +559,7 @@ export function HealthAndVersionsSettings() {
     }
   }
 
-  const readers = [['ZCode CLI',zcode],['Antigravity IDE',agIde],['Antigravity CLI',agCli],['Process start',start],['Peak memory',peak],['CPU',cpu],['Threads',threads],['Token scheduler',sched],['Dispatch health',dispatch],['Routing trace',trace],['Storage',storage],['Vacuum',vacuum]] as const;
   return (
-    <>
-    {readers.some(([,reader])=>reader.stale) && <StatusBadge state="stale">{tr("Cached health — refresh failed.")}</StatusBadge>}
-    {readers.map(([resource,reader])=><ReadFreshness key={resource} resource={resource} state={reader}/>)}
     <HealthAndVersionsView
       zcode={zcode.status === "ok" ? zcode.data : null}
       antigravityIde={agIde.status === "ok" ? agIde.data : null}
@@ -598,7 +589,6 @@ export function HealthAndVersionsSettings() {
       onRunTokenHealthPass={runTokenHealthPassNow}
       onReloadAll={reloadAll}
     />
-    </>
   );
 }
 
@@ -855,14 +845,14 @@ export function WebhookAlertsSection() {
   }
 
   return (
-    <><ReadFreshness resource="Webhook subscriptions" state={state}/><WebhookAlertsCard
+    <WebhookAlertsCard
       webhooks={rows}
       busy={busy}
       onCreate={create}
       onToggle={toggle}
       onTest={testPing}
       onDelete={remove}
-    /></>
+    />
   );
 }
 
@@ -888,9 +878,11 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
 
   useEffect(() => { onDirtyChange?.(!!proxyUrl || !!targetId); }, [proxyUrl, targetId, onDirtyChange]);
 
+  const bindingUnavailable = busy || state.status !== "ok" || state.stale || state.pending;
+
   async function saveProxy(e: React.FormEvent) {
     e.preventDefault();
-    if (level !== "global" && !targetId.trim()) return;
+    if (bindingUnavailable || (level !== "global" && !targetId.trim())) return;
     setBusy(true);
     try {
       await api.put("/api/proxies/config", {
@@ -910,6 +902,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
   }
 
   async function clearScope(scopeLevel: "global" | "provider" | "key", id: string | null) {
+    if (bindingUnavailable) return;
     setBusy(true);
     try {
       await api.put("/api/proxies/config", { level: scopeLevel, id, proxyUrl: null });
@@ -930,7 +923,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
     <section className="settings-card">
       <div className="section-head" style={{ marginBottom: 12 }}>
         <div>
-          <h2 style={{ marginBottom: 4 }}>{tr("Outbound Egress Proxy Binding")}</h2><ReadFreshness resource="Outbound proxies" state={state}/>
+          <h2 style={{ marginBottom: 4 }}>{tr("Outbound Egress Proxy Binding")}</h2>
           <p className="muted" style={{ margin: 0 }}>
             {tr("Assign HTTP/HTTPS/SOCKS5 egress proxies globally, per provider, or per account ID to isolate upstream traffic IPs.")}
           </p>
@@ -939,7 +932,8 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
 
       {state.status === "loading" && <p role="status">{tr("Loading proxy bindings…")}</p>}
       {state.status === "error" && <p role="alert" className="bad">{state.error.message} <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Retry")}</button></p>}
-      <button type="button" className="btn-ghost" disabled={busy} onClick={state.reload}>{tr("Reload bindings")}</button>
+      {state.stale && <ReadFreshness resource="Outbound proxies" state={state} />}
+      <button type="button" className="btn-ghost" disabled={busy || state.pending} onClick={state.reload}>{tr("Reload bindings")}</button>
       <p className="muted">{tr("Stored global, provider and account-connection bindings; not client API keys. Effective egress also depends on global disable, explicit Proxy Off, client-key gates, registry or legacy bindings, combo selection and automatic fallback.")}</p>
       <form onSubmit={saveProxy} className="stack-form" style={{ marginBottom: 16 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
@@ -984,7 +978,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
           <button
             type="submit"
             className="btn-add"
-            disabled={busy || !proxyUrl.trim() || (level !== "global" && !targetId.trim())}
+            disabled={bindingUnavailable || !proxyUrl.trim() || (level !== "global" && !targetId.trim())}
           >
             <span>{tr("Assign proxy")}</span>
           </button>
@@ -1002,7 +996,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
                   {data.global.host}:{data.global.port}
                 </code>
               </span>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => void clearScope("global", null)}>
+              <button type="button" className="btn-ghost" disabled={bindingUnavailable} onClick={() => void clearScope("global", null)}>
                 {tr("Remove")}
               </button>
             </div>
@@ -1016,7 +1010,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
                   {p.host}:{p.port}
                 </code>
               </span>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => void clearScope("provider", provId)}>
+              <button type="button" className="btn-ghost" disabled={bindingUnavailable} onClick={() => void clearScope("provider", provId)}>
                 {tr("Remove")}
               </button>
             </div>
@@ -1030,7 +1024,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
                   {p.host}:{p.port}
                 </code>
               </span>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => void clearScope("key", connId)}>
+              <button type="button" className="btn-ghost" disabled={bindingUnavailable} onClick={() => void clearScope("key", connId)}>
                 {tr("Remove")}
               </button>
             </div>

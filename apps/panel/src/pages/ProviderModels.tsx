@@ -16,6 +16,7 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
   const tr = useTranslator();
   const confirmation = useConfirmation();
   const reviewLock = useRef(false);
+  const syncLock = useRef(false);
   const path = `/api/providers/${encodeURIComponent(providerId)}/models`;
   const models = useFetch<{ prefix: string; modelDiscovery?: DiscoveryCapability; discovery?: NativeDiscoveryRow[]; models: Row[] }>(path);
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -86,14 +87,15 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
     try { const result = await api.get<{model:Metadata}>(`/api/model-metadata?${new URLSearchParams({provider:providerId,modelId:row.id})}`); setMetadata(result.model); }
     catch { setError(tr("Could not load model configuration")); } finally { setBusy(false); }
   }
-  const eligibleAccounts = (accounts ?? []).filter(a => a.isActive && a.modelDiscoveryEligible !== false && /^[A-Za-z0-9-]{1,100}$/.test(a.id));
+  const eligibleAccounts = (accounts ?? []).filter(a => a.isActive && a.modelDiscoveryEligible === true && /^[A-Za-z0-9-]{1,100}$/.test(a.id));
   const selectedAccount = eligibleAccounts.length === 1 ? eligibleAccounts[0] : eligibleAccounts.find(a => a.id === selectedAccountId) ?? eligibleAccounts[0];
   const accountLabel = (a: DiscoveryAccount) => a.name?.trim() || a.id.slice(0, 8);
   const nativeRows = models.status === "ok" && Array.isArray(models.data.discovery)
-    ? models.data.discovery.filter(d => !accounts || accounts.some(a => a.id === d.connectionId && a.isActive && a.modelDiscoveryEligible !== false))
+    ? models.data.discovery.filter(d => eligibleAccounts.some(a => a.id === d.connectionId))
     : undefined;
   async function syncAccountModels(accountId: string, native = false) {
-    if (syncingAccountId || !/^[A-Za-z0-9-]{1,100}$/.test(accountId)) return;
+    if (syncLock.current || busy || models.status !== "ok" || models.stale || models.pending || !eligibleAccounts.some(a => a.id === accountId)) return;
+    syncLock.current = true;
     setSyncingAccountId(accountId); setSyncStatus(null);
     try {
       const res = await api.post<{ success?: boolean; syncedModels?: number }>(`/api/providers/${encodeURIComponent(accountId)}/sync-models`, native ? {} : undefined);
@@ -106,6 +108,7 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
     } catch {
       setSyncStatus({ tone: "bad", text: tr("Catalog update was not completed.") });
     } finally {
+      syncLock.current = false;
       setSyncingAccountId(null);
     }
   }
@@ -123,7 +126,7 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
                   {eligibleAccounts.length > 1
                     ? <label style={{minWidth:0,maxWidth:"100%"}}>{tr("Catalog account")}<select style={{maxWidth:"100%"}} value={selectedAccount?.id ?? ""} onChange={e=>setSelectedAccountId(e.target.value)} disabled={syncingAccountId !== null}>{eligibleAccounts.map(a=><option key={a.id} value={a.id}>{accountLabel(a)}</option>)}</select></label>
                     : selectedAccount && <span>{tr("Catalog account")}: <strong>{accountLabel(selectedAccount)}</strong></span>}
-                  <button type="button" className="btn-ghost" disabled={busy || syncingAccountId !== null || !selectedAccount} onClick={()=>{if(selectedAccount) void syncAccountModels(selectedAccount.id, false);}}>{tr(syncingAccountId ? "Fetching models…" : "Fetch Models")}</button>
+                  <button type="button" className="btn-ghost" disabled={busy || models.stale || models.pending || syncingAccountId !== null || !selectedAccount} onClick={()=>{if(selectedAccount) void syncAccountModels(selectedAccount.id, false);}}>{tr(syncingAccountId ? "Fetching models…" : "Fetch Models")}</button>
                 </div>
                 <p className="muted">{tr("Fetch updates one account’s catalog. The inventory below is provider-wide and does not verify inference.")}</p>
                 {capability === "may-refresh-credentials" && <p className="muted">{tr("Fetching may refresh and save this account’s credentials.")}</p>}

@@ -24,8 +24,8 @@ test("dashboard reports fetch failures rather than empty success", () => {
 
 test("dashboard keeps unavailable operations distinct from healthy or empty states", () => {
   const html = renderToStaticMarkup(<MemoryRouter><DashboardView range="7d" onRange={() => {}} now={0} health={loading} stats={loading} conns={loading} provs={loading} logs={loading} /></MemoryRouter>);
-  expect(html).toContain('data-card-family="metric"');
-  expect(html).toContain('data-card-family="attention"');
+  expect(html).toContain('class="dashboard-summary"');
+  expect(html).toContain('class="dashboard-secondary"');
   expect(html).toContain("Traffic");
   expect(html).toContain("Credential checks");
   expect(html).toContain("Recent activity");

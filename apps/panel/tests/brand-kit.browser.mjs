@@ -18,7 +18,7 @@ for (const width of [1440,390,320]) for (const theme of ['light','dark']) for (c
    await page.addInitScript(theme=>localStorage.setItem('styx-panel-preferences',JSON.stringify({theme,language:'en',providerView:'cards'})),theme);
    await page.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()); if (u.origin!==base.origin || !['GET','HEAD'].includes(req.method()) || u.pathname.startsWith('/api/') || u.pathname.startsWith('/v1/')) { if(!u.hostname.endsWith('googleapis.com')&&!u.hostname.endsWith('gstatic.com')) unexpected.push(`${req.method()} ${u.origin}${u.pathname}`); return route.abort(); } return route.continue();});
    await page.goto(new URL(`tests/brand-kit.fixture.html${screen==='login'?'?login':''}`,base).href);
-   if(screen==='shell') await page.getByRole('button',{name:'Open navigation'}).click();
+   if(screen==='shell' && width<=860) await page.getByRole('button',{name:'Open navigation'}).click();
    const brand=screen==='login'?page.locator('.login-head .brand'):page.locator('.shell-dialog-head .brand');
    await brand.waitFor({state:'visible'});
    const image=brand.locator('img:visible'); assert.equal(await image.count(),1);

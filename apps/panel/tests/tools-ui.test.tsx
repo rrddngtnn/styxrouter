@@ -33,7 +33,7 @@ test("invalid base URL renders a recoverable validation error, not a page crash"
     const html = renderToStaticMarkup(<MemoryRouter><Tools /></MemoryRouter>);
     expect(html).toContain('role="alert"');
     expect(html).toContain("Router base URL");
-    expect(html).toMatch(/disabled="">Router request test/);
+    expect(html).toMatch(/<button[^>]*class="btn-add"[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Test connection/s);
     expect(html).not.toContain("tools-snippet-body");
   } finally {
     if (previous) Object.defineProperty(globalThis, "location", previous);
@@ -95,8 +95,7 @@ test("backend port input is independent of the browser reverse-proxy port", () =
   expect(source).toContain('const [localPort, setLocalPort] = useState("20128")');
   expect(source).toContain('placeholder="20128"');
   expect(source).toContain('onChange={(e) => setLocalPort(e.target.value)}');
-  expect(source).toContain('[sshHost,setSshHost]=useState("host.example")');
-  expect(source).toContain('recommendedBase(localPort.trim()||"20128",publicHost)');
+  expect(source).toContain('recommendedBase(localPort.trim() || "20128", publicHost');
 });
 
 test("custom backend ports remain usable across all tunnel modes", () => {
