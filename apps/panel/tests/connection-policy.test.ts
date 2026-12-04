@@ -11,8 +11,8 @@ test('legacy network/proxy/error aliases canonicalize without losing unrelated c
   expect(policyTab('garbage')).toBe('proxies');
   expect(policyTab('error-rules')).toBe('error-rules');
 });
-test('Gateway inserts policy without relocating existing client API keys', () => {
+test('classic Gateway keeps both Connection Policy and API Keys reachable', () => {
   expect(navigation.find(n=>n.to==='/connection-policy')?.group).toBe('Gateway');
-  expect(navigation.find(n=>n.to==='/keys')?.group).toBe('Access');
+   expect(navigation.find(n=>n.to==='/keys')?.group).toBe('Gateway');
   expect(breadcrumbs('/connection-policy')[0]?.label).toBe('Connection Policy');
 });

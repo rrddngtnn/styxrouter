@@ -40,5 +40,5 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setProviderView: (providerView: ProviderView) => setPrefs(p => p.providerView === providerView ? p : ({ ...p, providerView })),
     t: (text: string, values?:Record<string,string|number>) => translate(prefs.language, text, values),
   }), [prefs, appearance]);
-  return <PreferencesContext.Provider value={value}><Theme appearance={appearance} accentColor="ruby" grayColor="sage" panelBackground="solid" radius="medium"><>{children}<Toaster theme={appearance} position="bottom-right" toastOptions={{ style: { background: 'var(--panel-2)', color: 'var(--fg)', border: '1px solid var(--border)', fontFamily: 'var(--font-sans)' } }} /></></Theme></PreferencesContext.Provider>;
+  return <PreferencesContext.Provider value={value}><Theme appearance={appearance} accentColor="indigo" grayColor="slate" panelBackground="solid" radius="medium"><>{children}<Toaster theme={appearance} position="bottom-right" toastOptions={{ style: { background: 'var(--panel-2)', color: 'var(--fg)', border: '1px solid var(--border)', fontFamily: 'var(--font-sans)' } }} /></></Theme></PreferencesContext.Provider>;
 }

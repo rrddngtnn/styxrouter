@@ -25,9 +25,9 @@ for (const width of [1440,1024,768,390,320]) for (const theme of ['light','dark'
     assert.equal(await page.getByRole('dialog').count(),0);
     assert.equal(await page.locator('.shell-workspace').evaluate(e=>e.inert),false);
     assert.ok(await nav.locator('a').first().isVisible());
-    assert.equal(await page.locator('.shell-nav-scroller').evaluate(e=>e.getBoundingClientRect().width),248);
-    await trigger.click();assert.equal(await page.locator('.shell-nav-scroller').evaluate(e=>e.getBoundingClientRect().width),64);
-    await trigger.click();assert.equal(await page.locator('.shell-nav-scroller').evaluate(e=>e.getBoundingClientRect().width),248);
+    assert.equal(await page.locator('.shell-nav-scroller').evaluate(e=>e.getBoundingClientRect().width),236);
+    await trigger.click();assert.equal(await page.locator('.shell-nav-scroller').evaluate(e=>e.getBoundingClientRect().width),72);
+    await trigger.click();assert.equal(await page.locator('.shell-nav-scroller').evaluate(e=>e.getBoundingClientRect().width),236);
     await page.emulateMedia({reducedMotion:'reduce'});assert.ok(await nav.locator('a').first().isVisible());
     await page.setViewportSize({width:390,height:900});assert.equal(await nav.isVisible(),false);
     await trigger.click();await page.getByRole('dialog',{name:'Main navigation'}).waitFor();
