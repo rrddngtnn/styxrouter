@@ -16,14 +16,14 @@ try {
   await p.getByRole('heading',{name:'Connect tools',exact:true}).waitFor({timeout:5000});
   assert.equal(await p.getByText('Unexpected Application Error!',{exact:true}).count(),0);
   const trigger=p.locator('.shell-nav-trigger'),nav=p.locator('.shell-nav-scroller');
-  const expanded=denied!=='none';assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?248:64);
-  await trigger.focus();await p.keyboard.press('Enter');assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?64:248);
+  const expanded=denied!=='none';assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?236:72);
+  await trigger.focus();await p.keyboard.press('Enter');assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?72:236);
   await p.locator('#styx-nav').getByRole('link',{name:'Models',exact:true}).click();await p.getByRole('heading',{name:'Model Capabilities',exact:true}).waitFor();
-  assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?64:248,'route keeps in-memory choice');
+  assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?72:236,'route keeps in-memory choice');
   await p.setViewportSize({width:390,height:900});await trigger.click();const drawer=p.getByRole('dialog',{name:'Main navigation'});await drawer.waitFor();await p.keyboard.press('Escape');assert.ok(await trigger.evaluate(e=>e===document.activeElement));
-  await p.setViewportSize({width:1280,height:900});assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?64:248);
-  await trigger.click();assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?248:64);
-  if(denied==='none'){await p.reload();await p.getByRole('heading',{name:'Model Capabilities',exact:true}).waitFor();assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),64,'collapsed preference survives reload');}
-  assert.equal(writes,0);console.log(`PASS sidebar storage ${denied}: heading, native keyboard, 248/64, route memory, mobile Escape, zero writes`);await p.close();
+  await p.setViewportSize({width:1280,height:900});assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?72:236);
+  await trigger.click();assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),expanded?236:72);
+  if(denied==='none'){await p.reload();await p.getByRole('heading',{name:'Model Capabilities',exact:true}).waitFor();assert.equal(await nav.evaluate(e=>e.getBoundingClientRect().width),72,'collapsed preference survives reload');}
+  assert.equal(writes,0);console.log(`PASS sidebar storage ${denied}: heading, native keyboard, 236/72, route memory, mobile Escape, zero writes`);await p.close();
  }
 }finally{await browser.close();}
