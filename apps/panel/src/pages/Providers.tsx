@@ -1282,7 +1282,7 @@ export function ProviderDetail() {
                           run(
                             `del-${a.id}`,
                             () => api.delete(`/api/connections/${a.id}`),
-                            `Delete account “${labelText}”? Its stored credentials are removed.`,
+                            {title:tr("Delete provider account?"),description:tr("Its stored credentials are removed."),resource:`${target?.label ?? a.provider} / ${labelText} / ${a.id}`,action:tr("Delete"),danger:true},
                           )
                         }
                       >{tr("Delete")}</button>

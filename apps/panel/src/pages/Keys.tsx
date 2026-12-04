@@ -328,7 +328,7 @@ export function Keys() {
                             className="btn-ghost"
                             disabled={locked}
                             onClick={async () => {
-                              const out = await run(`revoke-${id}`, () => api.post(`/api/keys/${id}/revoke`), `Revoke “${r.name}”?`);
+                              const out = await run(`revoke-${id}`, () => api.post(`/api/keys/${id}/revoke`), {title:tr("Revoke API key?"),description:tr("Clients using this key will lose access."),resource:`${r.name ?? "API key"} / ${id}`,action:tr("Revoke"),danger:true});
                               if (out) toast.success(`Revoked key “${r.name}”`);
                             }}
                           >
@@ -341,7 +341,7 @@ export function Keys() {
                         className="btn-danger"
                         disabled={locked}
                         onClick={async () => {
-                          const out = await run(`delete-${id}`, () => api.delete(`/api/keys/${id}`), `Delete “${r.name}” permanently?`);
+                          const out = await run(`delete-${id}`, () => api.delete(`/api/keys/${id}`), {title:tr("Delete API key?"),description:tr("This permanently deletes the selected key."),resource:`${r.name ?? "API key"} / ${id}`,action:tr("Delete"),danger:true});
                           if (out) toast.success(`Deleted key “${r.name}”`);
                         }}
                       >

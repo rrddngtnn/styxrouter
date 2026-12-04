@@ -418,7 +418,7 @@ export function Routing() {
                       className="btn-danger"
                       disabled={locked}
                       onClick={async () => {
-                        const out = await run(`delete-${r.id}`, () => api.delete(`/api/routing/combos/${r.id}`), `Delete combo “${r.name}”?`);
+                        const out = await run(`delete-${r.id}`, () => api.delete(`/api/routing/combos/${r.id}`), {title:tr("Delete routing combo?"),description:tr("Clients using this combo name will lose its fallback route."),resource:`${r.name ?? "Combo"} / ${r.id}`,action:tr("Delete"),danger:true});
                         if (out) toast.success(`Deleted combo “${r.name}”`);
                       }}
                     >
