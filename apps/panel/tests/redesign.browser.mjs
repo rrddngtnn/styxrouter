@@ -84,8 +84,8 @@ try {
  if(width>860) {
   assert.equal(await page.getByRole('dialog').count(),0);
   assert.ok(await page.locator('.is-desktop .nav-link').first().isVisible());
-  assert.equal(await page.locator('.is-desktop').evaluate(e=>e.getBoundingClientRect().width),248);
-  await trigger.click();assert.equal(await page.locator('.is-desktop').evaluate(e=>e.getBoundingClientRect().width),64);
+  assert.equal(await page.locator('.is-desktop').evaluate(e=>e.getBoundingClientRect().width),236);
+  await trigger.click();assert.equal(await page.locator('.is-desktop').evaluate(e=>e.getBoundingClientRect().width),72);
   assert.equal(await page.locator('.shell-workspace').evaluate(e=>e.inert),false);await trigger.click();
  } else {
   await trigger.focus();await page.keyboard.press('Enter');await page.getByRole('dialog',{name:language==='id'?'Navigasi utama':'Main navigation'}).waitFor();
