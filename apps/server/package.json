@@ -1,6 +1,6 @@
 {
   "name": "@styxrouter/server",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "StyxRouter server — Hono+Bun host with executors, OAuth, DB.",
   "type": "module",
   "bin": {
