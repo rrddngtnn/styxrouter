@@ -28,12 +28,14 @@ import { getConsistentMachineId } from "../src/shared/utils/machineId.ts";
 import { logAuditEvent } from "../src/lib/compliance/index.ts";
 import { z, type ZodTypeAny } from "zod";
 import { REGISTRY } from "../open-sse/config/providers/index.ts";
+import { isPanelModelDiscoveryEligible } from "./modelDiscoveryCapability.ts";
 import {
   createProviderConnection,
   deleteProviderConnection,
   getProviderConnectionById,
   getProviderConnections,
   getProviderNodeById,
+  getProviderNodes,
   releaseProviderConnectionCooldownWithAudit,
   setProviderConnectionActiveWithAudit,
   renameProviderConnectionWithAudit,
@@ -309,12 +311,19 @@ export function createAdminApi() {
     "id", "provider", "auth_type", "name", "display_name", "email", "priority", "is_active", "test_status",
     "last_error", "last_error_at", "backoff_level", "rate_limited_until", "token_expires_at", "last_used_at", "provider_specific_data",
   ];
-  const connectionView = (r: any) => ({
+  const connectionView = (r: any, customNodeTypesById?: ReadonlyMap<string, string>) => ({
     id: r.id,
     tags: getConnectionRoutingTags(r.providerSpecificData ?? r.provider_specific_data),
     excludedModels: getConnectionExcludedModels(r.providerSpecificData ?? r.provider_specific_data),
     provider: r.provider,
     authType: r.auth_type ?? r.authType,
+    modelDiscoveryEligible: isPanelModelDiscoveryEligible(
+      r.provider,
+      r.auth_type ?? r.authType,
+      Boolean(r.is_active ?? r.isActive),
+      r.providerSpecificData ?? r.provider_specific_data,
+      customNodeTypesById
+    ),
     name: r.name || r.display_name || null,
     email: r.email ?? null,
     priority: r.priority ?? null,
@@ -334,8 +343,16 @@ export function createAdminApi() {
       return bad(c, "Invalid tag filter");
     }
     const tag = tags[0]?.trim().toLowerCase();
-    const rows = (await getProviderConnections({}, undefined, undefined, CONNECTION_COLUMNS)) as any[];
-    const connections = rows.map(connectionView);
+    const [rows, nodes] = await Promise.all([
+      getProviderConnections({}, undefined, undefined, CONNECTION_COLUMNS) as Promise<any[]>,
+      getProviderNodes() as Promise<any[]>,
+    ]);
+    const customNodeTypesById = new Map<string, string>(
+      nodes
+        .filter((n) => n && typeof n.id === "string" && typeof n.type === "string")
+        .map((n) => [n.id, n.type])
+    );
+    const connections = rows.map((row) => connectionView(row, customNodeTypesById));
     return c.json({ connections: tag === undefined ? connections : connections.filter((row) => row.tags.includes(tag)) });
   });
 

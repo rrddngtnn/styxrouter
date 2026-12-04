@@ -1,7 +1,9 @@
 // Mounted behind requireAuth. Catalog membership is account-specific, not a static registry override.
 import { Hono } from "hono";
 import { isCodexDiscoveryModelExcluded } from "../src/shared/services/codexDiscoveryPolicy.ts";
-import { getProviderConnectionById } from "../src/lib/db/providers.ts";
+import { getProviderConnectionById, getProviderNodeById } from "../src/lib/db/providers.ts";
+import { discoverCustomNodeModels } from "./customNodeModelDiscovery.ts";
+import { isKnownBuiltinProviderId } from "./modelDiscoveryCapability.ts";
 import { invalidateDbCache } from "../src/lib/db/readCache.ts";
 import { getDbInstance } from "../src/lib/db/core.ts";
 import { normalizeSyncedAvailableModels } from "../src/lib/db/models/synced.ts";
@@ -86,6 +88,36 @@ export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
         finishSyncedAvailableModelsWrite();
         invalidateDbCache("connections");
         return c.json({ success: true, syncedModels: models.length });
+      }
+      if (!isKnownBuiltinProviderId(conn.provider)) {
+        const node = (await getProviderNodeById(conn.provider)) as Record<string, unknown> | null;
+        if (!node) return c.json({ error: "Model sync is not supported for this provider" }, 422);
+        const discovered = await discoverCustomNodeModels(node, conn, {
+          fetch: deps.fetch,
+          signal: c.req.raw.signal,
+        });
+        if (discovered.ok === false) return c.json(discovered.error.body, discovered.error.http);
+        if (await isConnectionUnavailableToAuxiliaryActivity(id)) {
+          return c.json({ error: "Connection is busy" }, 409);
+        }
+        let published = false;
+        const expectedBaseUrl = typeof node.baseUrl === "string" ? node.baseUrl : null;
+        const expectedModelsPath = typeof node.modelsPath === "string" ? node.modelsPath : null;
+        db.immediate(() => {
+          const current = db.prepare("SELECT value FROM key_value WHERE namespace = 'codexSyncFence' AND key = ?").get(id) as { value: string } | undefined;
+          const active = db.prepare("SELECT is_active FROM provider_connections WHERE id = ? AND provider = ?").get(id, conn.provider) as { is_active: number } | undefined;
+          const liveNode = db.prepare("SELECT base_url, models_path FROM provider_nodes WHERE id = ?").get(conn.provider) as { base_url: string | null; models_path: string | null } | undefined;
+          const occupied = db.prepare("SELECT 1 FROM exclusive_connection_leases WHERE connection_id = ? AND state = 'ACTIVE' AND expires_at > ?").get(id, new Date().toISOString());
+          if (occupied || current?.value !== fence || active?.is_active !== 1 || !liveNode) return;
+          if ((liveNode.base_url ?? null) !== expectedBaseUrl || (liveNode.models_path ?? null) !== expectedModelsPath) return;
+          db.prepare("INSERT OR REPLACE INTO key_value(namespace,key,value) VALUES ('syncedAvailableModels',?,?)").run(`${conn.provider}:${id}`, JSON.stringify(discovered.models));
+          db.prepare("UPDATE provider_connections SET provider_specific_data = json_set(CASE WHEN json_valid(provider_specific_data) AND json_type(provider_specific_data) = 'object' THEN provider_specific_data ELSE '{}' END, '$.modelCatalogSyncedAt', ?) WHERE id = ?").run(new Date().toISOString(), id);
+          published = true;
+        });
+        if (!published) return c.json({ error: "Synchronization superseded or inactive" }, 409);
+        finishSyncedAvailableModelsWrite();
+        invalidateDbCache("connections");
+        return c.json({ success: true, syncedModels: discovered.models.length });
       }
       if (conn.provider !== "codex") return c.json({ error: "Model sync is not supported for this provider" }, 422);
       if (conn.isActive === false) return c.json({ error: "Connection is inactive" }, 409);
