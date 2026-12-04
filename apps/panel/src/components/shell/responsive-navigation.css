@@ -3,15 +3,17 @@
 .shell-responsive .shell-workspace { width: 100%; min-width: 0; }
 .shell-responsive .shell-drawer-nav { overflow-x: hidden; }
 @media(min-width:861px) {
- .shell-responsive { --sidebar-width:248px; }
- .shell-responsive:has(.is-desktop.is-collapsed) { --sidebar-width:64px; }
+ .shell-responsive { --sidebar-width:236px; }
+ .shell-responsive:has(.is-desktop.is-collapsed) { --sidebar-width:72px; }
  .shell-responsive .shell-workspace { width:calc(100% - var(--sidebar-width)); margin-left:var(--sidebar-width); }
  .shell-responsive .shell-nav-scroller.is-desktop { width:var(--sidebar-width); right:auto; visibility:visible; pointer-events:auto; background:none; transition:none; }
- .shell-responsive .is-desktop .shell-drawer { width:100%; transform:none; box-shadow:none; padding:16px 8px; transition:none; visibility:visible !important; }
+ .shell-responsive .is-desktop .shell-drawer { width:100%; transform:none; box-shadow:none; padding:18px 12px; transition:none; visibility:visible !important; }
  .shell-responsive .is-desktop .shell-drawer-nav { visibility:visible; }
  .shell-responsive .is-desktop .shell-dialog-head button { display:none; }
- .shell-responsive .is-desktop .shell-dialog-head .brand-lockup { width:216px; }
- .shell-responsive .is-desktop.is-collapsed .shell-dialog-head { display:none; }
+ .shell-responsive .is-desktop .shell-dialog-head { min-height:52px; }
+ .shell-responsive .is-desktop .shell-dialog-head .brand-lockup { width:165px; }
+ .shell-rail-brand { width:100%; display:flex; align-items:center; justify-content:center; }
+ .shell-rail-brand img { width:36px; height:36px; object-fit:contain; }
  .shell-responsive .is-desktop.is-collapsed .nav-section-label,.shell-responsive .is-desktop.is-collapsed .nav-link span { display:none; }
  .shell-responsive .is-desktop.is-collapsed .nav-link { justify-content:center; padding-inline:0; }
  .shell-responsive .is-desktop .nav-link { min-height:44px; }
