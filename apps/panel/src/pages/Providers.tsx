@@ -69,6 +69,7 @@ interface Account {
   provider: string;
   name: string | null;
   authType?: string;
+  modelDiscoveryEligible?: boolean;
   tags?: string[];
   excludedModels?: string[];
   tokenExpiresAt?: string | null;
@@ -1147,7 +1148,7 @@ export function ProviderDetail() {
           </Link>
         ))}
       </nav>}
-      {detailTab === "models" && <ProviderModels key={providerId} providerId={providerId} />}
+      {detailTab === "models" && <ProviderModels key={`${providerId}:${backTab}`} providerId={providerId} accounts={providerAccounts} />}
       {detailTab === "import" && <ProviderImport key={providerId} providerId={providerId} onSaved={refresh} />}
       {mobile && inspect && <section className="account-inspect">
         <button type="button" className="btn-ghost back-link" onClick={closeAccount}>{tr("← Accounts")}</button>

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { resolveModelDiscoveryCapability } from "./modelDiscoveryCapability.ts";
 import { SPECIALTY_PROVIDERS } from "./specialty.ts";
 const managementRegistry = () => ({ ...SPECIALTY_PROVIDERS, ...REGISTRY });
 import { z } from "zod";
@@ -285,7 +286,12 @@ export function createProviderModelsApi() {
       return c.json({ providerId: p.id, prefix: p.prefix, connectionId, catalogStatus: scoped.catalogStatus, models: scoped.models });
     }
     const { rows } = await inventory(p);
-    return c.json({ providerId: p.id, prefix: p.prefix, models: specialtyRows(p, [...rows.values()]) });
+    return c.json({
+      providerId: p.id,
+      prefix: p.prefix,
+      modelDiscovery: await resolveModelDiscoveryCapability(p.id),
+      models: specialtyRows(p, [...rows.values()]),
+    });
   });
   api.post("/providers/:providerId/models", async c => {
     const p = await provider(c.req.param("providerId"));

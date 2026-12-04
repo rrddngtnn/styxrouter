@@ -8,13 +8,19 @@ import { Modal } from "../lib/actions.tsx";
 import { ModelEditor } from "./Models.tsx";
 
 interface Row { manualOverlay?: Record<string, unknown> | null; id: string; name?: string; modelName?: string; origin: string; apiFormat?: string; type?: string; context_length?: number | null; inputTokenLimit?: number | null; outputTokenLimit?: number | null; supportsVision?: boolean | null; capabilities?: { vision?: boolean; tool_calling?: boolean; thinking?: boolean; reasoning?: boolean } }
+interface DiscoveryAccount { id: string; name: string | null; isActive: boolean; modelDiscoveryEligible?: boolean }
+interface NativeDiscoveryRow { connectionId: string; state?: string; count?: number; detectedAt?: string; error?: string }
+type DiscoveryCapability = "supported" | "may-refresh-credentials" | "unsupported";
 type Metadata = Parameters<typeof ModelEditor>[0]["model"];
-export function ProviderModels({ providerId }: { providerId: string }) {
+export function ProviderModels({ providerId, accounts }: { providerId: string; accounts?: DiscoveryAccount[] }) {
   const tr = useTranslator();
   const confirmation = useConfirmation();
   const reviewLock = useRef(false);
   const path = `/api/providers/${encodeURIComponent(providerId)}/models`;
-  const models = useFetch<{ prefix: string; models: Row[] }>(path);
+  const models = useFetch<{ prefix: string; modelDiscovery?: DiscoveryCapability; discovery?: NativeDiscoveryRow[]; models: Row[] }>(path);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [id, setId] = useState("");
@@ -80,8 +86,59 @@ export function ProviderModels({ providerId }: { providerId: string }) {
     try { const result = await api.get<{model:Metadata}>(`/api/model-metadata?${new URLSearchParams({provider:providerId,modelId:row.id})}`); setMetadata(result.model); }
     catch { setError(tr("Could not load model configuration")); } finally { setBusy(false); }
   }
+  const eligibleAccounts = (accounts ?? []).filter(a => a.isActive && a.modelDiscoveryEligible !== false && /^[A-Za-z0-9-]{1,100}$/.test(a.id));
+  const selectedAccount = eligibleAccounts.length === 1 ? eligibleAccounts[0] : eligibleAccounts.find(a => a.id === selectedAccountId) ?? eligibleAccounts[0];
+  const accountLabel = (a: DiscoveryAccount) => a.name?.trim() || a.id.slice(0, 8);
+  const nativeRows = models.status === "ok" && Array.isArray(models.data.discovery)
+    ? models.data.discovery.filter(d => !accounts || accounts.some(a => a.id === d.connectionId && a.isActive && a.modelDiscoveryEligible !== false))
+    : undefined;
+  async function syncAccountModels(accountId: string, native = false) {
+    if (syncingAccountId || !/^[A-Za-z0-9-]{1,100}$/.test(accountId)) return;
+    setSyncingAccountId(accountId); setSyncStatus(null);
+    try {
+      const res = await api.post<{ success?: boolean; syncedModels?: number }>(`/api/providers/${encodeURIComponent(accountId)}/sync-models`, native ? {} : undefined);
+      if (res?.success === true && typeof res.syncedModels === "number") {
+        setSyncStatus({ tone: "ok", text: `${tr("Account catalog updated.")} (${res.syncedModels})` });
+        models.reload();
+      } else {
+        setSyncStatus({ tone: "bad", text: tr("Could not confirm the catalog update.") });
+      }
+    } catch {
+      setSyncStatus({ tone: "bad", text: tr("Catalog update was not completed.") });
+    } finally {
+      setSyncingAccountId(null);
+    }
+  }
+  const capability = models.status === "ok" ? models.data.modelDiscovery : undefined;
   return <section className="card provider-models" style={{marginTop:16}}><div className="section-head"><h2>{tr("Models")}</h2><button type="button" className="btn-add" onClick={()=>edit("new")}>{tr("Add model")}</button></div>
     {confirmation.dialog}<ReadFreshness resource="Provider models" state={models}/><p className="muted">{tr("Saving a model does not verify upstream availability.")}</p>
+    {models.status === "ok" && accounts !== undefined && nativeRows === undefined && (
+      capability === "unsupported"
+        ? <p className="muted">{tr("Model discovery is not supported for this provider.")}</p>
+        : (capability === "supported" || capability === "may-refresh-credentials") && (
+          eligibleAccounts.length === 0
+            ? <p className="muted">{tr("No eligible active account in this workspace.")}</p>
+            : <div className="stack-form" style={{marginBottom:12}}>
+                <div className="row-actions" style={{alignItems:"end"}}>
+                  {eligibleAccounts.length > 1
+                    ? <label style={{minWidth:0,maxWidth:"100%"}}>{tr("Catalog account")}<select style={{maxWidth:"100%"}} value={selectedAccount?.id ?? ""} onChange={e=>setSelectedAccountId(e.target.value)} disabled={syncingAccountId !== null}>{eligibleAccounts.map(a=><option key={a.id} value={a.id}>{accountLabel(a)}</option>)}</select></label>
+                    : selectedAccount && <span>{tr("Catalog account")}: <strong>{accountLabel(selectedAccount)}</strong></span>}
+                  <button type="button" className="btn-ghost" disabled={busy || syncingAccountId !== null || !selectedAccount} onClick={()=>{if(selectedAccount) void syncAccountModels(selectedAccount.id, false);}}>{tr(syncingAccountId ? "Fetching models…" : "Fetch Models")}</button>
+                </div>
+                <p className="muted">{tr("Fetch updates one account’s catalog. The inventory below is provider-wide and does not verify inference.")}</p>
+                {capability === "may-refresh-credentials" && <p className="muted">{tr("Fetching may refresh and save this account’s credentials.")}</p>}
+              </div>
+        )
+    )}
+    {models.status === "ok" && nativeRows !== undefined && (
+      <div aria-label="Native model discovery" style={{marginBottom:12}}>
+        <p className="muted">{tr("Automatic account-scoped discovery · Anthropic Models API · catalog presence is not a generation test")}</p>
+        {capability === "may-refresh-credentials" && nativeRows.length > 0 && <p className="muted">{tr("Fetching may refresh and save this account’s credentials.")}</p>}
+        {nativeRows.length === 0 && <p className="muted">{tr("No eligible active account in this workspace.")}</p>}
+        {nativeRows.map(d => <div key={d.connectionId} className="row-actions" style={{marginTop:6}}><span><code>{d.connectionId.slice(-8)}</code> · {d.state ?? "unknown"} · {d.count ?? "unknown"} detected{d.detectedAt ? ` · ${d.detectedAt}` : ""}{d.error ? ` · ${d.error}` : ""}</span> <button type="button" className="btn-ghost" disabled={busy || syncingAccountId !== null} onClick={()=>void syncAccountModels(d.connectionId, true)}>{tr(syncingAccountId === d.connectionId ? "Fetching models…" : "Refresh catalog")}</button></div>)}
+      </div>
+    )}
+    {syncStatus && <p role={syncStatus.tone === "ok" ? "status" : "alert"} className={syncStatus.tone === "ok" ? "ok" : "bad"}>{syncStatus.text}</p>}
     <label>{tr("Search models")}<input type="search" value={search} onChange={e=>setSearch(e.target.value)} /></label>
     {error && <p role="alert" className="bad">{error}</p>}
     {models.status === "loading" && <p role="status">{tr("Loading models")}</p>}
