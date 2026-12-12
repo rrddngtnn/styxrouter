@@ -1,6 +1,6 @@
-// Compatibility baseline from the official openai/codex rust-v0.167.1 release.
+// Compatibility baseline from the official openai/codex rust-v0.177.3 release.
 // Deployments may explicitly override it with CODEX_CLIENT_VERSION.
-export const DEFAULT_CODEX_CLIENT_VERSION = "0.167.1";
+export const DEFAULT_CODEX_CLIENT_VERSION = "0.177.3";
 export const CODEX_CLI_RS_ORIGINATOR = "codex_cli_rs";
 
 export function getCodexCliRsHeaders(
