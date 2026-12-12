@@ -1390,7 +1390,9 @@ export class CodexExecutor extends BaseExecutor {
       body.reasoning = {
         ...(reasoningRecord || {}),
         // Ultra coordinates delegation in Codex clients; the upstream wire effort is Max.
-        effort: clampedEffort === "ultra" ? "max" : clampedEffort,
+        // Persistent (GPT-6.3 Astra) stays a local Codex settings level; per openai/codex
+        // ModelInfo::resolve_reasoning_effort the Responses API calls it "disabled".
+        effort: clampedEffort === "ultra" ? "max" : clampedEffort === "persistent" ? "disabled" : clampedEffort,
       };
     }
     ensureCodexReasoningSummary(body);

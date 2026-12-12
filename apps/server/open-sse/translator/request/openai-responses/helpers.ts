@@ -63,6 +63,7 @@ function supportsNativeMaxReasoningEffort(model: unknown): boolean {
   return (
     CODEX_GPT_5_6_MODEL_PATTERN.test(normalizedModel) ||
     /^gpt-6\.1-terra(?:-(?:none|low|medium|high|xhigh|max|ultra))?$/.test(normalizedModel) ||
+    /^gpt-(?:6\.3|6\.2|6)-astra(?:-(?:low|medium|high|xhigh|max|ultra|persistent))?$/.test(normalizedModel) ||
     KIRO_GPT_5_6_MODEL_PATTERN.test(toString(model).trim().toLowerCase())
   );
 }
