@@ -1252,5 +1252,113 @@
     ],
     "reason": "Reviewed public upstream attribution; preserve required lineage and licence references.",
     "blob": "1c395b07d4c876aeb0b49f2d9d14af25d13f36be"
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "README.md",
+    "surface": "historical_file",
+    "blob": "6b28b99a69aa624856d62f9bd478bfa41f6655b1",
+    "sha256": "da93985e506106d230dab32f43c3e3410a119a66912827d9c8d8451becfce72f",
+    "lines": [
+      135,
+      135
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/test_public_hygiene_gate.py",
+    "surface": "historical_file",
+    "blob": "7bcd161efd0f7ee59f00e66ddda887c513b5817e",
+    "sha256": "bef0c740cee195a41b0218158d555f734c50b54624e2516c0915a4360edcfc5c",
+    "lines": [
+      133,
+      421
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/test_public_hygiene_gate.py",
+    "surface": "historical_file",
+    "blob": "db80bc19fa929d2687406cdcc68edd116fb30161",
+    "sha256": "3591b1155b8eef2fd453f64b83ac5e3a8942771c60e2edd4f326886be550ab16",
+    "lines": [
+      65,
+      353
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/test_public_hygiene_gate.py",
+    "surface": "historical_file",
+    "blob": "fd75a9990392ec74aa213fbb48fc8ec65eb5e50a",
+    "sha256": "bf0cca6f9197fbcacd52831040b78038975bfafde34e014ee28b5335efdd613c",
+    "lines": [
+      65,
+      65
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/test_public_hygiene_gate.py",
+    "surface": "historical_file",
+    "blob": "d7d3b2f036a3aca56096dd989c1aeee46d100943",
+    "sha256": "e818540bb61ae78e3fdeeee6c5c963045b01f583e107c04f36c90aa625abfb43",
+    "lines": [
+      76,
+      76
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "scripts/hygiene_patterns.py",
+    "surface": "historical_file",
+    "blob": "8f94ea68691aaf8895233e7f99b7ee309440155d",
+    "sha256": "4b600ef92ce718dbe1f9e032538ecd7c408fbbf32e66edd63d138c81c1dae5e7",
+    "lines": [
+      47,
+      72
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/fixtures/hygiene/with_allowlist/README.md",
+    "surface": "historical_file",
+    "blob": "0de1a19bd32b0f8df828b955b3d6c6401d40da5f",
+    "sha256": "7363026c90be81ec36cb0b0c02f1cffeedf0dd893448579840036d4eadb75130",
+    "lines": [
+      7,
+      7
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/fixtures/hygiene/with_allowlist/src/something.ts",
+    "surface": "historical_file",
+    "blob": "9b661b1d31af6e172d59c2ab4690b21db345e253",
+    "sha256": "9fbbaf050f0dcbd4bc5828a13a260122441c70f56d390f24bf707b76e081d211",
+    "lines": [
+      1,
+      1
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "tests/test_public_hygiene_gate.py",
+    "surface": "historical_file",
+    "blob": "f0b14a584ccc5f705222593d3c2649586c134419",
+    "sha256": "9fd4a7c9658cfbe1306d50acdee2e0f4d51e8a9a8a49bc37918831758eb3ef73",
+    "lines": [
+      76,
+      76
+    ],
+    "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
   }
 ]

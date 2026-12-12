@@ -18,8 +18,8 @@ test("Codex HTTP dispatch uses the verified stable version and preserves explici
       await (result as any).response.text();
     };
     await send();
-    expect(headers.get("version")).toBe("0.167.1");
-    expect(headers.get("user-agent")).toContain("/0.167.1 ");
+    expect(headers.get("version")).toBe("0.177.3");
+    expect(headers.get("user-agent")).toContain("/0.177.3 ");
     process.env.CODEX_CLIENT_VERSION = "0.166.0";
     process.env.CODEX_USER_AGENT = "fixture-client/explicit";
     await send();
