@@ -6,6 +6,7 @@ export const CODEX_EFFORT_ORDER = [
   "xhigh",
   "max",
   "ultra",
+  "persistent",
 ] as const;
 export type CodexEffortLevel = (typeof CODEX_EFFORT_ORDER)[number];
 export const GPT_5_6_MAX_ALIAS_MODELS = new Set(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
@@ -19,6 +20,14 @@ export function splitCodexReasoningSuffix(model: unknown): {
   const terra61Match = /^(gpt-6\.1-terra)(?:-(max|ultra)|\((max|ultra)\))$/.exec(modelId);
   if (terra61Match) {
     return { baseModel: terra61Match[1], effort: (terra61Match[2] ?? terra61Match[3]) as CodexEffortLevel };
+  }
+  const astraMatch = /^(gpt-(?:6\.3|6\.2|6)-astra)(?:-(max|ultra)|\((max|ultra)\))$/.exec(modelId);
+  if (astraMatch) {
+    return { baseModel: astraMatch[1], effort: (astraMatch[2] ?? astraMatch[3]) as CodexEffortLevel };
+  }
+  const astra63PersistentMatch = /^(gpt-6\.3-astra)(?:-(persistent)|\((persistent)\))$/.exec(modelId);
+  if (astra63PersistentMatch) {
+    return { baseModel: astra63PersistentMatch[1], effort: (astra63PersistentMatch[2] ?? astra63PersistentMatch[3]) as CodexEffortLevel };
   }
   const gpt56Match = /^(gpt-5\.6-(?:sol|terra|luna))(?:-(max|ultra)|\((max|ultra)\))$/.exec(
     modelId
@@ -53,6 +62,9 @@ export function splitCodexReasoningSuffix(model: unknown): {
  * the catalog never advertises a tier the executor clamps away.
  */
 export const CODEX_MAX_EFFORT_BY_MODEL: Record<string, CodexEffortLevel> = {
+  "gpt-6.3-astra": "persistent",
+  "gpt-6.2-astra": "ultra",
+  "gpt-6-astra": "ultra",
   "gpt-6.1-terra": "ultra",
   "gpt-5.6-sol": "ultra",
   "gpt-5.6-terra": "ultra",
