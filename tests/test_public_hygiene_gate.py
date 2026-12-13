@@ -51,6 +51,38 @@ class HygieneGateT1(unittest.TestCase):
         self.assertIn("runtime-url", proc.report_data["gates"]["runtime"]["reason"])
 
 
+class PublicRepositoryReferenceTests(unittest.TestCase):
+    def test_private_rule_binding_is_inert_without_rule_and_remains_exact(self):
+        import hashlib
+        import re
+        from types import SimpleNamespace
+
+        gate = runpy.run_path(str(SCRIPT))
+        text = "https://github.com/example/project\n"
+        ref = "README.md"
+        oid = "a" * 40
+        entry = {"pattern": "P-OP-GH", "file": ref, "surface": "tracked_file",
+                 "lines": [1, 1], "sha256": hashlib.sha256(text.encode()).hexdigest(),
+                 "reason": "Reviewed public repository URL."}
+        history = dict(entry, surface="historical_file", blob=oid)
+        pattern = SimpleNamespace(name="P-OP-GH", severity="fatal", surfaces={"tracked_file"})
+        scan = gate["_scan_text"]
+        compiled = [(pattern, re.compile(r"\bexample\b"))]
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "allowlist.json"
+            path.write_text(json.dumps([entry, history]))
+            allowed = gate["load_allowlist"](path, set())
+            self.assertEqual(scan(text, ref, "tracked_file", [], allowed), [])
+            self.assertEqual(scan(text, ref, "tracked_file", compiled, allowed), [])
+            self.assertEqual(scan(text, ref, "tracked_file", compiled, allowed, blob=oid), [])
+            self.assertEqual(len(scan(text, ref, "tracked_file", compiled, allowed, blob="b" * 40)), 1)
+            self.assertEqual(len(scan(text, "other.md", "tracked_file", compiled, allowed)), 1)
+            self.assertEqual(len(scan(text + "private note\n", ref, "tracked_file", compiled, allowed)), 1)
+            path.write_text(json.dumps([{"pattern": "P-OP-GH", "file": ref}]))
+            with self.assertRaises(ValueError):
+                gate["load_allowlist"](path, set())
+
+
 class SummaryTests(unittest.TestCase):
     def test_summary_distinguishes_fatal_hits_and_hides_paths_on_request(self):
         gate = runpy.run_path(str(SCRIPT))
