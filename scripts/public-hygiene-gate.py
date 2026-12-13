@@ -192,6 +192,14 @@ def load_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
         return []
     entries = json.loads(path.read_text(encoding="utf-8"))
     for e in entries:
+        # Public repository references can be reviewed in the tracked allowlist
+        # even when the private identity rule is absent in public-only CI.
+        # Still enforce the complete binding; it never enables the rule.
+        if e.get("pattern") == "P-OP-GH":
+            _validate_bound_entries([e], known_patterns | {"P-OP-GH"})
+            if e["surface"] not in {"tracked_file", "historical_file"}:
+                raise ValueError("public repository reference requires a source or history binding")
+            continue
         if "sha256" in e:
             _validate_bound_entries([e], known_patterns)
         if e.get("pattern") not in known_patterns:
