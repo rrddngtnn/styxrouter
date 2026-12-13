@@ -1,7 +1,7 @@
 import { SEARCH_PROVIDERS } from "../config/searchRegistry.ts";
 import { REGISTRY } from "../config/providers/index.ts";
-import { registerExecutor, getRegisteredExecutor, hasRegisteredExecutor, listExecutorAliases as listStaticAliases } from "./registry.ts";
-import { nineRouterActive, nineRouterAliases } from "@/lib/services/nineRouterAvailability";
+import { registerExecutor, getRegisteredExecutor, hasRegisteredExecutor } from "./registry.ts";
+import { isRetiredProvider } from "@/shared/constants/retiredProviders";
 import { BaseExecutor } from "./base.ts";
 import { AntigravityExecutor } from "./antigravity.ts";
 import { GithubExecutor } from "./github.ts";
@@ -22,7 +22,6 @@ import { OpencodeExecutor } from "./opencode.ts";
 import { VertexExecutor } from "./vertex.ts";
 import { CliproxyapiExecutor } from "./cliproxyapi.ts";
 import { DarioExecutor } from "./dario.ts";
-import { NineRouterExecutor, nineRouterUnavailable } from "./ninerouter.ts";
 import { PerplexityWebExecutor } from "./perplexity-web.ts";
 import { GrokWebExecutor } from "./grok-web.ts";
 import { GeminiWebExecutor } from "./gemini-web.ts";
@@ -246,17 +245,20 @@ for (const [alias, executor] of Object.entries(executors) as [string, BaseExecut
 
 const defaultCache = new Map();
 
-// The static registry is append-only. Keep optional aliases live across service
-// starts, stops and exposure changes without retaining a stale registration.
-let nineRouterExecutor: NineRouterExecutor | undefined;
-
-// Preserve the structured 503/cooldown contract without constructing the integration.
-class DisabledService extends BaseExecutor {
+// A saved connection can outlive a retired provider. Reject it locally without
+// triggering the retry/fallback policy for transient upstream errors.
+class RetiredProvider extends BaseExecutor {
   override async execute() {
-    return nineRouterUnavailable("9router is not running or exposed");
+    return {
+      response: Response.json({ error: {
+        message: "This provider has been removed. Select another provider.",
+        type: "invalid_request_error",
+        code: "unsupported_provider",
+      } }, { status: 400 }),
+      url: "", headers: {}, transformedBody: null,
+    };
   }
 }
-let disabledService: DisabledService | undefined;
 
 // #6699 — providers that exist ONLY as Cloud Agent task-API entries
 // (CLOUD_AGENT_PROVIDERS / staticModels "Available Models" catalog) and have no
@@ -281,12 +283,7 @@ const CHAT_UNSUPPORTED_CLOUD_AGENT_PROVIDERS = new Set(["jules"]);
 const CHAT_UNSUPPORTED_SEARCH_PROVIDERS = new Set(Object.keys(SEARCH_PROVIDERS));
 
 export function getExecutor(provider) {
-  if (nineRouterAliases.has(provider)) {
-    if (!nineRouterActive()) {
-      return (disabledService ??= new DisabledService("9router", {}));
-    }
-    return (nineRouterExecutor ??= new NineRouterExecutor());
-  }
+  if (isRetiredProvider(provider)) return new RetiredProvider(provider, {});
   const registered = getRegisteredExecutor(provider);
   if (registered) return registered;
   if (CHAT_UNSUPPORTED_CLOUD_AGENT_PROVIDERS.has(provider)) {
@@ -322,17 +319,10 @@ export function getExecutor(provider) {
 }
 
 export function hasSpecializedExecutor(provider) {
-  if (nineRouterAliases.has(provider)) return nineRouterActive();
   return hasRegisteredExecutor(provider);
 }
 
-export function listExecutorAliases(): string[] {
-  const aliases = listStaticAliases();
-  if (nineRouterActive()) aliases.push(...nineRouterAliases);
-  return aliases;
-}
-
-export { registerExecutor };
+export { registerExecutor, listExecutorAliases } from "./registry.ts";
 
 export { BaseExecutor } from "./base.ts";
 export { AntigravityExecutor } from "./antigravity.ts";
@@ -350,7 +340,6 @@ export { CloudflareAIExecutor } from "./cloudflare-ai.ts";
 export { OpencodeExecutor } from "./opencode.ts";
 export { CliproxyapiExecutor } from "./cliproxyapi.ts";
 export { DarioExecutor } from "./dario.ts";
-export { NineRouterExecutor } from "./ninerouter.ts";
 export { VertexExecutor } from "./vertex.ts";
 export { PerplexityWebExecutor } from "./perplexity-web.ts";
 export { GrokWebExecutor } from "./grok-web.ts";
