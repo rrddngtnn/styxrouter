@@ -20,8 +20,7 @@ import { getLearnedReasoningEffortForModel } from "@styxrouter/open-sse/services
 import { REGISTRY } from "@styxrouter/open-sse/config/providerRegistry.ts";
 import { getRegisteredProviderEffortBaseModelId } from "@styxrouter/open-sse/utils/registeredEffortVariants.ts";
 import { splitCodexReasoningSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
-import { getProviderNodes } from "@/lib/db/providers/nodes";
-import { getReservedProviderPrefixes } from "@/shared/constants/reservedProviderPrefixes";
+import { resolveCompatibleRoutingNode } from "@/lib/providerNodePrefixes";
 
 export { parseModel, stripContextWindowSuffix };
 
@@ -442,68 +441,28 @@ export async function getModelInfo(modelStr) {
     // Ensure prefixToCheck is always a concise identifier, not a full model string
     const prefixToCheck = parsed.providerAlias || parsed.provider;
 
-    // Compatible-node prefixes are user-defined. They must not be allowed to
-    // shadow built-in provider ids/aliases (e.g. `cf` → cloudflare-ai). When
-    // prefixToCheck matches a built-in registry id/alias, skip the compatible-
-    // node prefix lookup so the request still routes to the built-in provider.
-    // Internal UUID-prefixed node ids (e.g. "openai-compatible-responses-...")
-    // are never in the reserved set, so the #2778 combo path still works.
-    // Ported from upstream 9router 047fdc89. Set shared with the write-path
-    // validation guard (src/shared/constants/reservedProviderPrefixes.ts) so
-    // both sides can never drift apart.
-    const isReservedPrefix =
-      typeof prefixToCheck === "string" && getReservedProviderPrefixes().has(prefixToCheck);
-
-    if (!isReservedPrefix) {
-      // Check OpenAI Compatible nodes
-      // Match by node.prefix (user-defined alias) OR node.id (internal UUID id stored by
-      // combo steps), so that combo targets using the internal node id still resolve
-      // correctly (#2778).
-      const nodes = (await getProviderNodes()) as any[];
-      const exactNode = nodes.find((node) => node.id === prefixToCheck);
-      const aliasNodes = nodes.filter((node) => (node.type === "openai-compatible" || node.type === "anthropic-compatible") && node.prefix === prefixToCheck);
-      if (!exactNode && aliasNodes.length > 1) {
-        return { provider: null, model: parsed.model, errorType: "model_not_found", errorMessage: `Ambiguous provider prefix '${prefixToCheck}'; use the node ID.` };
-      }
-      const matchedOpenAI = (exactNode || aliasNodes[0])?.type === "openai-compatible" ? (exactNode || aliasNodes[0]) : null;
-      if (matchedOpenAI) {
-        const normalizedModel = stripRedundantNodePrefix(
-          parsed.model as string,
-          matchedOpenAI.prefix
-        );
-        const { modelId, metadata } = await lookupModelMeta(
-          matchedOpenAI.id as string,
-          normalizedModel
-        );
-        return {
-          provider: matchedOpenAI.id,
-          model: modelId,
-          compatibleNodeType: matchedOpenAI.type,
-          compatibleNodeApiType: matchedOpenAI.apiType,
-          extendedContext,
-          ...metadata,
-        };
-      }
-
-      // Check Anthropic Compatible nodes
-      const matchedAnthropic = (exactNode || aliasNodes[0])?.type === "anthropic-compatible" ? (exactNode || aliasNodes[0]) : null;
-      if (matchedAnthropic) {
-        const normalizedModel = stripRedundantNodePrefix(
-          parsed.model as string,
-          matchedAnthropic.prefix
-        );
-        const { modelId, metadata } = await lookupModelMeta(
-          matchedAnthropic.id as string,
-          normalizedModel
-        );
-        return {
-          provider: matchedAnthropic.id,
-          model: modelId,
-          compatibleNodeType: matchedAnthropic.type,
-          extendedContext,
-          ...metadata,
-        };
-      }
+    // Reserved aliases cannot be shadowed by compatible nodes. Share this
+    // lookup with the media bridges.
+    const { node, ambiguous } = await resolveCompatibleRoutingNode(prefixToCheck);
+    if (ambiguous) {
+      return {
+        provider: null,
+        model: parsed.model,
+        errorType: "model_not_found",
+        errorMessage: `Ambiguous provider prefix '${prefixToCheck}'; use the node ID.`,
+      };
+    }
+    if (node) {
+      const normalizedModel = stripRedundantNodePrefix(parsed.model as string, node.prefix);
+      const { modelId, metadata } = await lookupModelMeta(node.id, normalizedModel);
+      return {
+        provider: node.id,
+        model: modelId,
+        compatibleNodeType: node.type,
+        ...(node.type === "openai-compatible" ? { compatibleNodeApiType: node.apiType } : {}),
+        extendedContext,
+        ...metadata,
+      };
     }
 
     // stripModelPrefix: if enabled, strip provider prefix and re-resolve
