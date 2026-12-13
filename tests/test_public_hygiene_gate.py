@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -48,6 +49,38 @@ class HygieneGateT1(unittest.TestCase):
         proc = run_gate(FIX / "clean")
         self.assertEqual(proc.report_data["gates"]["runtime"]["status"], "skipped")
         self.assertIn("runtime-url", proc.report_data["gates"]["runtime"]["reason"])
+
+
+class CapturedRuntimeTests(unittest.TestCase):
+    def test_capture_requires_every_endpoint_and_successful_responses(self):
+        endpoints = runpy.run_path(str(SCRIPT))["RUNTIME_ENDPOINTS"]
+        capture = {ep: {"status": 200, "body": "{}"} for ep in endpoints}
+        capture["/api/auth/status"]["body"] = '{"authenticated": true}'
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "responses.json"
+            args = ["--runtime-responses", str(path)]
+            path.write_text(json.dumps(capture))
+            proc = run_gate(FIX / "clean", args)
+            self.assertEqual(proc.report_data["gates"]["runtime"]["status"], "pass")
+            self.assertEqual(proc.report_data["gates"]["runtime"]["scanned"], len(endpoints))
+
+            capture["/api/auth/status"]["body"] = '{"authenticated": false}'
+            path.write_text(json.dumps(capture))
+            proc = run_gate(FIX / "clean", args)
+            self.assertEqual(proc.report_data["gates"]["runtime"]["status"], "fail")
+            capture["/api/auth/status"]["body"] = '{"authenticated": true}'
+
+            capture["/api/settings"] = {"status": 401, "body": "{}"}
+            path.write_text(json.dumps(capture))
+            proc = run_gate(FIX / "clean", args + ["--allow-runtime-skip"])
+            self.assertEqual(proc.report_data["gates"]["runtime"]["status"], "fail")
+            self.assertNotEqual(proc.returncode, 0)
+
+            del capture["/api/settings"]
+            path.write_text(json.dumps(capture))
+            proc = run_gate(FIX / "clean", args)
+            self.assertIsNone(proc.report_data)
+            self.assertNotEqual(proc.returncode, 0)
 
 
 class HygieneRuntimeSkipAcceptance(unittest.TestCase):

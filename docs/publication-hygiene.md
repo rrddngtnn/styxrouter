@@ -111,6 +111,25 @@ clearance. The workflow in `.github/workflows/publication-hygiene.yml` implement
 the same contract from protected secrets; it creates the private files only in
 runner scratch and fails closed when any required input is absent.
 
+### Publishing a container image
+
+The Docker workflow verifies pull requests and pushes without publishing. To
+publish from a ref that contains the guarded workflow, dispatch **Docker verify
+& publish GHCR** on `main` or the release tag with `publish` enabled. The
+protected `publication-hygiene` environment must hold the private catalog and
+reviewed allowlist. After provenance and distribution review, an authorized
+maintainer must record the exact Git commit in the environment secret
+`PUBLICATION_PROVENANCE_REVIEWED_SHA`. Do not populate this secret solely to
+green-light a build. Configure required reviewers and restrict deployment refs
+for the environment in repository settings.
+
+The workflow scans the exact verified image's packaged panel and authenticated
+responses from a temporary instance with networking disabled and disposable
+credentials. It does not contact production. Build, provenance review, and all
+hygiene surfaces must pass before the registry push; no skip flag is used. A
+previous dispatch, tag, or registry image is not retroactively covered by this
+workflow. Do not rerun historical publish jobs to bypass the protected review.
+
 ### Backward-compatible protected allowlist transport
 
 The catalog remains `HYGIENE_PRIVATE_CATALOG_B64`. The legacy

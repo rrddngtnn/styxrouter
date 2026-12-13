@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -95,6 +96,24 @@ class DockerSmokeTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 smoke.main("test:unit")
         cleanup.assert_called_once()
+
+    @patch.object(smoke.shutil, "which", return_value="/unit/docker")
+    def test_capture_uses_session_and_copies_panel_from_same_container(self, _which):
+        calls, runner = self.lifecycle()
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "hygiene"
+            with patch.object(smoke, "run", side_effect=runner), patch.object(smoke.subprocess, "run"):
+                smoke.main("test:unit", output)
+            self.assertEqual((output / "responses.json").stat().st_mode & 0o777, 0o600)
+        launch = next(args for args, _ in calls if args[:2] == ("docker", "run"))
+        self.assertEqual(launch[launch.index("--network") + 1], "none")
+        name = launch[launch.index("--name") + 1]
+        args, kwargs = next((a, k) for a, k in calls if a[:2] == ("docker", "exec"))
+        self.assertIn(name, args)
+        self.assertIn("const response = await request(path, { headers: { cookie } });", kwargs["input"])
+        self.assertIn("/api/auth/status", kwargs["input"])
+        self.assertIn(("docker", "cp", f"{name}:/app/apps/server/panel", str(output / "panel")),
+                      [args for args, _ in calls])
 
 
 if __name__ == "__main__":
