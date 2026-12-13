@@ -4,7 +4,7 @@
 
 ## Published image
 
-`ghcr.io/rrddngtnn/styxrouter:v0.4.6` is published for `linux/amd64`.
+`ghcr.io/rrddngtnn/styxrouter:v0.4.7` is published for `linux/amd64`.
 There is no published ARM64 image for this release. `latest` follows main;
 use a version tag or digest when you need a fixed deployment.
 
@@ -19,13 +19,13 @@ Edit all four values before starting. Use a unique `INITIAL_PASSWORD` and genera
 separate values for each secret with `openssl rand -hex 32`. Do not commit `.env`.
 
 ```sh
-docker pull ghcr.io/rrddngtnn/styxrouter:v0.4.6
+docker pull ghcr.io/rrddngtnn/styxrouter:v0.4.7
 docker run -d --name styxrouter \
   --restart unless-stopped \
   -p 127.0.0.1:20128:20128 \
   --env-file .env \
   -v styx-data:/data \
-  ghcr.io/rrddngtnn/styxrouter:v0.4.6
+  ghcr.io/rrddngtnn/styxrouter:v0.4.7
 docker logs styxrouter
 curl --fail http://127.0.0.1:20128/api/health
 ```
@@ -67,6 +67,27 @@ creating its replacement with the same volume and environment. Removing a
 container does not remove this named volume. `docker compose down` also keeps
 it; `docker compose down -v` deletes Compose-managed volumes and their data.
 An application rollback does not reverse database migrations.
+
+Concrete upgrade sequence (substitute the new tag):
+
+```sh
+docker pull ghcr.io/rrddngtnn/styxrouter:<new-tag>
+docker stop styxrouter && docker rm styxrouter
+docker run -d --name styxrouter \
+  --restart unless-stopped \
+  -p 127.0.0.1:20128:20128 \
+  --env-file .env \
+  -v styx-data:/data \
+  ghcr.io/rrddngtnn/styxrouter:<new-tag>
+curl --fail http://127.0.0.1:20128/api/health
+```
+
+Rollback is re-running the previous tag against the same volume; migrations
+are not reversed. **Upgrading to v0.5.0 (breaking):** the embedded 9router
+integration is retired — `9router`/`nr` connections no longer resolve and
+requests return `400 unsupported_provider`. Remove or replace those legacy
+connections and any combos referencing them; database rows are retained,
+not deleted.
 
 ## Remote access
 

@@ -1,8 +1,9 @@
-# StyxRouter MCP Server
+# StyxRouter MCP Server (historical reference)
 
-> **Model Context Protocol server** that exposes StyxRouter's gateway intelligence as **107 tools** for AI agents.
->
-> **Source of truth for the full tool catalog and REST surface:** [`docs/frameworks/MCP-SERVER.md`](../../docs/frameworks/MCP-SERVER.md). This README focuses on architecture, configuration, and integration examples; the catalog below is a summary subset.
+> This directory retains only [audit logging](audit.ts) and its [schema](schemas/audit.ts).
+> This checkout has no standalone MCP server entrypoint. The architecture, tool catalog,
+> and examples below describe the former server. The stdio examples require a separately
+> supplied compatible server; replace `/path/to/mcp-server.ts` with its entrypoint.
 
 The MCP Server allows any AI agent (Claude Desktop, Cursor, VS Code Copilot, custom agents) to **monitor, control, and optimize** the StyxRouter AI gateway programmatically.
 
@@ -35,7 +36,7 @@ The MCP Server allows any AI agent (Claude Desktop, Cursor, VS Code Copilot, cus
 
 ---
 
-## Quick Start
+## Historical configuration examples
 
 ### 1. Environment Variables
 
@@ -62,7 +63,7 @@ Add to your MCP client configuration:
   "mcpServers": {
     "styx": {
       "command": "node",
-      "args": ["path/to/styx/open-sse/mcp-server/server.ts"],
+      "args": ["/path/to/mcp-server.ts"],
       "env": {
         "STYX_BASE_URL": "http://localhost:20128",
         "STYX_API_KEY": "your-key"
@@ -79,7 +80,7 @@ Add to your MCP client configuration:
   "mcpServers": {
     "styx": {
       "command": "npx",
-      "args": ["tsx", "open-sse/mcp-server/server.ts"],
+      "args": ["tsx", "/path/to/mcp-server.ts"],
       "env": {
         "STYX_BASE_URL": "http://localhost:20128"
       }
@@ -96,7 +97,7 @@ Add to your MCP client configuration:
     "servers": {
       "styx": {
         "command": "npx",
-        "args": ["tsx", "open-sse/mcp-server/server.ts"],
+        "args": ["tsx", "/path/to/mcp-server.ts"],
         "env": {
           "STYX_BASE_URL": "http://localhost:20128"
         }
@@ -104,16 +105,6 @@ Add to your MCP client configuration:
     }
   }
 }
-```
-
-### 3. Start via CLI
-
-```bash
-# Direct start (stdio)
-npx tsx open-sse/mcp-server/server.ts
-
-# Or via StyxRouter CLI
-styx --mcp
 ```
 
 ---
@@ -259,7 +250,7 @@ from mcp.client.stdio import stdio_client
 async def main():
     server = StdioServerParameters(
         command="npx",
-        args=["tsx", "open-sse/mcp-server/server.ts"],
+        args=["tsx", "/path/to/mcp-server.ts"],
         env={
             "STYX_BASE_URL": "http://localhost:20128",
             "STYX_API_KEY": "your-key",
@@ -322,7 +313,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 async function main() {
   const transport = new StdioClientTransport({
     command: "npx",
-    args: ["tsx", "open-sse/mcp-server/server.ts"],
+    args: ["tsx", "/path/to/mcp-server.ts"],
     env: {
       STYX_BASE_URL: "http://localhost:20128",
       STYX_API_KEY: "your-key",
@@ -661,11 +652,11 @@ const stats = await getAuditStats();
 
 ---
 
-## File Structure
+## Historical file structure
 
 ```
 mcp-server/
-├── server.ts              # MCP server setup, essential tool handlers, entry point
+├── server.ts              # Former entry point (removed)
 ├── index.ts               # Barrel export
 ├── audit.ts               # SQLite audit logger (SHA-256 input hashing)
 ├── scopeEnforcement.ts    # Fine-grained scope enforcement

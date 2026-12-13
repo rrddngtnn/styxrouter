@@ -17,6 +17,7 @@
  */
 
 import { getExecutor } from "../../executors/index.ts";
+import { isRetiredProvider } from "@/shared/constants/retiredProviders";
 import { isCliproxyapiDeepModeEnabled } from "../../executors/cliproxyapi.ts";
 import { isDarioDeepModeEnabled } from "../../executors/dario.ts";
 import { getCachedSettings } from "@/lib/db/readCache";
@@ -92,6 +93,8 @@ export async function resolveExecutorWithProxy(
   providerSpecificData?: Record<string, unknown> | null,
   executorProvider: string = prov
 ) {
+  if (isRetiredProvider(prov)) return getExecutor(prov);
+  if (isRetiredProvider(executorProvider)) return getExecutor(executorProvider);
   // Per-connection routing override (#6339): the resolved connection can opt itself
   // into the CLIProxyAPI passthrough executor via providerSpecificData.cliproxyapiMode
   // === "claude-native" (UI toggle). This takes precedence over the provider-level
