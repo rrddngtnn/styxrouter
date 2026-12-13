@@ -7,7 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
-| v0.5.0 | Unreleased | Retire embedded 9router and its supervisor; hide legacy connections from model discovery and reject retired provider IDs locally. Existing database rows are retained. |
+| [v0.5.0](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.0) | 2026-12-13 | **Breaking:** retire embedded 9router and its supervisor; hide legacy connections from model discovery and reject retired provider IDs locally. Existing database rows are retained. |
 | [v0.4.7](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.7) | 2026-12-12 | Bump Codex client version to 0.177.3 and add GPT-6.3 Astra (incl. persistent tier) effort handling |
 | [v0.4.6](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.6) | 2026-12-04 | Restore the classic panel layout across workspaces while retaining account-scoped model discovery and admin confirmations |
 | [v0.4.5](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.5) | 2026-12-04 | Restore the indigo panel palette, classic sidebar, and Overview grid while retaining custom model discovery |

@@ -54,6 +54,12 @@ restrictive until refreshed. Expiry timestamps do not guarantee token refresh.
 Use **Test model** for a session-based probe or **Connect tools** for a key-based
 client test; both can consume provider usage.
 
+If requests to models under the `9router/` or `nr/` providers return
+`400 unsupported_provider`, the embedded 9router integration was retired in
+v0.5.0. Remove or replace those legacy connections and any combos that
+reference them; the database rows are retained but the providers no longer
+resolve.
+
 ## Streaming stalls
 
 Verify the same request against the local router before debugging the proxy.
