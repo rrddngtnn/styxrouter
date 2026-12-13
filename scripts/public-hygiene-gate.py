@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -115,23 +116,23 @@ class Report:
         }
         return json.dumps(payload, indent=2)
 
-    def human_summary(self) -> str:
+    def human_summary(self, *, show_paths: bool = True) -> str:
         private = "loaded" if self.private_loaded else "NOT loaded (operator identifiers are NOT checked)"
         lines = [f"public-hygiene-gate @ {self.timestamp}", f"  operator-private patterns: {private}", ""]
         for name, g in self.gates.items():
-            lines.append(f"  {name}: {g.status} (scanned={g.scanned}, hits={len(g.hits)})")
+            fatal = [h for h in g.hits if h.severity == "fatal"]
+            warnings = [h for h in g.hits if h.severity != "fatal"]
+            lines.append(f"  {name}: {g.status} (scanned={g.scanned}, fatal={len(fatal)}, warnings={len(warnings)})")
             if g.reason:
                 lines.append(f"    reason: {g.reason}")
-            # group by pattern for a compact summary
-            by_pat: dict[str, int] = {}
-            for h in g.hits:
-                by_pat[h.pattern] = by_pat.get(h.pattern, 0) + 1
-            for pat, n in sorted(by_pat.items(), key=lambda kv: -kv[1]):
-                lines.append(f"      {pat}: {n}")
-            for h in g.hits[:10]:
-                lines.append(f"      - {h.pattern} at {h.path}:{h.line}")
-            if len(g.hits) > 10:
-                lines.append(f"      ... and {len(g.hits) - 10} more hits")
+            for label, hits in (("fatal", fatal), ("warning", warnings)):
+                for pattern, count in Counter(h.pattern for h in hits).most_common():
+                    lines.append(f"      {label} {pattern}: {count}")
+            if show_paths:
+                for h in (fatal + warnings)[:10]:
+                    lines.append(f"      - {h.severity} {h.pattern} at {h.path}:{h.line}")
+                if len(g.hits) > 10:
+                    lines.append(f"      ... and {len(g.hits) - 10} more hits")
         lines.append("")
         if self.runtime_skip_accepted:
             lines.append("  runtime: skipped/accepted for offline publication review")
@@ -637,6 +638,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allowlist", type=Path, default=ALLOWLIST_DEFAULT)
     parser.add_argument("--private-patterns", type=Path, default=None)
     parser.add_argument("--private-allowlist", type=Path, default=None)
+    parser.add_argument("--summary-only", action="store_true",
+                        help="print counts and pattern identifiers, but no finding paths")
     parser.add_argument(
         "--evidence-dir", type=Path, default=None,
         help="override evidence output dir; defaults to <repo-root>/evidence",
@@ -675,7 +678,7 @@ def main(argv: list[str] | None = None) -> int:
     out_path.write_text(report.to_json())
     os.chmod(out_path, 0o600)
 
-    print(report.human_summary())
+    print(report.human_summary(show_paths=not args.summary_only))
     return 0 if report.overall == "pass" else 1
 
 
