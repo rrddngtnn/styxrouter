@@ -1,7 +1,8 @@
 import { SEARCH_PROVIDERS } from "../config/searchRegistry.ts";
 import { REGISTRY } from "../config/providers/index.ts";
-import { registerExecutor, getRegisteredExecutor, hasRegisteredExecutor } from "./registry.ts";
-import type { BaseExecutor } from "./base.ts";
+import { registerExecutor, getRegisteredExecutor, hasRegisteredExecutor, listExecutorAliases as listStaticAliases } from "./registry.ts";
+import { nineRouterActive, nineRouterAliases } from "@/lib/services/nineRouterAvailability";
+import { BaseExecutor } from "./base.ts";
 import { AntigravityExecutor } from "./antigravity.ts";
 import { GithubExecutor } from "./github.ts";
 import { GheCopilotExecutor } from "./ghe-copilot.ts";
@@ -21,7 +22,7 @@ import { OpencodeExecutor } from "./opencode.ts";
 import { VertexExecutor } from "./vertex.ts";
 import { CliproxyapiExecutor } from "./cliproxyapi.ts";
 import { DarioExecutor } from "./dario.ts";
-import { NineRouterExecutor } from "./ninerouter.ts";
+import { NineRouterExecutor, nineRouterUnavailable } from "./ninerouter.ts";
 import { PerplexityWebExecutor } from "./perplexity-web.ts";
 import { GrokWebExecutor } from "./grok-web.ts";
 import { GeminiWebExecutor } from "./gemini-web.ts";
@@ -133,8 +134,6 @@ const executors = {
   cpa: new CliproxyapiExecutor(), // Alias
   dario: new DarioExecutor(),
   dr: new DarioExecutor(), // Alias
-  "9router": new NineRouterExecutor(),
-  nr: new NineRouterExecutor(), // Alias
   "perplexity-web": new PerplexityWebExecutor(),
   "pplx-web": new PerplexityWebExecutor(), // Alias
   "grok-web": new GrokWebExecutor(),
@@ -247,6 +246,18 @@ for (const [alias, executor] of Object.entries(executors) as [string, BaseExecut
 
 const defaultCache = new Map();
 
+// The static registry is append-only. Keep optional aliases live across service
+// starts, stops and exposure changes without retaining a stale registration.
+let nineRouterExecutor: NineRouterExecutor | undefined;
+
+// Preserve the structured 503/cooldown contract without constructing the integration.
+class DisabledService extends BaseExecutor {
+  override async execute() {
+    return nineRouterUnavailable("9router is not running or exposed");
+  }
+}
+let disabledService: DisabledService | undefined;
+
 // #6699 — providers that exist ONLY as Cloud Agent task-API entries
 // (CLOUD_AGENT_PROVIDERS / staticModels "Available Models" catalog) and have no
 // chat-completions REGISTRY entry anywhere in open-sse/. Without this guard,
@@ -270,6 +281,12 @@ const CHAT_UNSUPPORTED_CLOUD_AGENT_PROVIDERS = new Set(["jules"]);
 const CHAT_UNSUPPORTED_SEARCH_PROVIDERS = new Set(Object.keys(SEARCH_PROVIDERS));
 
 export function getExecutor(provider) {
+  if (nineRouterAliases.has(provider)) {
+    if (!nineRouterActive()) {
+      return (disabledService ??= new DisabledService("9router", {}));
+    }
+    return (nineRouterExecutor ??= new NineRouterExecutor());
+  }
   const registered = getRegisteredExecutor(provider);
   if (registered) return registered;
   if (CHAT_UNSUPPORTED_CLOUD_AGENT_PROVIDERS.has(provider)) {
@@ -305,10 +322,17 @@ export function getExecutor(provider) {
 }
 
 export function hasSpecializedExecutor(provider) {
+  if (nineRouterAliases.has(provider)) return nineRouterActive();
   return hasRegisteredExecutor(provider);
 }
 
-export { registerExecutor, listExecutorAliases } from "./registry.ts";
+export function listExecutorAliases(): string[] {
+  const aliases = listStaticAliases();
+  if (nineRouterActive()) aliases.push(...nineRouterAliases);
+  return aliases;
+}
+
+export { registerExecutor };
 
 export { BaseExecutor } from "./base.ts";
 export { AntigravityExecutor } from "./antigravity.ts";

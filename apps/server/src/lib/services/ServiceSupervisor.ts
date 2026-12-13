@@ -4,10 +4,11 @@ import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { sanitizeErrorMessage } from "@styxrouter/open-sse/utils/error";
-import { getServiceRow, updateServiceField, setToolStatus } from "@/lib/db/versionManager";
+import { getServiceRow, setToolStatus } from "@/lib/db/versionManager";
 import { RingBuffer } from "./ringBuffer";
 import { HealthChecker } from "./healthCheck";
 import {
+  checkEmbeddedPort,
   decidePreSpawn,
   isAdoptExistingEnabled,
   probeBeforeSpawn,
@@ -97,7 +98,14 @@ export class ServiceSupervisor extends EventEmitter {
 
   async start(): Promise<ServiceStatus> {
     return this.withLock(async () => {
-      if (this.state === "running" || this.state === "starting") {
+      const embeddedRouter = this.config.tool === "9router";
+      // A failed health check can leave the original child alive, even before
+      // it binds its port. Require stop/restart before replacing that child.
+      if (
+        this.state === "running" ||
+        this.state === "starting" ||
+        (embeddedRouter && this.childProcess)
+      ) {
         return this.getStatus();
       }
 
@@ -109,14 +117,19 @@ export class ServiceSupervisor extends EventEmitter {
       this.setState("starting");
       this.lastError = null;
       this.adopted = false;
+      this.spawnFailed = false;
 
       // Pre-spawn probe (#6205): avoid a raw EADDRINUSE crash when a prior
       // instance is still holding the port. A healthy instance is adopted; a
       // held-but-unhealthy port surfaces a clear error instead of a stack.
-      // Opt-in per ServiceConfig so the default spawn path is unchanged.
-      if (this.config.probeBeforeSpawn) {
-        const probe = await probeBeforeSpawn(this.config.healthUrl(), this.config.port);
-        const decision = decidePreSpawn(probe, this.config.port, isAdoptExistingEnabled());
+      // Embedded 9router must own its socket. Even a successful HTTP response
+      // could be an unrelated nginx listener, so never adopt or restart it.
+      if (embeddedRouter || this.config.probeBeforeSpawn) {
+        const { port } = this.config;
+        const healthUrl = this.config.healthUrl();
+        const decision = embeddedRouter
+          ? await checkEmbeddedPort(port, healthUrl)
+          : decidePreSpawn(await probeBeforeSpawn(healthUrl, port), port, isAdoptExistingEnabled());
 
         if (decision.action === "adopt") {
           // Something healthy already serves this port. We didn't spawn it,
@@ -201,6 +214,7 @@ export class ServiceSupervisor extends EventEmitter {
       // Without this handler the supervisor stays in "starting" forever and
       // the health poller hammers the dead port every healthIntervalMs.
       child.once("error", (err) => {
+        if (!child.pid) this.childProcess = null;
         this.checker.stop();
         this.spawnFailed = true;
         const msg = sanitizeErrorMessage(err instanceof Error ? err.message : String(err));

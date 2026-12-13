@@ -11,6 +11,7 @@ import {
 } from "@/lib/localDb";
 import { getUserDatabaseSettings } from "@/lib/db/databaseSettings";
 import { createLazyConnectionView } from "@/lib/db/providers/lazyConnectionView";
+import { nineRouterActive, nineRouterAliases } from "@/lib/services/nineRouterAvailability";
 import { extractAliasBackedModels } from "./aliasBackedModels";
 import {
   buildSyncedModelIdsByCanonicalProvider,
@@ -358,7 +359,11 @@ async function buildUnifiedModelsResponseCore(
       connections = (await getCachedRawProviderConnections()).map(createLazyConnectionView);
       totalConnectionCount = connections.length;
       // Filter to only active connections
-      connections = connections.filter((c) => c.isActive !== false);
+      // Filter by stored provider identity before projecting compatible-node prefixes.
+      const embeddedVisible = nineRouterActive();
+      connections = connections.filter((c) =>
+        c.isActive !== false && (embeddedVisible || !nineRouterAliases.has(c.provider))
+      );
     } catch (e) {
       // If database not available, show no provider models (safe default)
       console.log("[catalog] Could not fetch providers:", e);

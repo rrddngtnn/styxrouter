@@ -16,6 +16,7 @@ import { createHmac } from "node:crypto";
 
 
 import { getModelCatalogCacheVersion, invalidateDbCache } from "@/lib/db/readCache";
+import { nineRouterActive } from "@/lib/services/nineRouterAvailability";
 import { getCatalogPermissionRevision } from "@/lib/db/catalogPermissionRevision";
 import { getCatalogContextRevision } from "@/lib/db/catalogContextRevision";
 import { extractApiKey } from "@/sse/services/auth";
@@ -123,7 +124,7 @@ export function defaultBackgroundRefreshScheduler(task: () => Promise<void>): vo
 // Bind cached and in-flight work to local writes and durable permission and
 // context revisions. Neither revision requires combo reconciliation.
 function getCatalogGeneration(contextRevision = getCatalogContextRevision()): string {
-  return `${getModelCatalogCacheVersion()}:${getCatalogPermissionRevision()}:${contextRevision}`;
+  return `${getModelCatalogCacheVersion()}:${getCatalogPermissionRevision()}:${contextRevision}:${Number(nineRouterActive())}`;
 }
 
 const catalogCache = new Map<string, CachedCatalog>();

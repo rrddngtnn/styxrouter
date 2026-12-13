@@ -13,7 +13,7 @@
  * without binding a real port or spawning a process.
  */
 
-import { createConnection } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { spawn } from "node:child_process";
 import os from "node:os";
 
@@ -32,6 +32,41 @@ export type PreSpawnDecision =
 const HEALTH_PROBE_TIMEOUT_MS = 3_000;
 const PORT_PROBE_TIMEOUT_MS = 1_000;
 const PID_RESOLVE_TIMEOUT_MS = 2_000;
+
+/** Check the embedded listener locally without sending requests to another service.
+ * Release the socket before spawn; the child's bind remains authoritative. */
+export async function checkEmbeddedPort(port: number, healthUrl: string): Promise<PreSpawnDecision> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return { action: "error", message: `Invalid embedded service port: ${port}` };
+  }
+  try {
+    const url = new URL(healthUrl);
+    const host = url.hostname === "[::1]" ? "::1" : url.hostname;
+    const healthPort = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      !["127.0.0.1", "localhost", "::1"].includes(host) ||
+      healthPort !== port
+    ) {
+      return { action: "error", message: `Expected a local health endpoint on port ${port}.` };
+    }
+    await new Promise<void>((resolve, reject) => {
+      const server = createServer((socket) => socket.destroy());
+      server.once("error", reject);
+      server.listen({ host: host === "localhost" ? "127.0.0.1" : host, port, exclusive: true }, () => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    });
+    return { action: "spawn" };
+  } catch (err) {
+    const reason =
+      (err as NodeJS.ErrnoException).code === "EADDRINUSE" ? "already in use" : "unavailable";
+    return {
+      action: "error",
+      message: `Port ${port} is ${reason}. Free the port or configure a different local port and retry.`,
+    };
+  }
+}
 
 /**
  * Decide what to do before spawning, given a probe of the port + health.

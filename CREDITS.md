@@ -122,7 +122,7 @@ see the bounded replacement update in `docs/release-readiness-audit.md`.
 
 `streamRecovery.ts` (historical path) identifies
 a port of `core/anthropic/stream_recovery.py`; related attribution also remains
-in `open-sse/config/constants.ts` and `open-sse/config/searchRegistry.ts`.
+in `apps/server/open-sse/config/constants.ts` and `apps/server/open-sse/config/searchRegistry.ts`.
 The historical
 [`e79b430` source](https://github.com/Alishahryar1/free-claude-code/blob/e79b430cc27b63c690b5d782b045c213b9a873c5/core/anthropic/stream_recovery.py)
 contains `RecoveryHoldbackBuffer`, the 0.75-second/65,536-byte defaults, and
@@ -180,7 +180,7 @@ import source.
 
 ### ndycode/codex-multi-auth — retained current rotation-map port
 
-`open-sse/services/tokenRefresh/rotationMap.ts:18` identifies the rotation-map
+`apps/server/open-sse/services/tokenRefresh/rotationMap.ts:18` identifies the rotation-map
 pattern as ported from `ndycode/codex-multi-auth`. Inspected pre-import snapshot
 [`cce85fbe458162b4094eec16ed003597c7a5777d`](https://github.com/ndycode/codex-multi-auth/tree/cce85fbe458162b4094eec16ed003597c7a5777d)
 is MIT, copyright (c) 2026 ndycode; the complete notice is retained in
@@ -191,7 +191,7 @@ current named port, not proof of the exact import revision.
 
 ### standardagents/composer-api — retained current Cursor prompt ports
 
-`open-sse/executors/cursor.ts` and `open-sse/executors/cursor/prompt.ts`
+`apps/server/open-sse/executors/cursor.ts` and `apps/server/open-sse/executors/cursor/prompt.ts`
 identify adapted tool-directive and output-constraint code from
 [`standardagents/composer-api`](https://github.com/standardagents/composer-api).
 Inspected pre-import snapshot

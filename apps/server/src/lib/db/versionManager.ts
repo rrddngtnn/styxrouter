@@ -1,6 +1,13 @@
 /** Version manager tool state persistence. */
 
 import { getDbInstance } from "./core";
+import { UPSTREAM_PROXY_PROVIDERS } from "@/shared/constants/providers/upstream-proxy";
+
+function defaultServicePort(tool: unknown): number {
+  return tool === "9router"
+    ? UPSTREAM_PROXY_PROVIDERS["9router"].defaultPort
+    : UPSTREAM_PROXY_PROVIDERS.cliproxyapi.defaultPort;
+}
 
 interface VersionManagerRow {
   id?: unknown;
@@ -116,7 +123,7 @@ function rowToVersionManager(row: VersionManagerRow): VersionManagerTool {
           : null,
     status: typeof record.status === "string" ? record.status : "not_installed",
     pid: record.pid === null ? null : typeof record.pid === "number" ? record.pid : null,
-    port: typeof record.port === "number" ? record.port : 8317,
+    port: typeof record.port === "number" ? record.port : defaultServicePort(record.tool),
     apiKey:
       record.api_key === null ? null : typeof record.api_key === "string" ? record.api_key : null,
     managementKey:
@@ -219,7 +226,8 @@ export async function upsertVersionManagerTool(data: {
       binary_path = excluded.binary_path,
       status = excluded.status,
       pid = excluded.pid,
-      port = excluded.port,
+      port = CASE WHEN excluded.tool = '9router' AND ? IS NULL
+                  THEN COALESCE(version_manager.port, excluded.port) ELSE excluded.port END,
       api_key = excluded.api_key,
       management_key = excluded.management_key,
       auto_update = excluded.auto_update,
@@ -237,14 +245,15 @@ export async function upsertVersionManagerTool(data: {
     data.binaryPath ?? null,
     data.status ?? "not_installed",
     data.pid ?? null,
-    data.port ?? 8317,
+    data.port ?? defaultServicePort(data.tool),
     data.apiKey ?? null,
     data.managementKey ?? null,
     data.autoUpdate !== undefined ? (data.autoUpdate ? 1 : 0) : 1,
     data.autoStart !== undefined ? (data.autoStart ? 1 : 0) : 0,
     data.healthStatus ?? "unknown",
     stringifyConfigOverrides(data.configOverrides ?? null),
-    data.errorMessage ?? null
+    data.errorMessage ?? null,
+    data.port ?? null
   );
   const result = await getVersionManagerTool(data.tool);
   if (!result) throw new Error("Failed to retrieve inserted version manager tool");
