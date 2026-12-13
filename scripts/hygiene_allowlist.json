@@ -14,36 +14,57 @@
   {
     "pattern": "P-STRUCT-OMNI",
     "file": "CREDITS.md",
-    "reason": "full credit record per spec.md R-H4"
+    "surface": "tracked_file",
+    "sha256": "7358023a28d7f89abea26b20376289919f7d86d0b3168f3ca663418eb949c08b",
+    "lines": [22, 22],
+    "reason": "Reviewed credits attribution heading."
   },
   {
-    "pattern": "P-STRUCT-OMNI-CAPS",
+    "pattern": "P-STRUCT-OMNI",
     "file": "CREDITS.md",
-    "reason": "full credit record per spec.md R-H4"
+    "surface": "tracked_file",
+    "sha256": "7358023a28d7f89abea26b20376289919f7d86d0b3168f3ca663418eb949c08b",
+    "lines": [24, 24],
+    "reason": "Reviewed credits repository attribution link."
   },
   {
-    "pattern": "P-STRUCT-OMNI-SCOPE",
+    "pattern": "P-STRUCT-OMNI",
     "file": "CREDITS.md",
-    "reason": "full credit record per spec.md R-H4"
-  },
-  {
-    "pattern": "P-STRUCT-9ROUTER",
-    "file": "CREDITS.md",
-    "reason": "full credit record per spec.md R-H4"
+    "surface": "tracked_file",
+    "sha256": "7358023a28d7f89abea26b20376289919f7d86d0b3168f3ca663418eb949c08b",
+    "lines": [35, 35],
+    "reason": "Reviewed credits pinned upstream licence link."
   },
   {
     "pattern": "P-VOCAB-PRONOUNS",
     "file": "apps/server/open-sse/services/compression/rules/id/filler.json",
+    "surface": "tracked_file",
+    "sha256": "ecfd528cdd17d73d1a8295448d3c8c01b4168f01ded3da19df48d23742162ccb",
+    "lines": [82, 82],
     "reason": "indonesian compression rules carry those words as regex sources, not operator vocab"
   },
   {
     "pattern": "P-VOCAB-PRONOUNS",
     "file": "apps/server/open-sse/services/compression/rules/id/ultra.json",
+    "surface": "tracked_file",
+    "sha256": "212867dc3451a55ba8fdad80b35e8526deaafb71dfa8d63ffde83a8ecdefa386",
+    "lines": [196, 196],
+    "reason": "indonesian compression rules carry those words as regex sources, not operator vocab"
+  },
+  {
+    "pattern": "P-VOCAB-PRONOUNS",
+    "file": "apps/server/open-sse/services/compression/rules/id/ultra.json",
+    "surface": "tracked_file",
+    "sha256": "212867dc3451a55ba8fdad80b35e8526deaafb71dfa8d63ffde83a8ecdefa386",
+    "lines": [240, 242],
     "reason": "indonesian compression rules carry those words as regex sources, not operator vocab"
   },
   {
     "pattern": "P-VOCAB-SDD",
     "file": ".gitignore",
+    "surface": "tracked_file",
+    "sha256": "186a819c3ce34110b932bff86586018be1d9e26e7d54debedd1f1a78b5790e23",
+    "lines": [38, 38],
     "reason": "the gate's own INTERNAL-DOC pattern lists SDD.md"
   },
   {
@@ -84,25 +105,39 @@
   },
   {
     "pattern": "P-STRUCT-OMNI",
-    "file": "docs/release-readiness-audit.md",
-    "surface": "tracked_file",
-    "sha256": "2e2719eabc9b42381b5afa3f098e14a7dee657e25869f8ca1d89b9c8fa105ae5",
-    "lines": [
-      67,
-      67
-    ],
-    "reason": "Reviewed public upstream attribution; preserve required lineage and licence references."
+    "file": "CREDITS.md",
+    "surface": "historical_file",
+    "sha256": "7358023a28d7f89abea26b20376289919f7d86d0b3168f3ca663418eb949c08b",
+    "lines": [22, 22],
+    "reason": "Reviewed historical upstream attribution heading.",
+    "blob": "b627c02312be7e38e645ea0f443682d1c543e404"
   },
   {
     "pattern": "P-STRUCT-OMNI",
-    "file": "docs/release-readiness-audit.md",
-    "surface": "tracked_file",
-    "sha256": "2e2719eabc9b42381b5afa3f098e14a7dee657e25869f8ca1d89b9c8fa105ae5",
-    "lines": [
-      121,
-      121
-    ],
-    "reason": "Reviewed public upstream attribution; preserve required lineage and licence references."
+    "file": "CREDITS.md",
+    "surface": "historical_file",
+    "sha256": "7358023a28d7f89abea26b20376289919f7d86d0b3168f3ca663418eb949c08b",
+    "lines": [24, 24],
+    "reason": "Reviewed historical upstream repository attribution link.",
+    "blob": "b627c02312be7e38e645ea0f443682d1c543e404"
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "CREDITS.md",
+    "surface": "historical_file",
+    "sha256": "7358023a28d7f89abea26b20376289919f7d86d0b3168f3ca663418eb949c08b",
+    "lines": [35, 35],
+    "reason": "Reviewed historical pinned upstream licence link.",
+    "blob": "b627c02312be7e38e645ea0f443682d1c543e404"
+  },
+  {
+    "pattern": "P-STRUCT-OMNI",
+    "file": "README.md",
+    "surface": "historical_file",
+    "sha256": "b8254c4e3feaaf8e8e34ea1984ed1112d1a0eea26bcd9af0f0fff760490ecf87",
+    "lines": [144, 144],
+    "reason": "Reviewed historical upstream lineage statement and repository link.",
+    "blob": "5c50b121f0ebddabe170b05917bc2feba6ead273"
   },
   {
     "pattern": "P-STRUCT-OMNI",

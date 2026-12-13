@@ -5,8 +5,9 @@
 ## Published image
 
 `ghcr.io/rrddngtnn/styxrouter:v0.4.7` is published for `linux/amd64`.
-There is no published ARM64 image for this release. `latest` follows main;
-use a version tag or digest when you need a fixed deployment.
+There is no published ARM64 image for this release. `latest` follows the last
+approved publication from `main`, not every merge. Use a version tag or digest
+when you need a fixed deployment. See the [publication gate](docs/publication-hygiene.md#publishing-a-container-image).
 
 From a [source checkout](docs/install.md), prepare the environment:
 
