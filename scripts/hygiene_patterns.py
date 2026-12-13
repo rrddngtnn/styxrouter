@@ -70,8 +70,7 @@ PATTERNS = [
     _p("P-STRUCT-OMNI", r"\b[Oo]mni[Rr]oute\b"),
     _p("P-STRUCT-OMNI-CAPS", r"\bOMNIROUTE\b"),
     _p("P-STRUCT-OMNI-SCOPE", r"@omniroute/"),
-    # 9router/ninerouter is a REAL upstream provider this router dispatches to (executors/ninerouter.ts)
-    # and is credited in CREDITS.md: warn, not a leak.
+    # 9router is a historical integration and attribution in CREDITS.md: warn, not a leak.
     _p("P-STRUCT-9ROUTER", r"\b9[Rr]outer\b|\b9router\b", severity="warn"),
     _p("P-STRUCT-NINEROUTER", r"\bNINEROUTER\b", severity="warn"),
 ]

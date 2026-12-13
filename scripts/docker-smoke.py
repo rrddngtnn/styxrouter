@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Smoke a built image without host ports, mounts, credentials or outbound networking."""
+import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
 import sys
 import time
+import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,7 +19,7 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 
 
-def probe_script():
+def probe_script(capture_runtime=False):
     notices = {
         "/app/LICENSE": ROOT / "LICENSE",
         "/app/notices/augment-sdk-MIT.txt": ROOT / "docs/notices/augment-sdk-MIT.txt",
@@ -99,11 +102,20 @@ const chatWithSession = await request("/v1/chat/completions", {
 });
 assert.equal(chatWithSession.status, 401, "dashboard session must not authorize inference");
 assert.equal((await chatWithSession.json()).error.type, "authentication_error");
+''' + ("const endpoints = " + json.dumps(runpy.run_path(str(ROOT / "scripts/public-hygiene-gate.py"))["RUNTIME_ENDPOINTS"]) + r''';
+const responses = {};
+for (const path of endpoints) {
+  const response = await request(path, { headers: { cookie } });
+  responses[path] = { status: response.status, body: await response.text() };
+}
+assert.equal(JSON.parse(responses["/api/auth/status"].body).authenticated, true);
+console.log(JSON.stringify(responses));
+''' if capture_runtime else r'''
 console.log("PASS: non-root, notices, health, built panel asset, no-key auth, session model catalog");
-'''
+''')
 
 
-def main(image):
+def main(image, hygiene_dir=None):
     if shutil.which("docker") is None:
         raise SystemExit("Docker CLI/daemon required: no image smoke was executed")
     labels = run("docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image, capture_output=True)
@@ -139,13 +151,21 @@ def main(image):
             time.sleep(2)
         else:
             raise RuntimeError("container health timed out")
-        run("docker", "exec", "-i", name, "bun", "run", "-", input=probe_script())
+        if hygiene_dir is None:
+            run("docker", "exec", "-i", name, "bun", "run", "-", input=probe_script())
+        else:
+            hygiene_dir.mkdir(mode=0o700)
+            with os.fdopen(os.open(hygiene_dir / "responses.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as output:
+                run("docker", "exec", "-i", name, "bun", "run", "-", input=probe_script(True), stdout=output)
+            run("docker", "cp", f"{name}:/app/apps/server/panel", str(hygiene_dir / "panel"))
     finally:
         # Do not print application logs or inspect env: they may contain secrets.
         subprocess.run(["docker", "rm", "--force", "--volumes", name], stdout=subprocess.DEVNULL, check=False)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: docker-smoke.py IMAGE")
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image")
+    parser.add_argument("--hygiene-dir", type=Path)
+    args = parser.parse_args()
+    main(args.image, args.hygiene_dir)

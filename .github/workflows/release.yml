@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish the verified image to GHCR (main only)'
+        description: 'Publish reviewed main or a version tag after protected checks'
         type: boolean
         default: false
 
@@ -22,6 +22,7 @@ concurrency:
 jobs:
   verify:
     name: Build-only, then isolated image smoke
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -65,11 +66,77 @@ jobs:
           provenance: false
       - name: Health, built panel, no-key auth and byte-exact notices
         run: python3 scripts/docker-smoke.py styxrouter:verify
-      - name: Export the exact verified image
-        if: github.event_name != 'pull_request'
+  publication_hygiene:
+    name: Protected review and hygiene (exact image)
+    if: >-
+      github.repository == 'rrddngtnn/styxrouter' &&
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: publication-hygiene
+    steps:
+      - name: Require provenance review for this commit
+        env:
+          REVIEWED_SHA: ${{ secrets.PUBLICATION_PROVENANCE_REVIEWED_SHA }}
+        run: |
+          set -euo pipefail
+          [[ -n "$REVIEWED_SHA" && "$REVIEWED_SHA" == "$GITHUB_SHA" ]] || {
+            echo 'No provenance review recorded for this commit.' >&2
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build release candidate without uploading it
+        run: |
+          set -euo pipefail
+          version="sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]
+            (( ${#GITHUB_REF_NAME} <= 128 ))
+            version="$GITHUB_REF_NAME"
+          fi
+          docker buildx build --platform linux/amd64 --load --provenance=false \
+            --tag styxrouter:verify \
+            --build-arg "STYX_VERSION=$version" \
+            --build-arg "STYX_REVISION=$GITHUB_SHA" \
+            --build-arg "STYX_CREATED=$(git show -s --format=%cI "$GITHUB_SHA")" .
+      - name: Capture responses from the isolated image
+        run: python3 scripts/docker-smoke.py styxrouter:verify --hygiene-dir "$RUNNER_TEMP/image-hygiene"
+      - name: Materialize protected scanner inputs
+        env:
+          PRIVATE_CATALOG_B64: ${{ secrets.HYGIENE_PRIVATE_CATALOG_B64 }}
+          PRIVATE_ALLOWLIST_B64: ${{ secrets.HYGIENE_PRIVATE_ALLOWLIST_B64 }}
+          PRIVATE_ALLOWLIST_GZIP_B64: ${{ secrets.HYGIENE_PRIVATE_ALLOWLIST_GZIP_B64 }}
+        run: python3 scripts/materialize-hygiene-inputs.py
+      - name: Require full hygiene pass, including authenticated runtime
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 scripts/public-hygiene-gate.py \
+            --repo-root . \
+            --panel-dist-dir "$RUNNER_TEMP/image-hygiene/panel" \
+            --runtime-responses "$RUNNER_TEMP/image-hygiene/responses.json" \
+            --private-patterns "$RUNNER_TEMP/hygiene_private.py" \
+            --private-allowlist "$RUNNER_TEMP/hygiene_private_allowlist.json" \
+            --evidence-dir "$RUNNER_TEMP/hygiene-evidence" \
+            > "$RUNNER_TEMP/hygiene-summary.log" 2>&1 || {
+              echo 'Publication hygiene did not pass. Review on a protected runner; details were not published.' >&2
+              exit 1
+            }
+      - name: Remove private review inputs and runtime evidence
+        if: always()
+        run: |
+          rm -f -- "$RUNNER_TEMP/hygiene_private.py" \
+            "$RUNNER_TEMP/hygiene_private_allowlist.json" \
+            "$RUNNER_TEMP/hygiene-summary.log" \
+            "$RUNNER_TEMP/image-hygiene/responses.json"
+      - name: Export the exact cleared image
         run: docker save styxrouter:verify -o "$RUNNER_TEMP/styxrouter.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
         with:
           name: verified-docker-image
           path: ${{ runner.temp }}/styxrouter.tar
@@ -79,14 +146,9 @@ jobs:
 
   publish:
     name: Publish verified image to GHCR
-    needs: verify
+    needs: publication_hygiene
     # Docker publication is intentionally independent from npm publication.
     # Package visibility is never changed by this workflow.
-    if: >-
-      github.repository == 'rrddngtnn/styxrouter' &&
-      ((github.event_name == 'push' &&
-        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
-       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
