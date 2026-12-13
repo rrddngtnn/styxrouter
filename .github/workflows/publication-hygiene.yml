@@ -41,9 +41,12 @@ jobs:
       - name: Run authoritative offline hygiene gates
         run: |
           set -euo pipefail
+          umask 077
           python3 scripts/public-hygiene-gate.py \
             --repo-root . \
             --panel-dist-dir apps/panel/dist \
+            --summary-only \
+            --evidence-dir "$RUNNER_TEMP/hygiene-offline-evidence" \
             --allow-runtime-skip \
             --allowlist scripts/hygiene_allowlist.json \
             --private-patterns "$RUNNER_TEMP/hygiene_private.py" \
@@ -55,11 +58,14 @@ jobs:
           HYGIENE_RUNTIME_TOKEN: ${{ secrets.HYGIENE_RUNTIME_TOKEN }}
         run: |
           set -euo pipefail
+          umask 077
           : "${HYGIENE_RUNTIME_URL:?missing HYGIENE_RUNTIME_URL}"
           : "${HYGIENE_RUNTIME_TOKEN:?missing HYGIENE_RUNTIME_TOKEN}"
           python3 scripts/public-hygiene-gate.py \
             --repo-root . \
             --panel-dist-dir apps/panel/dist \
+            --summary-only \
+            --evidence-dir "$RUNNER_TEMP/hygiene-runtime-evidence" \
             --runtime-url "$HYGIENE_RUNTIME_URL" \
             --auth-token "$HYGIENE_RUNTIME_TOKEN" \
             --allowlist scripts/hygiene_allowlist.json \
