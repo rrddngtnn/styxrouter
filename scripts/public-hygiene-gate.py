@@ -5,7 +5,7 @@ Usage:
     python3 scripts/public-hygiene-gate.py \
         --repo-root PATH \
         [--panel-dist-dir PATH] \
-        [--runtime-url URL --auth-token TOKEN]
+        [--runtime-url URL --auth-token TOKEN | --runtime-responses PATH]
         [--allow-runtime-skip]
 
 Writes evidence/<UTC>/public-hygiene-report.json (0600).
@@ -559,21 +559,46 @@ def gate_panel_bundle(dist_dir, compiled, allowlist) -> GateResult:
     return result.finalize()
 
 
+RUNTIME_ENDPOINTS = (
+    "/api/health", "/api/auth/status", "/api/providers", "/api/settings",
+    "/api/routing/combos", "/api/keys", "/api/activity", "/api/usage/analytics",
+    "/panel/",
+)
+
+
+def gate_captured_runtime(path, compiled, allowlist) -> GateResult:
+    """Scan authenticated responses collected inside the network-disabled image."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or set(data) != set(RUNTIME_ENDPOINTS):
+        raise ValueError("missing or unexpected runtime responses")
+    result = GateResult()
+    for ep in RUNTIME_ENDPOINTS:
+        item = data[ep]
+        if not isinstance(item, dict) or type(item.get("status")) is not int or not isinstance(item.get("body"), str):
+            raise ValueError("invalid runtime response")
+        if not 200 <= item["status"] < 300:
+            result.status = "fail"
+            result.reason = "one or more captured runtime requests failed"
+        elif ep == "/api/auth/status":
+            auth = json.loads(item["body"])
+            if not isinstance(auth, dict) or auth.get("authenticated") is not True:
+                result.status = "fail"
+                result.reason = "captured runtime did not confirm an authenticated session"
+        result.scanned += 1
+        result.hits.extend(_scan_text(item["body"], f"runtime:{ep}", "runtime", compiled, allowlist))
+    return result.finalize()
+
+
 def gate_runtime(url, token, compiled, allowlist) -> GateResult:
     if not url:
         return GateResult(status="skipped", reason="--runtime-url not supplied")
     import urllib.error
     import urllib.request
 
-    endpoints = [
-        "/api/health", "/api/auth/status", "/api/providers", "/api/settings",
-        "/api/routing/combos", "/api/keys", "/api/activity", "/api/usage/analytics",
-        "/panel/",
-    ]
     result = GateResult()
     base = url.rstrip("/")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    for ep in endpoints:
+    for ep in RUNTIME_ENDPOINTS:
         try:
             req = urllib.request.Request(base + ep, headers=headers)
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -601,7 +626,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="public-hygiene-gate")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT_DEFAULT)
     parser.add_argument("--panel-dist-dir", type=Path, default=None)
-    parser.add_argument("--runtime-url", type=str, default=None)
+    runtime = parser.add_mutually_exclusive_group()
+    runtime.add_argument("--runtime-url", type=str, default=None)
+    runtime.add_argument("--runtime-responses", type=Path, default=None)
     parser.add_argument("--auth-token", type=str, default=None)
     parser.add_argument(
         "--allow-runtime-skip", action="store_true",
@@ -634,7 +661,9 @@ def main(argv: list[str] | None = None) -> int:
     report.gates["commit_history"] = gate_commit_history(args.repo_root, compiled, allowlist)
     report.gates["historical_files"] = gate_historical_files(args.repo_root, compiled, internal_doc_paths, allowlist)
     report.gates["panel_bundle"] = gate_panel_bundle(args.panel_dist_dir, compiled, allowlist)
-    report.gates["runtime"] = gate_runtime(args.runtime_url, args.auth_token, compiled, allowlist)
+    report.gates["runtime"] = (gate_captured_runtime(args.runtime_responses, compiled, allowlist)
+                               if args.runtime_responses is not None else
+                               gate_runtime(args.runtime_url, args.auth_token, compiled, allowlist))
     if args.allow_runtime_skip and report.gates["runtime"].status == "skipped":
         report.runtime_skip_accepted = True
         report.gates["runtime"].reason += "; skipped/accepted for offline publication review"
