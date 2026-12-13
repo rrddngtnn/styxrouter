@@ -111,6 +111,20 @@ clearance. The workflow in `.github/workflows/publication-hygiene.yml` implement
 the same contract from protected secrets; it creates the private files only in
 runner scratch and fails closed when any required input is absent.
 
+### Verify an image without publishing
+
+Dispatch **Publication hygiene** on `main` or an allowed release tag with
+`isolated_runtime=true` and `run_runtime=false`. The protected environment still
+requires reviewer approval. The job builds a local image, launches it without
+networking and with disposable data and credentials, and scans the packaged
+panel and captured authenticated API responses. A failed or missing runtime
+check blocks the result. This mode does not use a live URL or runtime token and
+does not push an image, upload it as an artifact, or deploy it anywhere.
+
+An isolated verification pass is not a provenance decision or authorization
+to publish. The separate registry workflow still checks the exact image it
+will push and requires provenance approval for that commit.
+
 ### Publishing a container image
 
 The Docker workflow verifies pull requests and pushes without publishing. To
