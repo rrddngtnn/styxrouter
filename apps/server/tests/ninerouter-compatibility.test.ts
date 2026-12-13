@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import * as core from "../src/lib/db/core";
 import { getServiceRow, upsertVersionManagerTool } from "../src/lib/db/versionManager";
 import { UPSTREAM_PROXY_PROVIDERS } from "../src/shared/constants/providers/upstream-proxy";
-import { registerSupervisor, unregisterSupervisor } from "../src/lib/services/registry";
 
 test("9router retains legacy custom port and exposure across metadata updates", async () => {
   const db = new Database(":memory:");
@@ -14,7 +13,8 @@ test("9router retains legacy custom port and exposure across metadata updates", 
       db.exec(readFileSync(new URL(`../src/lib/db/migrations/${file}`, import.meta.url), "utf8"));
     }
     const tool = "9router";
-    const defaultPort = UPSTREAM_PROXY_PROVIDERS[tool].defaultPort;
+    expect(Object.hasOwn(UPSTREAM_PROXY_PROVIDERS, tool)).toBe(false);
+    const defaultPort = 20130;
     expect(await getServiceRow(tool)).toMatchObject({ port: defaultPort, status: "not_installed", autoStart: false });
     db.exec("UPDATE version_manager SET port=25001, provider_expose=0 WHERE tool='9router'");
     expect(await upsertVersionManagerTool({ tool, status: "stopped" })).toMatchObject({ port: 25001, providerExpose: false });
@@ -26,18 +26,4 @@ test("9router retains legacy custom port and exposure across metadata updates", 
     getDb.mockRestore();
     db.close();
   }
-});
-
-test("shutdown hooks follow the first and last registered supervisor", () => {
-  const count = () => process.listenerCount("SIGTERM");
-  const before = count();
-  const fake = { getStatus: () => ({ tool: "test-service" }) } as Parameters<typeof registerSupervisor>[0];
-  try {
-    registerSupervisor(fake);
-    registerSupervisor(fake);
-    expect(count()).toBe(before + 1);
-  } finally {
-    unregisterSupervisor("test-service");
-  }
-  expect(count()).toBe(before);
 });

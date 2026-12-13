@@ -11,7 +11,7 @@ import {
 } from "@/lib/localDb";
 import { getUserDatabaseSettings } from "@/lib/db/databaseSettings";
 import { createLazyConnectionView } from "@/lib/db/providers/lazyConnectionView";
-import { nineRouterActive, nineRouterAliases } from "@/lib/services/nineRouterAvailability";
+import { isRetiredProvider } from "@/shared/constants/retiredProviders";
 import { extractAliasBackedModels } from "./aliasBackedModels";
 import {
   buildSyncedModelIdsByCanonicalProvider,
@@ -360,9 +360,8 @@ async function buildUnifiedModelsResponseCore(
       totalConnectionCount = connections.length;
       // Filter to only active connections
       // Filter by stored provider identity before projecting compatible-node prefixes.
-      const embeddedVisible = nineRouterActive();
       connections = connections.filter((c) =>
-        c.isActive !== false && (embeddedVisible || !nineRouterAliases.has(c.provider))
+        c.isActive !== false && !isRetiredProvider(c.provider)
       );
     } catch (e) {
       // If database not available, show no provider models (safe default)

@@ -4,9 +4,8 @@ import { getDbInstance } from "./core";
 import { UPSTREAM_PROXY_PROVIDERS } from "@/shared/constants/providers/upstream-proxy";
 
 function defaultServicePort(tool: unknown): number {
-  return tool === "9router"
-    ? UPSTREAM_PROXY_PROVIDERS["9router"].defaultPort
-    : UPSTREAM_PROXY_PROVIDERS.cliproxyapi.defaultPort;
+  // Historical migration 071 default for legacy records only, not a listener.
+  return tool === "9router" ? 20130 : UPSTREAM_PROXY_PROVIDERS.cliproxyapi.defaultPort;
 }
 
 interface VersionManagerRow {
