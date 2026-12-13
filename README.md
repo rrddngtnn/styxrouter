@@ -25,13 +25,14 @@ endpoints. Account rotation and protocol support depend on the provider.
 
 ## Quick start
 
-The published `v0.4.6` container supports `linux/amd64`. You need Docker with
+The published `v0.4.7` container supports `linux/amd64`. You need Docker with
 Compose for a local build, or Docker alone for the published image.
 
 ```sh
 git clone https://github.com/rrddngtnn/styxrouter.git
 cd styxrouter
 cp docker.env.example .env
+chmod 600 .env
 ```
 
 Edit `.env`: replace `INITIAL_PASSWORD` with a long unique password and set
@@ -44,7 +45,7 @@ docker run -d --name styxrouter \
   -p 127.0.0.1:20128:20128 \
   --env-file .env \
   -v styx-data:/data \
-  ghcr.io/rrddngtnn/styxrouter:v0.4.6
+  ghcr.io/rrddngtnn/styxrouter:v0.4.7
 curl --fail http://127.0.0.1:20128/api/health
 ```
 
@@ -81,6 +82,14 @@ transport, credential, catalog and usage boundaries.
 | `POST /v1/responses` | OpenAI Responses |
 
 ## Deployment and data safety
+
+> **Upgrading to v0.5.0 (breaking):** the embedded 9router integration is
+> retired. Provider IDs `9router` and `nr` no longer resolve — legacy
+> connections are hidden from model discovery and requests return
+> `400 unsupported_provider`. Database rows are retained, not deleted; remove
+> or replace legacy 9router connections and any combos that reference them.
+> There is no embedded supervisor or listener on port `20130` to manage, and
+> the `NINEROUTER_*` / `EMBED_WS_PROXY_*` settings were removed.
 
 The native server listens on `0.0.0.0:20128` by default. Docker examples publish
 it only on loopback. Source installations need firewall or network isolation;
