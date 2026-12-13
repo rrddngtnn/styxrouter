@@ -1,34 +1,25 @@
 #!/usr/bin/env python3
 """Reachability analyzer for the StyxRouter Hono host.
 
-Seeds: server/** (active host), tests/*.test.ts (+ *.py's ts targets), the
-callLogArtifact worker, and every route file under the mounted upstream trees
-(src/app/api/{oauth-specific,usage,quota,providers/quota-windows} as configured
-in server/upstream.ts / server/oauth.ts at the time of writing).
-
-Outputs the set of UNREACHABLE code files (ts/tsx/js/mjs/cjs) under
-server/, src/, open-sse/ — i.e. deletion candidates. Never lists:
-  - src/lib/db/migrations/** (filesystem-loaded SQL)
-  - tests/**
-  - files reachable only via tests are REPORTED as reachable (we keep them).
+Use the locally installed TypeScript parser via Bun. Report production runtime,
+type-only and test reachability separately. Static findings need manual review:
+computed imports and filesystem loads may not appear in the graph.
 """
 import re
 import sys
 import json
+import subprocess
 from pathlib import Path
 from collections import deque
 
 ROOT = Path(__file__).resolve().parent.parent
 
-COMMENT_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
-IMPORT_RE = re.compile(
-    r"""(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']"""
-    r"""|(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)"""
-)
 CODE_EXTS = (".ts", ".tsx", ".js", ".mjs", ".cjs")
 
 
 def resolve_local(from_file: Path, spec: str):
+    # Query strings create distinct module instances but point at the same file.
+    spec = spec.partition("?")[0]
     if spec == "next/server":
         c = ROOT / "server/shims/next-server.ts"
         return c.resolve() if c.exists() else None
@@ -60,30 +51,13 @@ def resolve_local(from_file: Path, spec: str):
     return None
 
 
-def parse_imports(f: Path):
-    txt = f.read_text(encoding="utf-8", errors="replace")
-    clean = COMMENT_RE.sub("", txt)
-    specs = [m.group(1) or m.group(2) for m in IMPORT_RE.finditer(clean)]
-    specs = [s for s in specs if s]
-    if f.name == "oauth.ts" and f.parent.name == "server":
-        for m in re.finditer(r'''import\s*\(\s*`\$\{r\}/([^`]+)`\s*\)''', clean):
-            specs.append(f"../src/app/api/oauth/{m.group(1)}")
-    return specs
-
-
 def seeds():
-    s = set()
-    for f in (ROOT / "server").rglob("*.ts"):
-        if f.is_file():
-            s.add(f.resolve())
-    for f in (ROOT / "tests").glob("*.test.ts"):
-        if f.is_file():
-            s.add(f.resolve())
+    s = {ROOT / "server/styx.ts", ROOT / "bin/styxrouter.ts"}
     w = ROOT / "src/lib/usage/callLogArtifactWorker.ts"
     if w.is_file():
         s.add(w.resolve())
     up = ROOT / "server/upstream.ts"
-    if up.is_file() and "mountNextTree" in up.read_text():
+    if up.is_file() and re.search(r"\bmountTree\s*\(", up.read_text()):
         for pref in json.loads(
             re.search(r"UPSTREAM_PREFIXES\s*=\s*(\[.*?\])\s*as const", up.read_text(), re.S).group(1)
             .replace("'", '"')
@@ -96,16 +70,18 @@ def seeds():
     return s
 
 
-def main():
+def walk(graph, roots, include_types=False):
     visited = set()
     unresolved = []
-    q = deque(seeds())
+    q = deque(roots)
     while q:
         cur = q.popleft()
         if cur in visited or not cur.is_file():
             continue
         visited.add(cur)
-        for spec in parse_imports(cur):
+        for spec, type_only in graph.get(str(cur.relative_to(ROOT)), []):
+            if type_only and not include_types:
+                continue
             is_local = (
                 spec in ("next/server", "next/headers", "@styxrouter/open-sse")
                 or spec.startswith(("@styxrouter/open-sse/", "@/", "./", "../"))
@@ -120,31 +96,45 @@ def main():
                         t = alt
             if t is None:
                 unresolved.append((str(cur.relative_to(ROOT)), spec))
-            elif t not in visited:
+            elif t.is_relative_to(ROOT) and t not in visited:
                 q.append(t)
+    return visited, unresolved
 
-    all_code = set()
-    for d in ("server", "src", "open-sse"):
-        for f in (ROOT / d).rglob("*"):
-            if f.is_file() and f.suffix in CODE_EXTS and "__pycache__" not in f.parts:
-                rp = f.resolve()
-                if "src/lib/db/migrations" in str(rp):
-                    continue
-                all_code.add(rp)
+def main():
+    files = [f for d in ("server", "bin", "src", "open-sse", "tests")
+             for f in (ROOT / d).rglob("*") if f.suffix in CODE_EXTS and f.is_file()
+             and "node_modules" not in f.parts and "src/lib/db/migrations" not in str(f)]
+    tests = {f for f in files if f.is_relative_to(ROOT / 'tests')}
+    all_code = set(files) - tests - {f for f in files if f.is_relative_to(ROOT / 'bin')}
+    graph = json.loads(subprocess.check_output(
+        ["bun", "scripts/import-graph.ts"], cwd=ROOT, text=True,
+        input=json.dumps([str(f.relative_to(ROOT)) for f in files])))
+    production = seeds()
+    runtime, runtime_missing = walk(graph, production)
+    typed, _ = walk(graph, production, True)
+    visited, unresolved = walk(graph, production | {f for f in tests if '.test.' in f.name}, True)
 
-    unreachable = sorted(str(p.relative_to(ROOT)) for p in all_code - visited)
+    def paths(items):
+        return sorted(str(p.relative_to(ROOT)) for p in all_code & items)
+
+    unreachable = paths(all_code - visited)
     out = {
+        "runtime_reachable": len(runtime & all_code),
+        "runtime_unresolved": sorted(runtime_missing),
+        "type_only": paths(typed - runtime),
+        "test_only": paths(visited - typed),
         "reachable": len(visited & all_code),
         "total_code": len(all_code),
         "unreachable_count": len(unreachable),
         "unreachable": unreachable,
-        "unresolved": unresolved,
+        "unresolved": sorted(unresolved),
     }
     Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/unreachable.json").write_text(
         json.dumps(out, indent=1)
     )
     print(
-        f"code files: {out['total_code']} | reachable: {out['reachable']} | "
+        f"code files: {out['total_code']} | runtime: {out['runtime_reachable']} | "
+        f"type-only: {len(out['type_only'])} | test-only: {len(out['test_only'])} | "
         f"UNREACHABLE: {out['unreachable_count']} | unresolved: {len(unresolved)}"
     )
 

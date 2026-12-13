@@ -11,6 +11,7 @@ import {
 } from "@/lib/localDb";
 import { getUserDatabaseSettings } from "@/lib/db/databaseSettings";
 import { createLazyConnectionView } from "@/lib/db/providers/lazyConnectionView";
+import { isRetiredProvider } from "@/shared/constants/retiredProviders";
 import { extractAliasBackedModels } from "./aliasBackedModels";
 import {
   buildSyncedModelIdsByCanonicalProvider,
@@ -358,7 +359,10 @@ async function buildUnifiedModelsResponseCore(
       connections = (await getCachedRawProviderConnections()).map(createLazyConnectionView);
       totalConnectionCount = connections.length;
       // Filter to only active connections
-      connections = connections.filter((c) => c.isActive !== false);
+      // Filter by stored provider identity before projecting compatible-node prefixes.
+      connections = connections.filter((c) =>
+        c.isActive !== false && !isRetiredProvider(c.provider)
+      );
     } catch (e) {
       // If database not available, show no provider models (safe default)
       console.log("[catalog] Could not fetch providers:", e);

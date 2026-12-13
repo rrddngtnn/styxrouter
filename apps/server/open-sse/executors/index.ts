@@ -1,7 +1,8 @@
 import { SEARCH_PROVIDERS } from "../config/searchRegistry.ts";
 import { REGISTRY } from "../config/providers/index.ts";
 import { registerExecutor, getRegisteredExecutor, hasRegisteredExecutor } from "./registry.ts";
-import type { BaseExecutor } from "./base.ts";
+import { isRetiredProvider } from "@/shared/constants/retiredProviders";
+import { BaseExecutor } from "./base.ts";
 import { AntigravityExecutor } from "./antigravity.ts";
 import { GithubExecutor } from "./github.ts";
 import { GheCopilotExecutor } from "./ghe-copilot.ts";
@@ -21,7 +22,6 @@ import { OpencodeExecutor } from "./opencode.ts";
 import { VertexExecutor } from "./vertex.ts";
 import { CliproxyapiExecutor } from "./cliproxyapi.ts";
 import { DarioExecutor } from "./dario.ts";
-import { NineRouterExecutor } from "./ninerouter.ts";
 import { PerplexityWebExecutor } from "./perplexity-web.ts";
 import { GrokWebExecutor } from "./grok-web.ts";
 import { GeminiWebExecutor } from "./gemini-web.ts";
@@ -133,8 +133,6 @@ const executors = {
   cpa: new CliproxyapiExecutor(), // Alias
   dario: new DarioExecutor(),
   dr: new DarioExecutor(), // Alias
-  "9router": new NineRouterExecutor(),
-  nr: new NineRouterExecutor(), // Alias
   "perplexity-web": new PerplexityWebExecutor(),
   "pplx-web": new PerplexityWebExecutor(), // Alias
   "grok-web": new GrokWebExecutor(),
@@ -247,6 +245,21 @@ for (const [alias, executor] of Object.entries(executors) as [string, BaseExecut
 
 const defaultCache = new Map();
 
+// A saved connection can outlive a retired provider. Reject it locally without
+// triggering the retry/fallback policy for transient upstream errors.
+class RetiredProvider extends BaseExecutor {
+  override async execute() {
+    return {
+      response: Response.json({ error: {
+        message: "This provider has been removed. Select another provider.",
+        type: "invalid_request_error",
+        code: "unsupported_provider",
+      } }, { status: 400 }),
+      url: "", headers: {}, transformedBody: null,
+    };
+  }
+}
+
 // #6699 — providers that exist ONLY as Cloud Agent task-API entries
 // (CLOUD_AGENT_PROVIDERS / staticModels "Available Models" catalog) and have no
 // chat-completions REGISTRY entry anywhere in open-sse/. Without this guard,
@@ -270,6 +283,7 @@ const CHAT_UNSUPPORTED_CLOUD_AGENT_PROVIDERS = new Set(["jules"]);
 const CHAT_UNSUPPORTED_SEARCH_PROVIDERS = new Set(Object.keys(SEARCH_PROVIDERS));
 
 export function getExecutor(provider) {
+  if (isRetiredProvider(provider)) return new RetiredProvider(provider, {});
   const registered = getRegisteredExecutor(provider);
   if (registered) return registered;
   if (CHAT_UNSUPPORTED_CLOUD_AGENT_PROVIDERS.has(provider)) {
@@ -326,7 +340,6 @@ export { CloudflareAIExecutor } from "./cloudflare-ai.ts";
 export { OpencodeExecutor } from "./opencode.ts";
 export { CliproxyapiExecutor } from "./cliproxyapi.ts";
 export { DarioExecutor } from "./dario.ts";
-export { NineRouterExecutor } from "./ninerouter.ts";
 export { VertexExecutor } from "./vertex.ts";
 export { PerplexityWebExecutor } from "./perplexity-web.ts";
 export { GrokWebExecutor } from "./grok-web.ts";
