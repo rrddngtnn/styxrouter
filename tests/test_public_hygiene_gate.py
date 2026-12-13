@@ -51,6 +51,23 @@ class HygieneGateT1(unittest.TestCase):
         self.assertIn("runtime-url", proc.report_data["gates"]["runtime"]["reason"])
 
 
+class SummaryTests(unittest.TestCase):
+    def test_summary_distinguishes_fatal_hits_and_hides_paths_on_request(self):
+        gate = runpy.run_path(str(SCRIPT))
+        hits = [gate["Hit"]("tracked_file", "warn-path", "P-WARN", severity="warn")] * 12
+        hits.append(gate["Hit"]("tracked_file", "fatal-path", "P-BLOCK", line=42))
+        result = gate["GateResult"](hits=hits).finalize()
+        report = gate["Report"]("fixture", {"tracked_files": result})
+        safe = report.human_summary(show_paths=False)
+        self.assertIn("fatal=1, warnings=12", safe)
+        self.assertIn("fatal P-BLOCK: 1", safe)
+        self.assertIn("warning P-WARN: 12", safe)
+        self.assertNotIn("warn-path", safe)
+        self.assertNotIn("fatal-path", safe)
+        self.assertIn("fatal P-BLOCK at fatal-path:42", report.human_summary())
+        self.assertEqual(report.overall, "fail")
+
+
 class CapturedRuntimeTests(unittest.TestCase):
     def test_capture_requires_every_endpoint_and_successful_responses(self):
         endpoints = runpy.run_path(str(SCRIPT))["RUNTIME_ENDPOINTS"]
