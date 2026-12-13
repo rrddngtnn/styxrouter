@@ -8,6 +8,10 @@ on:
         required: true
         type: boolean
         default: false
+      isolated_runtime:
+        description: 'Scan the built image and its isolated runtime without publishing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,17 +25,45 @@ jobs:
     # They are deliberately not available to pull requests or ordinary CI.
     environment: publication-hygiene
     steps:
+      - name: Require at most one runtime mode
+        if: inputs.isolated_runtime && inputs.run_runtime
+        run: |
+          echo 'Choose isolated_runtime or run_runtime, not both.' >&2
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !inputs.isolated_runtime }}
         with:
           bun-version: '1.4.3'
       - name: Install locked workspace dependencies
+        if: ${{ !inputs.isolated_runtime }}
         run: bun install --frozen-lockfile
       - name: Build production panel
+        if: ${{ !inputs.isolated_runtime }}
         run: bun run panel:build
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: inputs.isolated_runtime
+      - name: Build image locally (no registry push)
+        if: inputs.isolated_runtime
+        run: |
+          set -euo pipefail
+          version="sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]
+            (( ${#GITHUB_REF_NAME} <= 128 ))
+            version="$GITHUB_REF_NAME"
+          fi
+          docker buildx build --platform linux/amd64 --load --provenance=false \
+            --tag styxrouter:verify \
+            --build-arg "STYX_VERSION=$version" \
+            --build-arg "STYX_REVISION=$GITHUB_SHA" \
+            --build-arg "STYX_CREATED=$(git show -s --format=%cI "$GITHUB_SHA")" .
+      - name: Capture authenticated responses with no container network
+        if: inputs.isolated_runtime
+        run: python3 scripts/docker-smoke.py styxrouter:verify --hygiene-dir "$RUNNER_TEMP/image-hygiene"
       - name: Materialize protected scanner inputs in runner scratch
         env:
           PRIVATE_CATALOG_B64: ${{ secrets.HYGIENE_PRIVATE_CATALOG_B64 }}
@@ -39,6 +71,7 @@ jobs:
           PRIVATE_ALLOWLIST_GZIP_B64: ${{ secrets.HYGIENE_PRIVATE_ALLOWLIST_GZIP_B64 }}
         run: python3 scripts/materialize-hygiene-inputs.py
       - name: Run authoritative offline hygiene gates
+        if: ${{ !inputs.isolated_runtime }}
         run: |
           set -euo pipefail
           umask 077
@@ -48,6 +81,20 @@ jobs:
             --summary-only \
             --evidence-dir "$RUNNER_TEMP/hygiene-offline-evidence" \
             --allow-runtime-skip \
+            --allowlist scripts/hygiene_allowlist.json \
+            --private-patterns "$RUNNER_TEMP/hygiene_private.py" \
+            --private-allowlist "$RUNNER_TEMP/hygiene_private_allowlist.json"
+      - name: Require full hygiene pass on the isolated image
+        if: inputs.isolated_runtime
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 scripts/public-hygiene-gate.py \
+            --repo-root . \
+            --panel-dist-dir "$RUNNER_TEMP/image-hygiene/panel" \
+            --runtime-responses "$RUNNER_TEMP/image-hygiene/responses.json" \
+            --summary-only \
+            --evidence-dir "$RUNNER_TEMP/hygiene-isolated-evidence" \
             --allowlist scripts/hygiene_allowlist.json \
             --private-patterns "$RUNNER_TEMP/hygiene_private.py" \
             --private-allowlist "$RUNNER_TEMP/hygiene_private_allowlist.json"
@@ -72,6 +119,12 @@ jobs:
             --private-patterns "$RUNNER_TEMP/hygiene_private.py" \
             --private-allowlist "$RUNNER_TEMP/hygiene_private_allowlist.json"
       - name: Report runtime hygiene state
-        if: ${{ !inputs.run_runtime }}
+        if: ${{ !inputs.run_runtime && !inputs.isolated_runtime }}
         run: |
           printf '%s\n' 'Runtime hygiene: SKIPPED — no runtime endpoint or token was supplied; this workflow cleared only the authoritative offline static, history, bundle, and private-catalog gates.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private inputs and captured runtime responses
+        if: always()
+        run: |
+          rm -f -- "$RUNNER_TEMP/hygiene_private.py" \
+            "$RUNNER_TEMP/hygiene_private_allowlist.json" \
+            "$RUNNER_TEMP/image-hygiene/responses.json"

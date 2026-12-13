@@ -95,6 +95,20 @@ class HygieneTransport(unittest.TestCase):
         self.assertIn('run: python3 scripts/materialize-hygiene-inputs.py', workflow)
         self.assertNotIn('base64 --decode', workflow)
 
+    def test_isolated_runtime_checks_packaged_panel_without_publish_permissions(self):
+        workflow = (ROOT / '.github/workflows/publication-hygiene.yml').read_text()
+        isolated_step = workflow.split('- name: Require full hygiene pass on the isolated image\n', 1)[1]
+        isolated_step = isolated_step.split('      - name:', 1)[0]
+        self.assertIn('if: inputs.isolated_runtime', isolated_step)
+        self.assertIn('--panel-dist-dir "$RUNNER_TEMP/image-hygiene/panel"', isolated_step)
+        self.assertIn('--runtime-responses "$RUNNER_TEMP/image-hygiene/responses.json"', isolated_step)
+        self.assertIn('--private-patterns', isolated_step)
+        self.assertNotIn('--allow-runtime-skip', isolated_step)
+        self.assertNotIn('--runtime-url', isolated_step)
+        self.assertNotIn('packages: write', workflow)
+        self.assertNotIn('docker push', workflow)
+        self.assertNotIn('upload-artifact', workflow)
+
     def test_binding_validation_is_not_weakened(self):
         for changes in [dict(pattern='unknown'), dict(file='../escape'), dict(sha256='bad'),
                         dict(reason=''), dict(lines=[2, 1]), dict(extra=True),
