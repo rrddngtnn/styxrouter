@@ -30,8 +30,9 @@ import { FETCH_TIMEOUT_MS } from "../config/constants.ts";
 import { buildErrorBody } from "../utils/error.ts";
 import { getSupervisor } from "@/lib/services/registry";
 import { getOrCreateApiKey } from "@/lib/services/apiKey";
+import { UPSTREAM_PROXY_PROVIDERS } from "@/shared/constants/providers/upstream-proxy";
 
-const DEFAULT_PORT = 20130;
+const DEFAULT_PORT = UPSTREAM_PROXY_PROVIDERS["9router"].defaultPort;
 const DEFAULT_HOST = "127.0.0.1";
 const HEALTH_CHECK_TIMEOUT_MS = 3_000;
 
@@ -43,6 +44,24 @@ export function resolveNineRouterBaseUrl(): string {
   const host = process.env.NINEROUTER_HOST || DEFAULT_HOST;
   const port = parseInt(process.env.NINEROUTER_PORT || String(DEFAULT_PORT), 10);
   return `http://${host}:${port}`;
+}
+
+/** Local rejection path, including callers holding a reference after a stop. */
+export function nineRouterUnavailable(message: string) {
+  const body = buildErrorBody(503, message);
+  body.error.code = "service_not_running";
+  return {
+    response: new Response(JSON.stringify(body), {
+      status: 503,
+      headers: {
+        "Content-Type": "application/json",
+        [NINEROUTER_FALLBACK_HINT_HEADER]: NINEROUTER_FALLBACK_HINT,
+      },
+    }),
+    url: "",
+    headers: {},
+    transformedBody: null,
+  };
 }
 
 export class NineRouterExecutor extends BaseExecutor {
@@ -65,22 +84,6 @@ export class NineRouterExecutor extends BaseExecutor {
     _credentials: ProviderCredentials | null = null
   ): string {
     return `${this.upstreamBaseUrl}/v1/chat/completions`;
-  }
-
-  /**
-   * Build a 503 service_not_running Response with the fallback hint header.
-   * Message goes through buildErrorBody to satisfy hard rule #12 (no raw err.message).
-   */
-  private buildServiceUnavailableResponse(message: string): Response {
-    const body = buildErrorBody(503, message);
-    body.error.code = "service_not_running";
-    return new Response(JSON.stringify(body), {
-      status: 503,
-      headers: {
-        "Content-Type": "application/json",
-        [NINEROUTER_FALLBACK_HINT_HEADER]: NINEROUTER_FALLBACK_HINT,
-      },
-    });
   }
 
   /**
@@ -139,12 +142,7 @@ export class NineRouterExecutor extends BaseExecutor {
       const stateLabel = status?.state ?? "unknown";
       const msg = `9router is not running (state: ${stateLabel})`;
       input.log?.warn?.("9ROUTER", msg);
-      return {
-        response: this.buildServiceUnavailableResponse(msg),
-        url: "",
-        headers: {},
-        transformedBody: null,
-      };
+      return nineRouterUnavailable(msg);
     }
     const dynamicPort = status.port;
     const dynamicBaseUrl = `http://127.0.0.1:${dynamicPort}`;

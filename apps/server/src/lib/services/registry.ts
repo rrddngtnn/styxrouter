@@ -5,6 +5,10 @@ import type { ServiceSupervisor } from "./ServiceSupervisor";
 const supervisors = new Map<string, ServiceSupervisor>();
 
 export function registerSupervisor(supervisor: ServiceSupervisor): void {
+  if (supervisors.size === 0) {
+    process.once("SIGINT", onInterrupt);
+    process.once("SIGTERM", onTerminate);
+  }
   supervisors.set(supervisor.getStatus().tool, supervisor);
 }
 
@@ -15,6 +19,10 @@ export function getSupervisor(tool: string): ServiceSupervisor | null {
 /** Remove a supervisor by tool name. Intended for use in tests. */
 export function unregisterSupervisor(tool: string): void {
   supervisors.delete(tool);
+  if (supervisors.size === 0) {
+    process.off("SIGINT", onInterrupt);
+    process.off("SIGTERM", onTerminate);
+  }
 }
 
 async function stopAll(): Promise<void> {
@@ -38,5 +46,5 @@ function handleShutdownSignal(signal: NodeJS.Signals): void {
     });
 }
 
-process.once("SIGINT", () => handleShutdownSignal("SIGINT"));
-process.once("SIGTERM", () => handleShutdownSignal("SIGTERM"));
+const onInterrupt = () => handleShutdownSignal("SIGINT");
+const onTerminate = () => handleShutdownSignal("SIGTERM");
