@@ -31,6 +31,7 @@
 
 import { REGISTRY } from "@styxrouter/open-sse/config/providerRegistry.ts";
 import { getProviderNodes } from "@/lib/db/providers/nodes";
+import { isReservedProviderPrefix } from "@/shared/constants/reservedProviderPrefixes";
 
 export type ProviderPrefixStatus = "unique" | "ambiguous" | "reserved";
 
@@ -74,6 +75,35 @@ export interface CompatibleNodeLike {
   prefix?: string | null;
 }
 
+type RoutingNode = CompatibleNodeLike & {
+  id: string;
+  type: "openai-compatible" | "anthropic-compatible";
+  apiType?: string | null;
+};
+
+/**
+ * Shared runtime lookup for dispatch and bridge eligibility. Reserved names
+ * stay built-in, exact node IDs win, and duplicate aliases fail closed.
+ */
+export async function resolveCompatibleRoutingNode(prefix: string) {
+  if (isReservedProviderPrefix(prefix)) return { node: null, ambiguous: false };
+  const nodes = (await getProviderNodes()) as Array<CompatibleNodeLike & { apiType?: string | null }>;
+  const exact = nodes.find((node) => node.id === prefix);
+  if (exact) return { node: isRoutingNode(exact) ? exact : null, ambiguous: false };
+
+  const matches = nodes.filter((node) => node.prefix === prefix && isCompatibleNode(node));
+  const match = matches.length === 1 ? matches[0] : null;
+  return { node: match && isRoutingNode(match) ? match : null, ambiguous: matches.length > 1 };
+}
+
+function isCompatibleNode(node: CompatibleNodeLike): boolean {
+  return node.type === "openai-compatible" || node.type === "anthropic-compatible";
+}
+
+function isRoutingNode(node: CompatibleNodeLike): node is RoutingNode {
+  return typeof node.id === "string" && node.id.length > 0 && isCompatibleNode(node);
+}
+
 /**
  * Select only a unique compatible prefix; duplicates fail closed.
  */
@@ -81,9 +111,7 @@ export function selectCompatibleNodeForPrefix(
   nodes: CompatibleNodeLike[],
   prefix: string
 ): CompatibleNodeLike | null {
-  const matches = nodes.filter((n) =>
-    (n.type === "openai-compatible" || n.type === "anthropic-compatible") && n.prefix === prefix
-  );
+  const matches = nodes.filter((node) => isCompatibleNode(node) && node.prefix === prefix);
   return matches.length === 1 ? matches[0] : null;
 }
 
