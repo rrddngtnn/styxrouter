@@ -6,7 +6,11 @@
  */
 
 import { resolveProviderId } from "@/shared/constants/providers";
-import { isNoAuthProviderKey } from "@/shared/utils/noAuthProviders";
+import { isReservedProviderPrefix } from "@/shared/constants/reservedProviderPrefixes";
+import { isNoAuthProviderKey, isProviderBlockedByIdOrAlias } from "@/shared/utils/noAuthProviders";
+import { getCachedSettings } from "@/lib/db/readCache";
+import { resolveCompatibleRoutingNode } from "@/lib/providerNodePrefixes";
+import { parseModel } from "@styxrouter/open-sse/services/model.ts";
 
 /**
  * True when a provider connection can actually authenticate upstream.
@@ -87,11 +91,11 @@ function loadProvidersModule(): Promise<typeof import("@/lib/db/providers")> {
  * Resolve whether `provider/model` has at least one usable active connection.
  * Returns `null` when the credential store is unavailable (unit tests / early boot).
  *
- * The provider prefix is resolved alias→canonical id before querying
- * `provider_connections` (the column stores the id, e.g. "opencode" for the
- * "oc" alias — #10702: an alias-keyed query returned zero rows and excluded
- * every candidate). No-auth providers (NOAUTH_PROVIDERS) need no stored API
- * key: their effective credential is the synthetic "noauth" connection, so
+ * Resolve compatible prefixes to node IDs or built-in aliases to provider IDs
+ * before reading active connections. Blocked providers are never eligible,
+ * even if the provider would otherwise have synthetic credentials. No-auth
+ * providers (NOAUTH_PROVIDERS) need no stored API key: their effective
+ * credential is the synthetic "noauth" connection, so
  * an empty active set is usable for them (unlike keyed providers). A stored
  * row with a terminal status (disabled/banned/expired) still blocks the
  * provider; any other row is treated as usable (the key requirement does not
@@ -100,9 +104,34 @@ function loadProvidersModule(): Promise<typeof import("@/lib/db/providers")> {
 export async function hasUsableCredentialsForModel(model: string): Promise<boolean | null> {
   const rawProvider = typeof model === "string" ? model.split("/")[0]?.trim() : "";
   if (!rawProvider) return null;
-  const provider = resolveProviderId(rawProvider);
-  const isNoAuth = isNoAuthProviderKey(rawProvider, provider);
   try {
+    const { blockedProviders } = await getCachedSettings();
+    if (isProviderBlockedByIdOrAlias(rawProvider, blockedProviders)) return false;
+
+    const parsed = parseModel(model);
+    const prefix = parsed.providerAlias || parsed.provider;
+    const { node, ambiguous } = prefix
+      ? await resolveCompatibleRoutingNode(prefix)
+      : { node: null, ambiguous: false };
+    if (ambiguous) return false;
+
+    // Keep the shared provider lookup for entries outside the chat registry
+    // (this credential check is also used by Audio Bridge).
+    const provider =
+      node?.id ??
+      (parsed.provider && parsed.provider !== prefix
+        ? parsed.provider
+        : resolveProviderId(rawProvider));
+
+    if (
+      isProviderBlockedByIdOrAlias(provider, blockedProviders) ||
+      (node?.prefix &&
+        !isReservedProviderPrefix(node.prefix) &&
+        isProviderBlockedByIdOrAlias(node.prefix, blockedProviders))
+    ) {
+      return false;
+    }
+    const isNoAuth = !node && isNoAuthProviderKey(provider);
     const { getProviderConnections } = await loadProvidersModule();
     const connections = await getProviderConnections({ provider, isActive: true });
     if (!Array.isArray(connections)) return null;

@@ -220,13 +220,13 @@ export async function getBestVisionModel(
   deps: VisionBridgeRouterDeps = {}
 ): Promise<string | null> {
   const fullConfig = { ...DEFAULT_ROUTER_CONFIG, ...config };
+  const checkCreds = deps.hasUsableCredentials ?? hasUsableCredentialsForModel;
 
   // If fixed model is configured, validate it has usable credentials first.
   // (#8430) An unreachable fixedModel (e.g. the default "openai/gpt-4o-mini"
   // on an instance with no OpenAI connection/key) must not short-circuit the
   // credential check — fall through to auto-selection instead.
   if (fullConfig.fixedModel) {
-    const checkCreds = deps.hasUsableCredentials ?? hasUsableCredentialsForModel;
     const usable = await checkCreds(fullConfig.fixedModel);
     // Only skip credential validation when the check is indeterminate (null).
     // A confirmed `false` means fall through to auto-selection.
@@ -243,7 +243,9 @@ export async function getBestVisionModel(
       : "default";
   const cached = selectionCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
-    return cached.modelId;
+    // A blocklist or connection change can take effect before the ranking expires.
+    if ((await checkCreds(cached.modelId)) !== false) return cached.modelId;
+    selectionCache.delete(cacheKey);
   }
 
   // Get all vision-capable candidates
