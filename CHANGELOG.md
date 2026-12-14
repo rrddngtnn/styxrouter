@@ -28,6 +28,15 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 | [v0.1.1](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.1.1) | 2026-11-07 | Dashboard model probes and Argon routing |
 | [v0.1.0](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.1.0) | 2026-11-03 | Initial release |
 
+## v0.5.1 — Unreleased
+
+- Fix Vision Bridge routing when a request includes an image, including images
+  in conversation history. Compatible providers are resolved by prefix or
+  node ID, and blocked providers are excluded from vision model selection,
+  including cached choices. No database migration is required for this fix.
+- Container publication requires a separate approval; this entry does not
+  announce an available image.
+
 `v0.1.6` was cut from the `maintenance/v0.1.x` branch after `v0.2.0`; it does
 not contain the `v0.2.0` panel redesign or later changes from `main`.
 
