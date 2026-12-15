@@ -205,8 +205,8 @@ def load_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
         # complete binding is still validated; it never enables the rule.
         if e.get("pattern") == "P-VOCAB-HERMES":
             _validate_bound_entries([e], known_patterns | {"P-VOCAB-HERMES"})
-            if e["surface"] != "panel_bundle":
-                raise ValueError("panel bundle exception requires the panel_bundle surface")
+            if e["surface"] not in {"panel_bundle", "commit_message"}:
+                raise ValueError("bundle or commit-message exception requires a bundle or commit binding")
             continue
         if "sha256" in e:
             _validate_bound_entries([e], known_patterns)
@@ -239,7 +239,7 @@ def _validate_bound_entries(entries, known_patterns):
         f = e["file"]
         if not isinstance(f, str) or not f or f.startswith("/") or any(c in f for c in "*?[]\\") or ".." in f.split("/"):
             raise ValueError("exception requires literal relative path")
-        if e["surface"] not in {"tracked_file", "historical_file", "panel_bundle"}:
+        if e["surface"] not in {"tracked_file", "historical_file", "panel_bundle", "commit_message"}:
             raise ValueError("unsupported exception surface")
         if e["surface"] == "historical_file" and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", str(e["blob"])):
             raise ValueError("historical exception requires full object ID")
