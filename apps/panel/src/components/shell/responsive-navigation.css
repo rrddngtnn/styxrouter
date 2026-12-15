@@ -15,15 +15,34 @@
   }
   .shell-responsive .is-desktop .shell-dialog-head { min-height: 52px; }
   .shell-responsive .is-desktop .shell-drawer-nav { width: 100%; overflow-x: hidden; }
-  .shell-responsive .is-desktop .nav-link { white-space: nowrap; }
-  .shell-responsive .is-desktop.is-collapsed .nav-link { justify-content: center; padding-inline: 0; }
-  .shell-responsive .is-desktop.is-collapsed .nav-link span,
-  .shell-responsive .is-desktop.is-collapsed .nav-section-label { display: none; }
+  /* Icon-only styling must move in step with the width transition above.
+     Snapping padding/labels while the width animates leaves re-expanded
+     labels clipped at rail width and icons jumped off-centre. Collapsed
+     padding-inline is (72px rail - 2*12px drawer padding - 20px icon) / 2,
+     centring the icon without a justify-content snap; -2px label margin
+     cancels the nav-section gap left by the collapsed (0-height) label. */
+  .shell-responsive .is-desktop .nav-link {
+    white-space: nowrap;
+    transition: padding-inline 180ms cubic-bezier(.2,.7,.2,1), color 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  }
+  .shell-responsive .is-desktop.is-collapsed .nav-link { padding-inline: 14px; }
+  .shell-responsive .is-desktop .nav-link span {
+    min-width: 0; overflow: hidden; max-width: 240px;
+    transition: max-width 180ms cubic-bezier(.2,.7,.2,1), opacity 180ms cubic-bezier(.2,.7,.2,1);
+  }
+  .shell-responsive .is-desktop.is-collapsed .nav-link span { max-width: 0; opacity: 0; }
+  .shell-responsive .is-desktop .nav-section-label {
+    overflow: hidden; max-height: 28px;
+    transition: max-height 180ms cubic-bezier(.2,.7,.2,1), padding-bottom 180ms cubic-bezier(.2,.7,.2,1), margin-bottom 180ms cubic-bezier(.2,.7,.2,1), opacity 180ms cubic-bezier(.2,.7,.2,1);
+  }
+  .shell-responsive .is-desktop.is-collapsed .nav-section-label { max-height: 0; padding-bottom: 0; margin-bottom: -2px; opacity: 0; }
   .shell-rail-brand { width: 100%; display: flex; align-items: center; justify-content: center; }
   .shell-rail-brand img { width: 36px; height: 36px; object-fit: contain; }
   @media (prefers-reduced-motion: reduce) {
     .shell-responsive .shell-nav-scroller.is-desktop { transition: none; }
     .shell-responsive .shell-nav-scroller.is-desktop:not(.is-open),
     .shell-responsive .shell-nav-scroller.is-desktop:not(.is-open) .shell-drawer { visibility: visible; }
+    .shell-responsive .is-desktop .nav-link span,
+    .shell-responsive .is-desktop .nav-section-label { transition: none; }
   }
 }
