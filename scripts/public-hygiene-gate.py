@@ -200,6 +200,14 @@ def load_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
             if e["surface"] not in {"tracked_file", "historical_file"}:
                 raise ValueError("public repository reference requires a source or history binding")
             continue
+        # Panel bundle exceptions can be reviewed in the tracked allowlist even
+        # when the private vocabulary rule is absent in public-only CI. The
+        # complete binding is still validated; it never enables the rule.
+        if e.get("pattern") == "P-VOCAB-HERMES":
+            _validate_bound_entries([e], known_patterns | {"P-VOCAB-HERMES"})
+            if e["surface"] != "panel_bundle":
+                raise ValueError("panel bundle exception requires the panel_bundle surface")
+            continue
         if "sha256" in e:
             _validate_bound_entries([e], known_patterns)
         if e.get("pattern") not in known_patterns:
