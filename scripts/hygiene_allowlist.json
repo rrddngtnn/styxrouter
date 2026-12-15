@@ -1434,5 +1434,21 @@
       76
     ],
     "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
-  }
+  },
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[49,49],"offsets":[486915,486921],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[58,58],"offsets":[562179,562185],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[58,58],"offsets":[562199,562205],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[58,58],"offsets":[562268,562274],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[58,58],"offsets":[562285,562291],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[69,69],"offsets":[565284,565290],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[69,69],"offsets":[565313,565319],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[69,69],"offsets":[565350,565356],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[73,73],"offsets":[565507,565513],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[74,74],"offsets":[565654,565660],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[76,76],"offsets":[565704,565710],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[77,77],"offsets":[565744,565750],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[78,78],"offsets":[565785,565791],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[79,79],"offsets":[565833,565839],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[80,80],"offsets":[565878,565884],"reason":"Hermes Agent product name in Tools page UI strings."},
+  {"pattern":"P-VOCAB-HERMES","file":"assets/index-rDU8j2xd.js","surface":"panel_bundle","sha256":"30fcbcc375888de18593d7d96433b8ffdca054d48fa3980f0ae20d6783dc4106","lines":[196,196],"offsets":[585989,585995],"reason":"Hermes Agent product name in Tools page UI strings."}
 ]
