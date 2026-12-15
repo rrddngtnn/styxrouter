@@ -7,6 +7,8 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| [v0.5.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.2) | 2026-12-15 | Vision Bridge resolves compatible providers by prefix or node ID and excludes blocked providers from vision selection; bump Claude Code client version to 2.1.280 for newer Claude models; align sidebar, Connection Policy, and Quota styling with the standard theme. No database migration. |
+| [v0.5.1](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.1) | 2026-12-14 | Fix Vision Bridge routing for image-bearing requests, including images in conversation history. No database migration. |
 | [v0.5.0](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.0) | 2026-12-13 | **Breaking:** retire embedded 9router and its supervisor; hide legacy connections from model discovery and reject retired provider IDs locally. Existing database rows are retained. |
 | [v0.4.7](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.7) | 2026-12-12 | Bump Codex client version to 0.177.3 and add GPT-6.3 Astra (incl. persistent tier) effort handling |
 | [v0.4.6](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.4.6) | 2026-12-04 | Restore the classic panel layout across workspaces while retaining account-scoped model discovery and admin confirmations |
@@ -27,15 +29,6 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 | [v0.1.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.1.2) | 2026-11-10 | Antigravity client compatibility diagnostics |
 | [v0.1.1](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.1.1) | 2026-11-07 | Dashboard model probes and Argon routing |
 | [v0.1.0](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.1.0) | 2026-11-03 | Initial release |
-
-## v0.5.1 — Unreleased
-
-- Fix Vision Bridge routing when a request includes an image, including images
-  in conversation history. Compatible providers are resolved by prefix or
-  node ID, and blocked providers are excluded from vision model selection,
-  including cached choices. No database migration is required for this fix.
-- Container publication requires a separate approval; this entry does not
-  announce an available image.
 
 `v0.1.6` was cut from the `maintenance/v0.1.x` branch after `v0.2.0`; it does
 not contain the `v0.2.0` panel redesign or later changes from `main`.
