@@ -7,6 +7,7 @@ export type ModelDiscoveryCapability = "supported" | "may-refresh-credentials" |
 // Capability of the existing account sync adapters, not entitlement or credential health.
 const BUILTIN_ADAPTERS = new Map<string, { auth: string; refresh: boolean }>([
   ["codex", { auth: "oauth", refresh: true }],
+  ["claude", { auth: "oauth", refresh: true }],
   ["augment-api", { auth: "apikey", refresh: false }],
   ["opencode", { auth: "apikey", refresh: false }],
   ["opencode-zen", { auth: "apikey", refresh: false }],
