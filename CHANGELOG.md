@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.3 | 2026-12-20 | Fetch Claude models per OAuth account, retain effort aliases for available models, and keep the sidebar logo stable when toggling navigation. No database migration. |
 | [v0.5.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.2) | 2026-12-15 | Vision Bridge resolves compatible providers by prefix or node ID and excludes blocked providers from vision selection; bump Claude Code client version to 2.1.280 for newer Claude models; align sidebar, Connection Policy, and Quota styling with the standard theme. No database migration. |
 | [v0.5.1](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.1) | 2026-12-14 | Fix Vision Bridge routing for image-bearing requests, including images in conversation history. No database migration. |
 | [v0.5.0](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.0) | 2026-12-13 | **Breaking:** retire embedded 9router and its supervisor; hide legacy connections from model discovery and reject retired provider IDs locally. Existing database rows are retained. |

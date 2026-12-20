@@ -11,7 +11,7 @@ import { usePreferences } from "../../lib/preferences.tsx";
 import "./responsive-navigation.css";
 import type { Language, ThemeMode } from "../../lib/preferences-core.ts";
 
-export function ShellFrame({ brand, logout, children }: { brand: ReactNode; logout: () => void; children: ReactNode }) {
+export function ShellFrame({ logout, children }: { logout: () => void; children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const nav = useNavDisclosure();
@@ -113,10 +113,7 @@ export function ShellFrame({ brand, logout, children }: { brand: ReactNode; logo
         ref={drawerRef}
       >
         <div className="shell-dialog-head">
-          {/* The dark lockup already contains the approved high-contrast emblem.
-              Crop its icon view (420 × 470 at the supplied 0.6510638297872341 scale)
-              rather than recoloring the light icon or changing either SVG. */}
-          {nav.desktop && !nav.isExpanded ? <div className="shell-rail-brand" role="img" aria-label="StyxRouter"><img className="brand-lockup-light" src={`${import.meta.env.BASE_URL}brand/styx-icon.svg`} alt="" /><img className="brand-lockup-dark" src={`${import.meta.env.BASE_URL}brand/styx-lockup-dark.svg#svgView(viewBox(-323.44680851063833,-53,273.44680851063833,306))`} alt="" /></div> : <BrandMark />}
+          <BrandMark />
           {!nav.desktop && <button type="button" className="shell-icon-button" aria-label={t("Close navigation")} onClick={nav.close}>
             <X size={16} />
           </button>}
@@ -126,7 +123,6 @@ export function ShellFrame({ brand, logout, children }: { brand: ReactNode; logo
             const link = (event.target as HTMLElement).closest('a');
             keyboardRouteLink.current = event.detail === 0 && link instanceof HTMLAnchorElement ? link : null;
           }}>
-          {brand}
           <NavigationLinks onNavigate={nav.close} />
         </nav>
       </div>

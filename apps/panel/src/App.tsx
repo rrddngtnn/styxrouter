@@ -9,7 +9,6 @@ interface AuthStatus {
   user?: { username?: string };
 }
 
-import { BrandMark } from "./components/BrandMark.tsx";
 export { BrandMark } from "./components/BrandMark.tsx";
 
 export function App() {
@@ -52,6 +51,6 @@ export function App() {
   if (checking || !authed) return <div className="loading">{tr("Checking session…")}</div>;
 
   return (
-    <ShellFrame brand={<BrandMark />} logout={logout}><Outlet /></ShellFrame>
+    <ShellFrame logout={logout}><Outlet /></ShellFrame>
   );
 }
