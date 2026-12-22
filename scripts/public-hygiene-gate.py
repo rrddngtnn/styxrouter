@@ -18,7 +18,7 @@ History is limited to HEAD-reachable commits (not other refs or reflogs), at mos
 200,000 changes, 8 MiB per text blob and 512 MiB total; limits fail closed.
 Binary extensions and NUL-sniffed blobs are not content-scanned. Gate sources and
 fixtures are excluded. Historical content accepts only object/path/content-bound
-exceptions, never legacy current-file allowlists. Explicit private inputs stay
+or path/line-content-bound exceptions, never legacy current-file allowlists. Explicit private inputs stay
 outside the publication tree; bundle exceptions require exact match offsets.
 
 The raw matched substring is NEVER written to the report or stdout -- a hit
@@ -208,7 +208,8 @@ def load_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
             if e["surface"] not in {"panel_bundle", "commit_message", "tracked_file", "historical_file"}:
                 raise ValueError("product-name exception requires a supported bound surface")
             continue
-        if "sha256" in e:
+        # A declared surface or digest must never degrade into a legacy whole-file exception.
+        if {"surface", "sha256", "line_sha256"} & e.keys():
             _validate_bound_entries([e], known_patterns)
         if e.get("pattern") not in known_patterns:
             raise ValueError(f"allowlist references unknown pattern: {e.get('pattern')}")
@@ -231,8 +232,10 @@ def _validate_bound_entries(entries, known_patterns):
     if not isinstance(entries, list):
         raise ValueError("exceptions must be a list")
     required = {"pattern", "file", "surface", "sha256", "lines", "reason"}
+    line_required = {"pattern", "file", "surface", "line_sha256", "reason"}
     for e in entries:
-        if not isinstance(e, dict) or set(e) != (required | ({"blob"} if e.get("surface") == "historical_file" else {"offsets"} if e.get("surface") == "panel_bundle" else set())):
+        line_bound = isinstance(e, dict) and "line_sha256" in e
+        if not isinstance(e, dict) or set(e) != (line_required if line_bound else required | ({"blob"} if e.get("surface") == "historical_file" else {"offsets"} if e.get("surface") == "panel_bundle" else set())):
             raise ValueError("bound exception fields invalid")
         if e["pattern"] not in known_patterns:
             raise ValueError("unknown exception pattern")
@@ -241,6 +244,14 @@ def _validate_bound_entries(entries, known_patterns):
             raise ValueError("exception requires literal relative path")
         if e["surface"] not in {"tracked_file", "historical_file", "panel_bundle", "commit_message"}:
             raise ValueError("unsupported exception surface")
+        if not isinstance(e["reason"], str) or not e["reason"].strip():
+            raise ValueError("exception requires review reason")
+        if line_bound:
+            if e["surface"] not in {"tracked_file", "historical_file"}:
+                raise ValueError("line binding requires a source or history surface")
+            if not isinstance(e["line_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", e["line_sha256"]):
+                raise ValueError("exception requires SHA-256")
+            continue
         if e["surface"] == "historical_file" and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", str(e["blob"])):
             raise ValueError("historical exception requires full object ID")
         if not isinstance(e["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", e["sha256"]):
@@ -252,8 +263,6 @@ def _validate_bound_entries(entries, known_patterns):
             offsets = e["offsets"]
             if not isinstance(offsets, list) or len(offsets) != 2 or any(type(n) is not int for n in offsets) or not 0 <= offsets[0] < offsets[1]:
                 raise ValueError("bundle requires exact character offsets")
-        if not isinstance(e["reason"], str) or not e["reason"].strip():
-            raise ValueError("exception requires review reason")
     return entries
 
 
@@ -276,7 +285,12 @@ def _is_allowlisted(allowlist, pattern, path, line, text, surface="tracked_file"
     for e in allowlist:
         if e["pattern"] != pattern or e["file"] != path:
             continue
-        if "sha256" in e:
+        if "line_sha256" in e:
+            # The match must sit on one line; identical copies of that line are equally reviewed.
+            if (e["surface"] == surface and (end_line or line) == line
+                    and hashlib.sha256(text.split("\n")[line - 1].encode("utf-8")).hexdigest() == e["line_sha256"]):
+                return True
+        elif "sha256" in e:
             if (e["surface"] == surface and e.get("blob") == blob
                     and (surface != "panel_bundle" or e["offsets"] == offsets)
                     and hashlib.sha256(text.encode("utf-8")).hexdigest() == e["sha256"]
