@@ -205,8 +205,8 @@ def load_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
         # complete binding is still validated; it never enables the rule.
         if e.get("pattern") == "P-VOCAB-HERMES":
             _validate_bound_entries([e], known_patterns | {"P-VOCAB-HERMES"})
-            if e["surface"] not in {"panel_bundle", "commit_message"}:
-                raise ValueError("bundle or commit-message exception requires a bundle or commit binding")
+            if e["surface"] not in {"panel_bundle", "commit_message", "tracked_file", "historical_file"}:
+                raise ValueError("product-name exception requires a supported bound surface")
             continue
         if "sha256" in e:
             _validate_bound_entries([e], known_patterns)

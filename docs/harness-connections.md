@@ -75,6 +75,8 @@ To make StyxRouter the default instead, put the same settings in
   ([licence](../apps/server/licenses/README.md)), not the per-model instructions
   Codex bundles for its built-in models.
 - Models without a known context window or effort list are listed without them.
+- A reverse proxy that forwards only listed paths must also forward
+  `/v1/codex/models`; otherwise Codex receives 404 and uses fallback metadata.
 
 ## Endpoint conventions
 
