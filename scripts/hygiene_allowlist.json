@@ -1,4 +1,5 @@
 [
+  {"pattern":"P-STRUCT-OMNI","file":"README.md","surface":"historical_file","sha256":"0973c9af77abf3180200ef48a3894735358dddecd7b5e4959efd04a48c104ede","lines":[145,145],"reason":"Reviewed historical upstream lineage statement and repository link.","blob":"b8e8fa931af9fd14c5adf62546054d5d84ad04a2"},
   {"pattern":"P-OP-GH","file":"CHANGELOG.md","surface":"historical_file","sha256":"5e58b91fa9786c6ab711075bca87bf240ba8b769770762570d00ccd371ee7b25","lines":[4,6],"reason":"Public release and registry references.","blob":"4a3276c4a2720c1d09663c4c15bba5792b196346"},
   {"pattern":"P-OP-GH","file":"CHANGELOG.md","surface":"historical_file","sha256":"5e58b91fa9786c6ab711075bca87bf240ba8b769770762570d00ccd371ee7b25","lines":[12,33],"reason":"Links to public release tags.","blob":"4a3276c4a2720c1d09663c4c15bba5792b196346"},
   {"pattern":"P-OP-GH","file":"README.md","surface":"historical_file","sha256":"0973c9af77abf3180200ef48a3894735358dddecd7b5e4959efd04a48c104ede","lines":[3,5],"reason":"Public repository, CI and release badges.","blob":"b8e8fa931af9fd14c5adf62546054d5d84ad04a2"},
