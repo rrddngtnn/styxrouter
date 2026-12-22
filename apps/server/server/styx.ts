@@ -21,6 +21,7 @@ import { getCombos } from "../src/lib/db/combos.ts";
 import { getApiKeys } from "../src/lib/db/apiKeys.ts";
 import { getRequestDetailLogs } from "../src/lib/db/detailedLogs.ts";
 import { getUnifiedModelsResponse } from "../src/app/api/v1/models/catalog.ts";
+import { toCodexCatalog } from "./codexCatalog.ts";
 
 import { createModelMetadataApi, type ModelMetadataEnv } from "./modelMetadata.ts";
 import { authLogin, authLogout, authStatus, requireAuth, foreignOrigin } from "./auth.ts";
@@ -295,10 +296,19 @@ app.post("/api/model-test", bodyLimit({ maxSize: 1024, onError: c => c.json({ er
   return Promise.race([work, timeout]);
 });
 
-app.get("/v1/models", (c) => {
+const listModels = (c: { req: { url: string; raw: Request } }) => {
   const url = new URL(c.req.url);
+  url.pathname = "/v1/models";
   if (!url.searchParams.has("configuredOnly")) url.searchParams.set("configuredOnly", "true");
   return getUnifiedModelsResponse(new Request(url, c.req.raw));
+};
+
+app.get("/v1/models", listModels);
+
+app.get("/v1/codex/models", async (c) => {
+  const response = await listModels(c);
+  if (!response.ok) return response;
+  return c.json(toCodexCatalog(((await response.json()) as { data: Parameters<typeof toCodexCatalog>[0] }).data));
 });
 
 // Anthropic- and Responses-style entry points, same gate and dispatcher as chat completions.

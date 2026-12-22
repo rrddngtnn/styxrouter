@@ -195,7 +195,7 @@ export function buildSnippets(
         {
           title: "Provider configuration",
           file: "~/.codex/config.toml",
-          body: `model = ${literal(model)}\nmodel_provider = "styx"\n\n[model_providers.styx]\nname = "StyxRouter"\nbase_url = "${base}/v1"\nenv_key = "STYX_API_KEY"\nwire_api = "responses"`,
+          body: `model = ${literal(model)}\nmodel_provider = "styx"\n\n[model_providers.styx]\nname = "StyxRouter"\nbase_url = "${base}/v1"\nmodel_catalog_url = "${base}/v1/codex/models"\nenv_key = "STYX_API_KEY"\nwire_api = "responses"`,
         },
         {
           title: "Export key & launch",
