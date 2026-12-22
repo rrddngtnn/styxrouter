@@ -184,3 +184,10 @@ catalog before writing the allowlist. Scratch files are exclusive-create mode
 0600; errors emit no payload or parser exception. No secret is an Actions output
 or artifact. This changes transport only, not bindings, reasons, scanner rules,
 workflow permissions, environment, or runtime authorization.
+
+## Retired rules
+
+`RETIRED_PATTERNS` in the gate lists rules that are no longer enforced, because the
+protected private catalog cannot be read back and edited from the repository.
+`P-VOCAB-HERMES` is retired: it names a third-party agent that the panel and docs
+list publicly. Existing private exceptions for a retired rule are still accepted.

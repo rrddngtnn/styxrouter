@@ -628,5 +628,26 @@ class HygieneBoundExceptions(unittest.TestCase):
             self.assertEqual([h["line"] for h in hits], [2])
 
 
+class HygieneRetiredRules(unittest.TestCase):
+    def test_retired_rule_is_not_compiled_and_its_private_exceptions_still_load(self):
+        import importlib.util
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("hygiene_gate_retired", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {spec.name: mod}):
+            spec.loader.exec_module(mod)
+        rules = [SimpleNamespace(name=name, regex="ExampleAgent", severity="fatal", surfaces={"tracked_file"})
+                 for name in ("P-VOCAB-HERMES", "P-TEST")]
+        self.assertEqual([rule.name for rule, _ in mod.compile_patterns(rules)], ["P-TEST"])
+        entry = dict(pattern="P-VOCAB-HERMES", file="assets/app.js", surface="panel_bundle",
+                     sha256="0" * 64, lines=[1, 1], offsets=[0, 1], reason="retired")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "exceptions.json"
+            path.write_text(json.dumps([entry]))
+            self.assertEqual(mod.load_bound_allowlist(path, set()), [entry])
+            self.assertEqual(mod.load_allowlist(path, set()), [entry])
+
+
 if __name__ == "__main__":
     unittest.main()
