@@ -77,6 +77,7 @@ transport, credential, catalog and usage boundaries.
 | Endpoint | Protocol |
 | --- | --- |
 | `GET /v1/models` | Configured model catalog |
+| `GET /v1/codex/models` | Same catalog in Codex CLI format ([setup](docs/harness-connections.md#codex-model-discovery)) |
 | `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /v1/messages` | Anthropic Messages |
 | `POST /v1/responses` | OpenAI Responses |
