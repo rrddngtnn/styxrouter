@@ -100,7 +100,7 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
     const key = apiKeyOf(c);
     if (key && (await validateApiKey(key))) {
       // The models catalog does not run the request policy itself, unlike chat.
-      if (c.req.method === "GET" && path === "/v1/models") {
+      if (c.req.method === "GET" && (path === "/v1/models" || path === "/v1/codex/models")) {
         const { enforceApiKeyPolicy } = await import("../src/shared/utils/apiKeyPolicy.ts");
         const policy = await enforceApiKeyPolicy(c.req.raw, null);
         if (policy.rejection) return policy.rejection;
