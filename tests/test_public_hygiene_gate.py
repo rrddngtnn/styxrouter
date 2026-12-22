@@ -516,6 +516,63 @@ class HygieneBoundExceptions(unittest.TestCase):
             HygieneGitCoverage.git(root, "commit", "-qm", "second", env=env)
             self.assertEqual(mod.gate_historical_files(root, compiled, [], allowed).status, "fail")
 
+    def test_line_binding_survives_unrelated_edits_only(self):
+        import hashlib
+        from types import SimpleNamespace
+        mod = self.module()
+        line = "Use ExampleAgent here"
+        entry = dict(pattern="P-TEST", file="guide.md", surface="tracked_file",
+                     line_sha256=hashlib.sha256(line.encode()).hexdigest(), reason="Public client")
+        compiled = mod.compile_patterns([SimpleNamespace(name="P-TEST", regex=r"ExampleAgent(?:\s+CLI)?",
+            severity="fatal", surfaces={"tracked_file", "panel_bundle", "runtime"})])
+
+        def hit_lines(text, path="guide.md", surface="tracked_file", blob=None):
+            return [h.line for h in mod._scan_text(text, path, surface, compiled, [entry], blob=blob)]
+
+        self.assertEqual(hit_lines(line + "\n"), [])
+        self.assertEqual(hit_lines("new intro\n\n" + line + "\nedited tail\n"), [])
+        # An identical copy is the same reviewed content.
+        self.assertEqual(hit_lines(line + "\nother\n" + line + "\n"), [])
+        self.assertEqual(hit_lines(line + ".\n"), [1])
+        self.assertEqual(hit_lines(" " + line + "\n"), [1])
+        self.assertEqual(hit_lines(line + "\nprivate ExampleAgent note\n"), [2])
+        self.assertEqual(hit_lines("Use ExampleAgent\nCLI\n"), [1])
+        entry["line_sha256"] = hashlib.sha256(b"Use ExampleAgent").hexdigest()
+        self.assertEqual(hit_lines("Use ExampleAgent\nCLI\n"), [1])
+        entry["line_sha256"] = hashlib.sha256(line.encode()).hexdigest()
+        self.assertEqual(hit_lines(line, path="other.md"), [1])
+        for surface in ("panel_bundle", "runtime"):
+            self.assertEqual(hit_lines(line, surface=surface), [1])
+        self.assertEqual(hit_lines(line, blob="a" * 40), [1])
+        entry["surface"] = "historical_file"
+        self.assertEqual(hit_lines(line, blob="a" * 40), [])
+        self.assertEqual(hit_lines(line, blob="b" * 40), [])
+        self.assertEqual(hit_lines(line), [1])
+
+    def test_line_binding_schema_fails_closed(self):
+        mod = self.module()
+        entry = dict(pattern="P-TEST", file="guide.md", surface="tracked_file",
+                     line_sha256="a" * 64, reason="Public client")
+        invalid = [dict(entry, **change) for change in [
+            {"reason": " "}, {"line_sha256": "A" * 64}, {"line_sha256": None}, {"file": "/guide.md"},
+            {"file": "../guide.md"}, {"file": "docs/*.md"}, {"surface": "panel_bundle"},
+            {"surface": "commit_message"}, {"surface": "runtime"}, {"pattern": "unknown"},
+            {"sha256": "a" * 64}, {"lines": [1, 1]}, {"blob": "a" * 40}, {"section": "Credits"}]]
+        invalid.append({k: v for k, v in entry.items() if k != "surface"})
+        misspelled = dict(entry)
+        misspelled["line_sha"] = misspelled.pop("line_sha256")
+        invalid.append(misspelled)
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "review.json"
+            f.write_text(json.dumps([entry]))
+            self.assertEqual(mod.load_allowlist(f, {"P-TEST"}), [entry])
+            self.assertEqual(mod.load_bound_allowlist(f, {"P-TEST"}), [entry])
+            for bad in invalid:
+                f.write_text(json.dumps([bad]))
+                for loader in (mod.load_allowlist, mod.load_bound_allowlist):
+                    with self.subTest(entry=bad, loader=loader.__name__), self.assertRaises(ValueError):
+                        loader(f, {"P-TEST"})
+
     def test_bundle_exception_binds_exact_character_span_not_entire_minified_line(self):
         import hashlib
         mod = self.module()

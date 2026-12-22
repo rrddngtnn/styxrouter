@@ -10,7 +10,7 @@ A local HEAD scan found fatal historical matches in these categories (the report
 - Upstream names in earlier README and credit records, database migrations, and a dependency lockfile. Attribution and dependency references are not secrets; preserve required upstream copyright and license notices. Some operational scripts also contain upstream references alongside private details and need separate review.
 - Planning-document names in ignore rules and common words in Indonesian compression rules are contextual false positives, not evidence that private documents were published. Keep private specifications ignored.
 
-The historical gate does not apply legacy current-file allowlists to old blobs. Explicit historical exceptions now require the full object ID, original repository-relative path, SHA-256 of the complete decoded text, exact inclusive line range, pattern identifier, and review reason. Only independently reviewed entries are installed; classifications alone do not exempt content or make the gate pass. Do not publish the existing reachable history until the owner approves an appropriate remediation. A forward-only cleanup cannot remove old objects from reachable history. Options requiring owner approval include a separately prepared clean publication repository with legally required attribution, or a coordinated history rewrite with assessment of remote copies and collaborators. Neither has been authorized here. Do not delete upstream notices to silence the scanner.
+The historical gate does not apply legacy current-file allowlists to old blobs. Explicit historical exceptions require the original repository-relative path, pattern identifier, review reason, and either the full object ID, SHA-256 of the complete decoded text and exact inclusive line range, or the SHA-256 of the matching line (see below). Only independently reviewed entries are installed; classifications alone do not exempt content or make the gate pass. Do not publish the existing reachable history until the owner approves an appropriate remediation. A forward-only cleanup cannot remove old objects from reachable history. Options requiring owner approval include a separately prepared clean publication repository with legally required attribution, or a coordinated history rewrite with assessment of remote copies and collaborators. Neither has been authorized here. Do not delete upstream notices to silence the scanner.
 
 ## Candidate and build
 
@@ -29,7 +29,7 @@ skip mode combined with an explicit catalog fails closed. Omission leaves the
 existing private-catalog discovery behavior unchanged. Missing private coverage
 and missing runtime coverage still prevent publication clearance.
 
-Each new exception requires `pattern`, literal repository-relative `file`,
+Each content-bound exception requires `pattern`, literal repository-relative `file`,
 `surface`, lowercase `sha256`, inclusive one-based `lines`, and a nonempty `reason`.
 The digest covers the complete scanned UTF-8 text (replacement-decoded if needed),
 not merely a matching word. Moving or editing any content invalidates that entry.
@@ -40,6 +40,28 @@ are never exempted. `panel_bundle` additionally requires exact zero-based,
 end-exclusive Unicode character `offsets` of the single regex match. This avoids
 allowing an entire minified line. Runtime and filename exceptions are unsupported
 by this interface. No broad private file/pattern suppression is accepted.
+
+### Line-content bindings
+
+`tracked_file` and `historical_file` exceptions may instead bind to the matching
+line. Such an entry has exactly `pattern`, `file`, `surface`, `line_sha256` and
+`reason`; `sha256`, `lines` and `blob` are not allowed. `line_sha256` is the
+SHA-256 of the line's exact UTF-8 text, without the terminating `\n` (a `\r`
+before it is part of the line):
+
+```sh
+sed -n '95p' docs/harness-connections.md | tr -d '\n' | sha256sum
+```
+
+Edits elsewhere in the file, including ones that move the line, keep the entry
+valid. Changing the line in any way, or adding a matching line with different
+text, is fatal again. A match that spans more than one line is never covered.
+An identical copy of the reviewed line elsewhere in the **same file** is accepted:
+it discloses nothing that was not reviewed, though the surrounding context is not
+rechecked. The same line in another file is not covered. A `historical_file` line
+entry applies to every historical blob at that exact path, so use the whole-text
+form where a review must be limited to one object. Prefer line bindings for
+files that change often.
 
 Reviewed public entries in `scripts/hygiene_allowlist.json` preserve upstream
 credit/README/release-audit notices and public lineage in old migration comments
