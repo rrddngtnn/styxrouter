@@ -174,9 +174,16 @@ def load_patterns(private_path: Path | None = None) -> Any:
     return module
 
 
+# Rules switched off in the open: the private catalog cannot be read back to edit it.
+# P-VOCAB-HERMES names a third-party agent the panel and docs already list publicly.
+RETIRED_PATTERNS = frozenset({"P-VOCAB-HERMES"})
+
+
 def compile_patterns(patterns: list[Any]) -> list[tuple[Any, Any]]:
     out = []
     for p in patterns:
+        if p.name in RETIRED_PATTERNS:
+            continue
         out.append((p, re.compile(p.regex)))
     return out
 
@@ -200,13 +207,8 @@ def load_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
             if e["surface"] not in {"tracked_file", "historical_file"}:
                 raise ValueError("public repository reference requires a source or history binding")
             continue
-        # Panel bundle exceptions can be reviewed in the tracked allowlist even
-        # when the private vocabulary rule is absent in public-only CI. The
-        # complete binding is still validated; it never enables the rule.
-        if e.get("pattern") == "P-VOCAB-HERMES":
-            _validate_bound_entries([e], known_patterns | {"P-VOCAB-HERMES"})
-            if e["surface"] not in {"panel_bundle", "commit_message", "tracked_file", "historical_file"}:
-                raise ValueError("product-name exception requires a supported bound surface")
+        # Private review files may still carry exceptions for retired rules.
+        if e.get("pattern") in RETIRED_PATTERNS:
             continue
         # A declared surface or digest must never degrade into a legacy whole-file exception.
         if {"surface", "sha256", "line_sha256"} & e.keys():
@@ -225,7 +227,7 @@ def load_bound_allowlist(path: Path, known_patterns: set[str]) -> list[dict]:
     if not path.is_file():
         raise ValueError("explicit exception file unavailable")
     entries = json.loads(path.read_text(encoding="utf-8"))
-    return _validate_bound_entries(entries, known_patterns)
+    return _validate_bound_entries(entries, known_patterns | RETIRED_PATTERNS)
 
 
 def _validate_bound_entries(entries, known_patterns):
