@@ -45,6 +45,37 @@ curl --fail http://127.0.0.1:20128/v1/chat/completions \
 Keep the key out of shared shell history and logs. Use a reachable HTTPS base
 instead of loopback for remote clients.
 
+## Codex model discovery
+
+Codex builds its model picker from its own catalog format, not from `/v1/models`.
+Point `model_catalog_url` at StyxRouter to load the models your key may use:
+
+```toml
+# ~/.codex/styx.config.toml, selected with: codex --profile styx
+model = "codex/gpt-6.1-terra"
+model_provider = "styx"
+
+[model_providers.styx]
+name = "StyxRouter"
+base_url = "https://router.example.com/v1"
+model_catalog_url = "https://router.example.com/v1/codex/models"
+env_key = "STYX_API_KEY"
+wire_api = "responses"
+```
+
+To make StyxRouter the default instead, put the same settings in
+`~/.codex/config.toml`. Codex ignores provider settings in a project's
+`.codex/config.toml`. Verified with Codex CLI 0.179.0.
+
+- `GET /v1/codex/models` applies the same API-key checks and model restrictions as
+  `GET /v1/models`. Only chat models are included.
+- Fixed-effort aliases such as `-high` are hidden from the picker to avoid
+  duplicating the effort selector; they still work when named explicitly.
+- Every entry carries Codex's generic fallback instructions
+  ([licence](../apps/server/licenses/README.md)), not the per-model instructions
+  Codex bundles for its built-in models.
+- Models without a known context window or effort list are listed without them.
+
 ## Endpoint conventions
 
 Enter an HTTP(S) router root or a URL ending in `/v1`. The generator removes one
