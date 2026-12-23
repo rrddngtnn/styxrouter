@@ -1,3 +1,4 @@
+import { useTranslator } from "./useTranslator.ts";
 import { useState, type ReactNode } from "react";
 import { usePreferences } from "./preferences.tsx";
 
@@ -9,6 +10,7 @@ export interface Bar {
 
 /** Plain SVG bar chart: no dependency, scales to its container, labels thinned when there are many bars. */
 export function BarChart({ data, format = (n: number) => String(n), height = 140, interactive = false }: { data: Bar[]; format?: (n: number) => string; height?: number; interactive?: boolean }): ReactNode {
+  const tr = useTranslator();
   const [active, setActive] = useState<number | null>(null);
   const { t } = usePreferences();
   if (data.length === 0) return <p className="muted">{t("No data in this range.")}</p>;
@@ -22,7 +24,7 @@ export function BarChart({ data, format = (n: number) => String(n), height = 140
   const every = Math.ceil(data.length / 8);
   return (
     <>
-    <svg className="chart" viewBox={`0 0 ${w} ${height + pad}`} role={interactive ? "group" : "img"} aria-label="bar chart">
+    <svg className="chart" viewBox={`0 0 ${w} ${height + pad}`} role={interactive ? "group" : "img"} aria-label={tr("bar chart")}>
       {data.map((d, i) => {
         const h = Math.max(d.value > 0 ? 2 : 0, (d.value / max) * height);
         return (

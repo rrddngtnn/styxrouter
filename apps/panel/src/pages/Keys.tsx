@@ -90,7 +90,7 @@ export function Keys() {
     const result = await regeneration.current.run(
       () => api.post<{key: string}>(`/api/keys/${row.id}/regenerate`), rereadKeys,
     );
-    if (result && mounted.current && !document.hidden) setSecret({title: `New key for “${row.name}”`, key: result.key});
+    if (result && mounted.current && !document.hidden) setSecret({title: tr("New key for “{0}”", { 0: row.name ?? row.id ?? tr("API key") }), key: result.key});
   }
 
   const shown = filterKeys(rows, search);
@@ -100,10 +100,9 @@ export function Keys() {
     if (locked || reviewLock.current || selectedIds.length === 0) return;
     const ids = [...selectedIds];
     reviewLock.current = true;
-    const msg =
-      action === "delete"
-        ? `Delete ${selectedIds.length} selected API key${selectedIds.length === 1 ? "" : "s"} permanently?`
-        : `Revoke ${selectedIds.length} selected API key${selectedIds.length === 1 ? "" : "s"}?`;
+    const msg = action === "delete"
+      ? tr(ids.length === 1 ? "Delete {0} selected API key permanently?" : "Delete {0} selected API keys permanently?", {0: ids.length})
+      : tr(ids.length === 1 ? "Revoke {0} selected API key?" : "Revoke {0} selected API keys?", {0: ids.length});
     const accepted = await confirmation.confirm({title:tr(action === "delete" ? "Delete selected API keys?" : "Revoke selected API keys?"),description:msg,resource:ids.map(id=>`${rows.find(r=>r.id===id)?.name ?? "API key"} / ${id}`).join("\n"),action:tr(action === "delete" ? "Delete" : "Revoke"),danger:true});
     reviewLock.current = false;
     if (!accepted || !mounted.current) return;
@@ -120,8 +119,8 @@ export function Keys() {
           failed += 1;
         }
       }
-      if (failed === 0) toast.success(`Bulk ${action}: ${ok}/${ids.length} succeeded`);
-      else toast.warning(`Bulk ${action}: ${ok} succeeded, ${failed} failed`);
+      if (failed === 0) toast.success(tr("Bulk {0}: {1}/{2} succeeded", { 0: tr(action), 1: ok, 2: ids.length }));
+      else toast.warning(tr("Bulk {0}: {1} succeeded, {2} failed", { 0: tr(action), 1: ok, 2: failed }));
       if (action === "delete") setSelected(new Set());
     } finally {
       setBulkBusy(false);
@@ -135,9 +134,9 @@ export function Keys() {
     const made = await run("create", () => api.post<{ key: string; name: string }>("/api/keys", { name: name.trim() }));
     if (made && mounted.current) {
       setCreating(false);
-      if (!document.hidden) setSecret({ title: `New key “${made.name}”`, key: made.key });
+      if (!document.hidden) setSecret({ title: tr("New key “{0}”", { 0: made.name }), key: made.key });
       setName("");
-      toast.success(`Created API key “${made.name}”`);
+      toast.success(tr("Created API key “{0}”", { 0: made.name }));
     }
   }
 
@@ -154,7 +153,7 @@ export function Keys() {
       <div className="section-head" style={{ marginBottom: 16 }}>
         <div>
           <h1 style={{ marginBottom: 4 }}>{t("API Keys")}</h1>
-          <p className="muted" style={{ margin: 0 }}>{tr("Keys that clients present as")}<code>Authorization: Bearer …</code> on <code>/v1</code>{tr(". Only a prefix is ever shown after creation.")}</p>
+          <p className="muted" style={{ margin: 0 }}>{tr("Keys that clients present as")}<code>Authorization: Bearer …</code> {tr("on")} <code>/v1</code>{tr(". Only a prefix is ever shown after creation.")}</p>
         </div>
         <button type="button" className="btn-add" onClick={() => setCreating(true)}>
           <Plus size={14} />
@@ -186,7 +185,7 @@ export function Keys() {
           {error && <p className="bad">{error}</p>}
           <div className="row-actions">
             <button type="submit" className="btn-add" disabled={busy !== null || !name.trim()}>
-              {busy === "create" ? "…" : "Create key"}
+              {busy === "create" ? "…" : tr("Create key")}
             </button>
             <button type="button" className="btn-ghost" onClick={() => void closeCreate()}>
               {t("Cancel")}
@@ -208,7 +207,7 @@ export function Keys() {
             row={editing}
             closeGuard={canCloseEditor}
             onSaved={() => {
-              toast.success(`Updated key “${editing.name}”`);
+              toast.success(tr("Updated key “{0}”", { 0: editing.name ?? editing.id ?? tr("API key") }));
               state.reload();
             }}
             onClose={() => setEditing(null)}
@@ -331,7 +330,7 @@ export function Keys() {
                             disabled={locked}
                             onClick={async () => {
                               const out = await run(`revoke-${id}`, () => api.post(`/api/keys/${id}/revoke`), {title:tr("Revoke API key?"),description:tr("Clients using this key will lose access."),resource:`${r.name ?? "API key"} / ${id}`,action:tr("Revoke"),danger:true});
-                              if (out) toast.success(`Revoked key “${r.name}”`);
+                              if (out) toast.success(tr("Revoked key “{0}”", { 0: r.name ?? r.id ?? tr("API key") }));
                             }}
                           >
                             {t("Revoke")}
@@ -344,7 +343,7 @@ export function Keys() {
                         disabled={locked}
                         onClick={async () => {
                           const out = await run(`delete-${id}`, () => api.delete(`/api/keys/${id}`), {title:tr("Delete API key?"),description:tr("This permanently deletes the selected key."),resource:`${r.name ?? "API key"} / ${id}`,action:tr("Delete"),danger:true});
-                          if (out) toast.success(`Deleted key “${r.name}”`);
+                          if (out) toast.success(tr("Deleted key “{0}”", { 0: r.name ?? r.id ?? tr("API key") }));
                         }}
                       >
                         {t("Delete")}

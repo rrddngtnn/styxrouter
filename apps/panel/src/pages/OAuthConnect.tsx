@@ -111,7 +111,7 @@ function CodeFlow({ provider, redirectUri, onDone }: { provider: string; redirec
           <div><button type="button" className="btn-add" disabled={busy !== null} onClick={start}>{busy ? "..." : tr("Open login page")}</button></div>
         </>
       )}
-      {auth?.unsupported ? <p className="bad">{String(auth.unsupported)}</p> : null}
+      {auth?.unsupported ? <p className="bad">{tr(String(auth.unsupported))}</p> : null}
       {auth && !auth.unsupported && (
         <form className="stack-form" onSubmit={submit}>
           {text(auth.authUrl) && (
@@ -123,7 +123,7 @@ function CodeFlow({ provider, redirectUri, onDone }: { provider: string; redirec
           <div><button type="submit" className="btn-add" disabled={busy !== null || !pasted.trim()}>{busy ? "..." : tr("Connect")}</button></div>
         </form>
       )}
-      {error && <p className="bad">{error}</p>}
+      {error && <p className="bad">{tr(error)}</p>}
     </>
   );
 }
@@ -202,10 +202,10 @@ function DeviceFlow({ provider, legacy, onDone }: { provider: string; legacy: bo
         <>
           {userCode && <p>{tr("Code:")}<code className="secret-value">{userCode}</code></p>}
           {link && <p><a href={link} target="_blank" rel="noopener noreferrer">{tr("Open the vendor page")}</a>{tr(", enter the code and approve.")}</p>}
-          <p className="muted">{status || tr("Waiting for you to approve...")}</p>
+          <p className="muted">{tr(status || "Waiting for you to approve...")}</p>
         </>
       )}
-      {error && <p className="bad">{error}</p>}
+      {error && <p className="bad">{tr(error)}</p>}
     </>
   );
 }
@@ -235,7 +235,7 @@ function TokenImport({ provider, onDone }: { provider: string; onDone: () => voi
     <form className="stack-form" onSubmit={submit}>
       <p className="muted">{tr("Paste the token (or the JSON the vendor's tool saved). It is stored encrypted.")}</p>
       <textarea rows={4} autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} required />
-      {error && <p className="bad">{error}</p>}
+      {error && <p className="bad">{tr(error)}</p>}
       <div><button type="submit" className="btn-add" disabled={busy !== null || !token.trim()}>{busy ? "..." : tr("Import")}</button></div>
     </form>
   );

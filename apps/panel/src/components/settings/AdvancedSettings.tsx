@@ -121,7 +121,7 @@ export function EncryptedConfigBundleSection() {
     setBusy('import'); setErr(''); setImportSummary(null);
     try {
       let parsed: JsonValue;
-      try { parsed = JSON.parse(bundleText) as JsonValue; } catch { throw new Error('Bundle must be valid JSON'); }
+      try { parsed = JSON.parse(bundleText) as JsonValue; } catch { throw new Error(t('Bundle must be valid JSON')); }
       const res = await api.post<{settingsUpdated:number;combosImported:number;providerNodesImported:number}>('/api/config-bundle/import', {
         passphrase: importPass,
         mode: importMode,
@@ -155,7 +155,7 @@ export function EncryptedConfigBundleSection() {
       </form>
     </div>
     {err && <p role="alert" className="bad">{err}</p>}
-    {importSummary && <p role="status" className="ok">{t('Imported')}: {importSummary.settingsUpdated} settings, {importSummary.combosImported} combos, {importSummary.providerNodesImported} custom nodes.</p>}
+    {importSummary && <p role="status" className="ok">{t('Imported')}: {t('{0} settings, {1} combos, {2} custom nodes.', { 0: importSummary.settingsUpdated, 1: importSummary.combosImported, 2: importSummary.providerNodesImported })}</p>}
   </section>;
 }
 function LocalMigration(){

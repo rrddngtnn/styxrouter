@@ -177,7 +177,7 @@ export function Quota() {
         }>;
       }>(`/api/usage/codex-reset-credit?connectionId=${encodeURIComponent(row.connectionId)}`);
       if (request !== resetRequest.current) return;
-      if (!res.ok || !Array.isArray(res.credits)) throw new Error("Invalid reset-credit inventory response.");
+      if (!res.ok || !Array.isArray(res.credits)) throw new Error(tr("Invalid reset-credit inventory response."));
       const identity = await creditIdentity(row.connectionId, "");
       if (request !== resetRequest.current) return;
       const attempts = readCreditAttempts(sessionStorage, identity.account);
@@ -244,7 +244,7 @@ export function Quota() {
       const res = await api.post<{ ok: boolean; outcome: string; usage?: unknown; quotaRefreshed?: boolean }>("/api/usage/codex-reset-credit", {
         connectionId: target.connectionId, idempotencyKey, creditId: selected,
       });
-      if (redemptionOutcome(res) === "unknown") throw new Error("Unconfirmed redemption response.");
+      if (redemptionOutcome(res) === "unknown") throw new Error(tr("Unconfirmed redemption response."));
       settleCreditAttempt(sessionStorage, identity, attemptId, 'committed');
       if (request !== resetRequest.current) return;
       try { await api.get(`/api/usage/codex-reset-credit?connectionId=${encodeURIComponent(target.connectionId)}`); } catch { toast.error(tr("Credit redeemed; inventory read-back unavailable. Reload inventory before another review.")); }
@@ -304,8 +304,8 @@ export function Quota() {
       state.reload();
       const response = asRecord(data);
       if (response?._stale === true || typeof response?.message === "string") {
-        toast.error(String(response._staleReason ?? response.message ?? "Quota data is stale"));
-      } else toast.success("Account quota refreshed");
+        toast.error(String(response._staleReason ?? response.message ?? tr("Quota data is stale")));
+      } else toast.success(tr("Account quota refreshed"));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setLive((l) => ({ ...l, [id]: { ...l[id], busy: false, error: msg } }));
@@ -324,12 +324,12 @@ export function Quota() {
     setSyncSummary(null);
     try {
       const res = await api.post<{ succeeded?: number; total?: number; failed?: number }>("/api/usage/provider-limits");
-      const msg = `Synced ${res?.succeeded ?? 0}/${res?.total ?? 0} accounts${res?.failed ? ` (${res.failed} failed)` : ""}.`;
+      const msg = tr(res?.failed ? "Synced {0}/{1} accounts ({2} failed)." : "Synced {0}/{1} accounts.", {0: res?.succeeded ?? 0, 1: res?.total ?? 0, 2: res?.failed ?? 0});
       setSyncSummary(msg);
       toast.success(msg);
       state.reload();
     } catch (e) {
-      const msg = `Sync failed: ${e instanceof Error ? e.message : String(e)}`;
+      const msg = tr("Sync failed: {0}", { 0: e instanceof Error ? e.message : String(e) });
       setSyncSummary(msg);
       toast.error(msg);
     } finally {
@@ -499,7 +499,7 @@ export function QuotaPoolsSection({ active, onCount, onDirty }: { active: boolea
       if (generation !== poolGeneration.current) return false;
       setSnapshot(result); return verify ? verify(result.pools) : true;
     } catch {
-      if (generation === poolGeneration.current) setError("Unable to load pools. Retry pools.");
+      if (generation === poolGeneration.current) setError(tr("Unable to load pools. Retry pools."));
       return false;
     } finally { if (generation === poolGeneration.current) setLoading(false); }
   }
@@ -508,7 +508,7 @@ export function QuotaPoolsSection({ active, onCount, onDirty }: { active: boolea
     setInventoryStatus("loading");
     try {
       const result = await api.get<{ connections?: PoolAccount[] }>("/api/connections");
-      if (!Array.isArray(result.connections)) throw new Error("Invalid account inventory");
+      if (!Array.isArray(result.connections)) throw new Error(tr("Invalid account inventory"));
       if (generation !== inventoryGeneration.current) return null;
       // Keep only the account identity fields needed by this form, never credentials.
       const inventory = result.connections.map(c => ({ id: c.id, name: c.name, provider: c.provider, isActive: c.isActive }));
@@ -654,7 +654,7 @@ export function QuotaBrowser({ lookup, rows, names, now = Date.now(), live, sync
         {providers.filter(provider => `${provider} ${providerLabel(provider, names)}`.toLowerCase().includes(providerSearch.trim().toLowerCase())).map(provider => {
           const count = rows.filter(r => r.provider === provider).length;
           const label = providerLabel(provider, names);
-          return <button type="button" key={provider} className="quota-provider" aria-pressed={provider === current} onClick={() => { setSelected(provider); setPage(1); }}>
+          return <button type="button" key={provider} className="btn-ghost quota-provider" aria-pressed={provider === current} onClick={() => { setSelected(provider); setPage(1); }}>
             <ProviderIcon providerId={provider} label={label} size={32} />
             <span className="quota-provider-label"><strong>{label}</strong><small>{count} {tr(count === 1 ? "account" : "accounts")}</small></span>
             {provider === current && <span className="quota-selected">{tr("Selected")}</span>}

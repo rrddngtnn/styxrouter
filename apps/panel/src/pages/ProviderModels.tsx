@@ -85,7 +85,7 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
         await api.patch(`${path}/${encodeURIComponent(editing.id)}`,{name:name.trim(), ...(changed ? capabilities : {})});
       }
       setEditing(null); models.reload();
-    } catch (e) { setError(e instanceof Error ? e.message : tr("Could not save model")); } finally { setBusy(false); }
+    } catch (e) { setError(e instanceof Error ? tr(e.message) : tr("Could not save model")); } finally { setBusy(false); }
   }
   async function remove(row: Row) {
     if (busy || reviewLock.current) return;
@@ -97,7 +97,7 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
     row = target;
     setBusy(true); setError("");
     try { await api.delete(`${path}/${encodeURIComponent(row.id)}`); models.reload(); }
-    catch (e) { setError(e instanceof Error ? e.message : tr("Could not delete model")); } finally { setBusy(false); }
+    catch (e) { setError(e instanceof Error ? tr(e.message) : tr("Could not delete model")); } finally { setBusy(false); }
   }
   async function configure(row: Row) {
     setBusy(true); setError("");
@@ -151,11 +151,11 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
         )
     )}
     {models.status === "ok" && nativeRows !== undefined && (
-      <div aria-label="Native model discovery" style={{marginBottom:12}}>
+      <div aria-label={tr("Native model discovery")} style={{marginBottom:12}}>
         <p className="muted">{tr("Automatic account-scoped discovery · Anthropic Models API · catalog presence is not a generation test")}</p>
         {capability === "may-refresh-credentials" && nativeRows.length > 0 && <p className="muted">{tr("Fetching may refresh and save this account’s credentials.")}</p>}
         {nativeRows.length === 0 && <p className="muted">{tr("No eligible active account in this workspace.")}</p>}
-        {nativeRows.map(d => <div key={d.connectionId} className="row-actions" style={{marginTop:6}}><span><code>{d.connectionId.slice(-8)}</code> · {d.state ?? "unknown"} · {d.count ?? "unknown"} detected{d.detectedAt ? ` · ${d.detectedAt}` : ""}{d.error ? ` · ${d.error}` : ""}</span> <button type="button" className="btn-ghost" disabled={busy || syncingAccountId !== null} onClick={()=>void syncAccountModels(d.connectionId, true)}>{tr(syncingAccountId === d.connectionId ? "Fetching models…" : "Refresh catalog")}</button></div>)}
+        {nativeRows.map(d => <div key={d.connectionId} className="row-actions" style={{marginTop:6}}><span><code>{d.connectionId.slice(-8)}</code> · {d.state ?? tr("unknown")} · {d.count ?? tr("unknown")} {tr("detected")}{d.detectedAt ? ` · ${d.detectedAt}` : ""}{d.error ? ` · ${d.error}` : ""}</span> <button type="button" className="btn-ghost" disabled={busy || syncingAccountId !== null} onClick={()=>void syncAccountModels(d.connectionId, true)}>{tr(syncingAccountId === d.connectionId ? "Fetching models…" : "Refresh catalog")}</button></div>)}
       </div>
     )}
     {syncStatus && <p role={syncStatus.tone === "ok" ? "status" : "alert"} className={syncStatus.tone === "ok" ? "ok" : "bad"}>{syncStatus.text}</p>}

@@ -9,13 +9,14 @@ import { createOperationGuard } from "./operation-guard.ts";
 
 /** Runs an async action, tracks busy/error, fires a Sonner toast, and refreshes the list afterwards. */
 export function useAction(onDone?: () => void) {
+  const tr = useTranslator();
   const [busy, setBusy] = useState<string | null>(null);
   const guard = useRef(createOperationGuard());
   const [error, setError] = useState<string | null>(null);
   const confirmation = useConfirmation();
   async function run<T>(label: string, fn: () => Promise<T>, review?: string | ConfirmationRequest): Promise<T | undefined> {
     return guard.current.run(async () => {
-    if (review && !await confirmation.confirm(typeof review === 'string' ? {title:'Confirm action',description:review,resource:label,action:label.startsWith('revoke')?'Revoke':'Delete',danger:true} : review)) return undefined;
+    if (review && !await confirmation.confirm(typeof review === 'string' ? {title:tr('Confirm action'),description:tr(review),resource:label,action:tr(label.startsWith('revoke')?'Revoke':'Delete'),danger:true} : review)) return undefined;
     setBusy(label);
     setError(null);
     try {
@@ -24,8 +25,8 @@ export function useAction(onDone?: () => void) {
       return out;
     } catch (e) {
       const msg = e instanceof ApiError || e instanceof Error ? e.message : String(e);
-      setError(msg);
-      toast.error(msg);
+      setError(tr(msg));
+      toast.error(tr(msg));
       return undefined;
     } finally {
       setBusy(null);
@@ -75,7 +76,7 @@ export function Modal({
             ) : null}
           </div>
           <Dialog.Close>
-            <button type="button" className="styx-icon-btn" aria-label={tr("Close modal")}>
+            <button type="button" className="btn-ghost styx-icon-btn" aria-label={tr("Close modal")}>
               <X size={16} />
             </button>
           </Dialog.Close>
@@ -95,7 +96,7 @@ export function SecretBanner({ title, secret, onDismiss }: { title: string; secr
     navigator.clipboard?.writeText(secret).then(
       () => {
         setCopied(true);
-        toast.success("API key copied to clipboard");
+        toast.success(tr("API key copied to clipboard"));
       },
       () => setCopied(false),
     );

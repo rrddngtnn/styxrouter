@@ -444,6 +444,7 @@ export function HealthAndVersionsView({
 }
 
 export function HealthAndVersionsSettings() {
+  const tr = useTranslator();
   const zcode = useFetch<VersionStatus>("/api/versions/zcode/status");
   const agIde = useFetch<VersionStatus>("/api/versions/antigravity/ide/status");
   const agCli = useFetch<VersionStatus>("/api/versions/antigravity/cli/status");
@@ -477,7 +478,7 @@ export function HealthAndVersionsSettings() {
     setBusy(true);
     try {
       await api.put("/api/versions/zcode/pin", { version });
-      toast.success(version ? `Pinned ZCode CLI to ${version}` : "Cleared ZCode CLI version pin");
+      toast.success(version ? tr("Pinned ZCode CLI to {0}", { 0: version }) : tr("Cleared ZCode CLI version pin"));
       zcode.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -490,7 +491,7 @@ export function HealthAndVersionsSettings() {
     setBusy(true);
     try {
       const res = await api.post<{ version: string; updated: boolean }>("/api/versions/zcode/refresh");
-      toast.success(`ZCode CLI: ${res.version}${res.updated ? " (updated)" : " (unchanged)"}`);
+      toast.success(tr("ZCode CLI: {0}{1}", { 0: res.version, 1: tr(res.updated ? " (updated)" : " (unchanged)") }));
       zcode.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -505,8 +506,8 @@ export function HealthAndVersionsSettings() {
       await api.put(`/api/versions/antigravity/${product}/pin`, { version });
       toast.success(
         version
-          ? `Pinned Antigravity ${product.toUpperCase()} to ${version}`
-          : `Cleared Antigravity ${product.toUpperCase()} version pin`,
+          ? tr("Pinned Antigravity {0} to {1}", { 0: product.toUpperCase(), 1: version })
+          : tr("Cleared Antigravity {0} version pin", { 0: product.toUpperCase() }),
       );
       if (product === "ide") agIde.reload();
       else agCli.reload();
@@ -521,7 +522,7 @@ export function HealthAndVersionsSettings() {
     setBusy(true);
     try {
       const res = await api.post<{ versions: { ide: string; cli: string } }>("/api/versions/antigravity/refresh");
-      toast.success(`Antigravity refreshed: IDE ${res.versions.ide}, CLI ${res.versions.cli}`);
+      toast.success(tr("Antigravity refreshed: IDE {0}, CLI {1}", { 0: res.versions.ide, 1: res.versions.cli }));
       agIde.reload();
       agCli.reload();
     } catch (e) {
@@ -535,7 +536,7 @@ export function HealthAndVersionsSettings() {
     setBusy(true);
     try {
       const res = await api.post<{ cleared: number }>("/api/process-health/clear-model-locks");
-      toast.success(`Cleared ${res.cleared} in-memory model lock(s)`);
+      toast.success(tr("Cleared {0} in-memory model lock(s)", { 0: res.cleared }));
       trace.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -550,7 +551,7 @@ export function HealthAndVersionsSettings() {
       const res = await api.post<{ checked: number; refreshed: number }>(
         "/api/process-health/token-scheduler/run",
       );
-      toast.success(`Token health pass finished: ${res.checked} due, ${res.refreshed} refreshed`);
+      toast.success(tr("Token health pass finished: {0} due, {1} refreshed", { 0: res.checked, 1: res.refreshed }));
       sched.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -654,7 +655,7 @@ export function WebhookAlertsCard({
             {tr("Target URL (https://…)")}
             <input
               type="url"
-              placeholder="https://api.telegram.org/bot… or https://hooks.example.com/…"
+              placeholder={tr("https://api.telegram.org/bot… or https://hooks.example.com/…")}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               disabled={busy}
@@ -672,7 +673,7 @@ export function WebhookAlertsCard({
                 <option value="telegram">Telegram</option>
                 <option value="discord">Discord</option>
                 <option value="slack">Slack</option>
-                <option value="custom">Custom HMAC Webhook</option>
+                <option value="custom">{tr("Custom HMAC Webhook")}</option>
               </select>
             </label>
             <label>
@@ -781,6 +782,7 @@ export function WebhookAlertsCard({
 }
 
 export function WebhookAlertsSection() {
+  const tr = useTranslator();
   const state = useFetch<{ webhooks?: WebhookSubscriptionRow[] }>("/api/webhooks");
   const [busy, setBusy] = useState(false);
   const rows = state.status === "ok" ? state.data.webhooks ?? [] : [];
@@ -794,7 +796,7 @@ export function WebhookAlertsSection() {
     setBusy(true);
     try {
       await api.post("/api/webhooks", input);
-      toast.success("Webhook subscription added");
+      toast.success(tr("Webhook subscription added"));
       state.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -819,7 +821,7 @@ export function WebhookAlertsSection() {
     setBusy(true);
     try {
       await api.delete(`/api/webhooks/${encodeURIComponent(id)}`);
-      toast.success("Webhook deleted");
+      toast.success(tr("Webhook deleted"));
       state.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -834,8 +836,8 @@ export function WebhookAlertsSection() {
       const res = await api.post<{ success: boolean; status: number; error?: string }>(
         `/api/webhooks/${encodeURIComponent(id)}/test`,
       );
-      if (res.success) toast.success(`Webhook ping succeeded (HTTP ${res.status})`);
-      else toast.error(res.error ?? `Webhook ping failed (HTTP ${res.status})`);
+      if (res.success) toast.success(tr("Webhook ping succeeded (HTTP {0})", { 0: res.status }));
+      else toast.error(res.error ?? tr("Webhook ping failed (HTTP {0})", { 0: res.status }));
       state.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -890,7 +892,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
         id: level === "global" ? null : targetId.trim(),
         proxyUrl: proxyUrl.trim() || null,
       });
-      toast.success(proxyUrl.trim() ? "Outbound proxy updated" : "Outbound proxy cleared");
+      toast.success(tr(proxyUrl.trim() ? "Outbound proxy updated" : "Outbound proxy cleared"));
       setProxyUrl("");
       setTargetId("");
       state.reload();
@@ -906,7 +908,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
     setBusy(true);
     try {
       await api.put("/api/proxies/config", { level: scopeLevel, id, proxyUrl: null });
-      toast.success("Proxy binding removed");
+      toast.success(tr("Proxy binding removed"));
       state.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -954,7 +956,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
               {level === "provider" ? tr("Provider ID") : tr("Account Connection ID")}
               <input
                 type="text"
-                placeholder={level === "provider" ? "codebuddy-cn, antigravity, claude…" : "connection UUID"}
+                placeholder={level === "provider" ? "codebuddy-cn, antigravity, claude…" : tr("connection UUID")}
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
                 disabled={busy}
@@ -966,7 +968,7 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
             {tr("Proxy URL (http:// or socks5://)")}
             <input
               type="text"
-              placeholder="http://user:pass@host:8080 or socks5://host:1080"
+              placeholder={tr("http://user:pass@host:8080 or socks5://host:1080")}
               value={proxyUrl}
               onChange={(e) => setProxyUrl(e.target.value)}
               disabled={busy}
@@ -1101,7 +1103,7 @@ export function EmergencyDispatchPauseCard({
           <p style={{ margin: "0 0 10px 0", fontSize: 14 }}>
             {tr("Confirm deactivating all")} <strong>{activeCount}</strong> {tr("active accounts? Outbound dispatch will stop until accounts are re-enabled.")}
           </p>
-          <p>Confirmed scope: {activeCount} active account IDs, {Math.ceil(activeCount / 100)} sequential batch(es), maximum 100 IDs per request. No inactive accounts will be enabled.</p>
+          <p>{tr("Confirmed scope: {0} active account IDs, {1} sequential batch(es), maximum 100 IDs per request. No inactive accounts will be enabled.", { 0: activeCount, 1: Math.ceil(activeCount / 100) })}</p>
           <div className="row-actions" style={{ gap: 8 }}>
             <button type="button" className="btn-danger" disabled={busy} onClick={onConfirmPause}>
               <span>{busy ? "…" : tr("Confirm disable all")}</span>
@@ -1136,8 +1138,8 @@ export function EmergencyDispatchPauseSection() {
     setBusy(true);
     try {
       const result = await applyEmergencyActivation(ids, false);
-      if (result.failed || result.unknown) toast.error(`Deactivated ${result.succeeded} of ${result.total} account(s); ${result.failed} failed; ${result.unknown} unknown.`);
-      else toast.success(`Deactivated ${result.succeeded} account(s)`);
+      if (result.failed || result.unknown) toast.error(tr("Deactivated {0} of {1} account(s); {2} failed; {3} unknown.", { 0: result.succeeded, 1: result.total, 2: result.failed, 3: result.unknown }));
+      else toast.success(tr("Deactivated {0} account(s)", { 0: result.succeeded }));
       setNeedsReview(true);
       setConfirming(false);
     } catch (e) {
@@ -1152,14 +1154,14 @@ export function EmergencyDispatchPauseSection() {
     if (operationBusy.current || needsReview || conns.status !== "ok" || conns.stale || !inactiveIds.length) return;
     const ids = [...inactiveIds];
     operationBusy.current=true;
-    const accepted=await confirmation.confirm({title:tr("Enable all inactive accounts?"),description:tr("Enable ALL {0} inactive accounts, including intentionally disabled accounts? This is not limited to accounts disabled by emergency pause.", {0:ids.length})+` ${Math.ceil(ids.length/100)} sequential batch(es), maximum 100 IDs per request. Only this confirmed snapshot will be changed; unknown outcomes stop remaining batches and are never retried.`,resource:ids.join("\n"),action:tr("Enable all inactive accounts"),danger:true});
+    const accepted=await confirmation.confirm({title:tr("Enable all inactive accounts?"),description:tr("Enable ALL {0} inactive accounts, including intentionally disabled accounts? This is not limited to accounts disabled by emergency pause.", {0:ids.length})+" "+tr("{0} sequential batch(es), maximum 100 IDs per request. Only this confirmed snapshot will be changed; unknown outcomes stop remaining batches and are never retried.", {0: Math.ceil(ids.length/100)}),resource:ids.join("\n"),action:tr("Enable all inactive accounts"),danger:true});
     if(!accepted){operationBusy.current=false;return;}
     operationBusy.current=true;
     setBusy(true);
     try {
       const result = await applyEmergencyActivation(ids, true);
-      if (result.failed || result.unknown) toast.error(`Enabled ${result.succeeded} of ${result.total} account(s); ${result.failed} failed; ${result.unknown} unknown.`);
-      else toast.success(`Enabled ${result.succeeded} account(s)`);
+      if (result.failed || result.unknown) toast.error(tr("Enabled {0} of {1} account(s); {2} failed; {3} unknown.", { 0: result.succeeded, 1: result.total, 2: result.failed, 3: result.unknown }));
+      else toast.success(tr("Enabled {0} account(s)", { 0: result.succeeded }));
       setNeedsReview(true);
       setConfirming(false);
     } catch (e) {
@@ -1179,12 +1181,12 @@ export function EmergencyDispatchPauseSection() {
       onRequestPause={async () => {
         if(operationBusy.current || needsReview || conns.status!=="ok" || conns.stale || !activeIds.length)return;
         const ids=[...activeIds];operationBusy.current=true;
-        const accepted=await confirmation.confirm({title:tr("Disable all active accounts?"),description:`${ids.length} active account IDs, ${Math.ceil(ids.length/100)} sequential batch(es), maximum 100 IDs per request. Outbound dispatch stops. No inactive accounts will be enabled. Unknown outcomes stop remaining batches and are never retried.`,resource:ids.join("\n"),action:tr("Confirm disable all"),danger:true});
+        const accepted=await confirmation.confirm({title:tr("Disable all active accounts?"),description:tr("{0} active account IDs, {1} sequential batch(es), maximum 100 IDs per request. Outbound dispatch stops. No inactive accounts will be enabled. Unknown outcomes stop remaining batches and are never retried.", { 0: ids.length, 1: Math.ceil(ids.length/100) }),resource:ids.join("\n"),action:tr("Confirm disable all"),danger:true});
         operationBusy.current=false;if(!accepted)return;pauseSnapshot.current=ids;await pauseAll();
       }}
       onConfirmPause={pauseAll}
       onCancelPause={() => setConfirming(false)}
       onResumeAll={resumeAll}
-    />{needsReview && <p role="status">Review account state before another emergency operation. No automatic refresh or retry was performed; unknown outcomes may include changes already applied.</p>}</>
+    />{needsReview && <p role="status">{tr("Review account state before another emergency operation. No automatic refresh or retry was performed; unknown outcomes may include changes already applied.")}</p>}</>
   );
 }

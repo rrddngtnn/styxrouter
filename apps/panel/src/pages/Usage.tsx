@@ -205,7 +205,7 @@ export function Usage() {
                 }
               >
                 <Download size={13} />
-                <span>CSV</span>
+                <span>{tr("CSV")}</span>
               </button>
             </div>
             <TableScroll label={tr("Usage by provider table")} stickyPrimary><table className="table">
@@ -233,7 +233,7 @@ export function Usage() {
                 }
               >
                 <Download size={13} />
-                <span>CSV</span>
+                <span>{tr("CSV")}</span>
               </button>
             </div>
             <Table
@@ -298,7 +298,7 @@ export function Usage() {
                 }
               >
                 <Download size={13} />
-                <span>CSV</span>
+                <span>{tr("CSV")}</span>
               </button>
             </div>
             <Table label={tr("Monthly report table")} head={[tr("Month"), tr("Requests"), tr("Tokens"), tr("Est. cost")]} rows={months.map(([m, v]) => [m, int(v.requests), num(v.tokens), usd(v.cost)])} />

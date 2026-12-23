@@ -47,7 +47,7 @@ export function App() {
     navigate("/login", { replace: true });
   }
 
-  if (checkFailed) return <div className="loading" role="alert"><p>{tr("Unable to check session.")}</p><button type="button" onClick={() => setCheckAttempt((attempt) => attempt + 1)}>{tr("Retry")}</button></div>;
+  if (checkFailed) return <div className="loading" role="alert"><p>{tr("Unable to check session.")}</p><button type="button" className="btn-ghost" onClick={() => setCheckAttempt((attempt) => attempt + 1)}>{tr("Retry")}</button></div>;
   if (checking || !authed) return <div className="loading">{tr("Checking session…")}</div>;
 
   return (

@@ -23,7 +23,7 @@ export function Login() {
     try {
       await api.post("/api/auth/login", { password });
       setPassword("");
-      toast.success("Signed in to StyxRouter");
+      toast.success(tr("Signed in to StyxRouter"));
       navigate("/", { replace: true });
     } catch (err: unknown) {
       const msg = !(err instanceof ApiError) ? tr("Unable to connect. Check your connection and try again.")
@@ -61,7 +61,7 @@ export function Login() {
           />
         </label>
         {error && <div className="error" id="login-error" role="alert">{error}</div>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn-add" disabled={submitting}>
           <Lock size={14} />
           <span>{submitting ? tr("Signing in…") : tr("Sign in")}</span>
         </button>

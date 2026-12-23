@@ -98,17 +98,17 @@ export function normalizeAccountAuthBucket(authType?: string | null): "oauth" | 
   return authType === "apikey" || authType === "api_key" ? "apikey" : "oauth";
 }
 
-export function formatCredentialExpiryHint(tokenExpiresAt?: string | null, now = Date.now()): string | null {
+export function formatCredentialExpiryHint(tokenExpiresAt?: string | null, now = Date.now(), tr: (key: string, values?: Record<string, number>) => string = (key, values) => key.replace("{0}", String(values?.[0]))): string | null {
   if (!tokenExpiresAt) return null;
   const ms = Date.parse(tokenExpiresAt);
   if (!Number.isFinite(ms)) return null;
   const diff = ms - now;
-  if (diff <= 0) return "token expired";
+  if (diff <= 0) return tr("token expired");
   const sevenDaysMs = 7 * 86_400_000;
   if (diff > sevenDaysMs) return null;
   const hours = Math.ceil(diff / 3_600_000);
-  if (hours < 24) return `expires in ${hours}h`;
-  return `expires in ${Math.ceil(diff / 86_400_000)}d`;
+  if (hours < 24) return tr("expires in {0}h", {0: hours});
+  return tr("expires in {0}d", {0: Math.ceil(diff / 86_400_000)});
 }
 
 export function accountsForProvider<T extends AccountIdentity>(

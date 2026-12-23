@@ -189,7 +189,7 @@ export function ModelEditor({
       setValues(result.model.overrides);
       await onSaved(result.model);
       setMessage("Saved. Runtime and catalog capabilities updated.");
-      toast.success(`Updated metadata for ${model.provider}/${model.modelId}`);
+      toast.success(tr("Updated metadata for {0}/{1}", { 0: model.provider, 1: model.modelId }));
       onClose?.();
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -317,7 +317,7 @@ export function Models() {
       }
       setProviderNames(names);
       setNodeIds(ids);
-    }).catch((err) => setError(`Provider identity lookup failed: ${String(err)}`));
+    }).catch((err) => setError(tr("Provider identity lookup failed: {0}", { 0: String(err) })));
   }, []);
 
   async function openModel(prov: string, id: string) {
@@ -497,7 +497,7 @@ export function Models() {
                   setPage(1);
                 }}
               >
-                Reset filters
+                {tr("Reset filters")}
               </button>
             ) : undefined
           }
@@ -615,14 +615,14 @@ export function Models() {
           <div className="two-col" style={{ gap: 12 }}>
             <label>{tr("Provider")}<input
                 required
-                placeholder="e.g. antigravity, codex, glm"
+                placeholder={tr("e.g. antigravity, codex, glm")}
                 value={provider}
                 onChange={(event) => setProvider(event.target.value)}
               />
             </label>
             <label>{tr("Model ID")}<input
                 required
-                placeholder="e.g. gemini-4-argon-high"
+                placeholder={tr("e.g. gemini-4-argon-high")}
                 value={modelId}
                 onChange={(event) => setModelId(event.target.value)}
               />

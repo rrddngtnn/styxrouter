@@ -103,7 +103,7 @@ export function Routing() {
     if (locked || reviewLock.current || selectedIds.length === 0) return;
     const ids = [...selectedIds];
     reviewLock.current = true;
-    const accepted = await confirmation.confirm({title:tr(action === "delete" ? "Delete selected combos?" : action === "disable" ? "Disable selected combos?" : "Enable selected combos?"),description:`${ids.length} selected routing combos. Only these IDs will change.`,resource:ids.map(id=>`${rows.find(r=>r.id===id)?.name ?? "Combo"} / ${id}`).join("\n"),action:tr(action === "delete" ? "Delete" : action === "disable" ? "Disable" : "Enable"),danger:true});
+    const accepted = await confirmation.confirm({title:tr(action === "delete" ? "Delete selected combos?" : action === "disable" ? "Disable selected combos?" : "Enable selected combos?"),description:tr("{0} selected routing combos. Only these IDs will change.", { 0: ids.length }),resource:ids.map(id=>`${rows.find(r=>r.id===id)?.name ?? "Combo"} / ${id}`).join("\n"),action:tr(action === "delete" ? "Delete" : action === "disable" ? "Disable" : "Enable"),danger:true});
     reviewLock.current = false;
     if (!accepted) return;
     setBulkBusy(true);
@@ -119,8 +119,8 @@ export function Routing() {
           failed += 1;
         }
       }
-      if (failed === 0) toast.success(`Bulk ${action}: ${ok}/${ids.length} succeeded`);
-      else toast.warning(`Bulk ${action}: ${ok} succeeded, ${failed} failed`);
+      if (failed === 0) toast.success(tr("Bulk {0}: {1}/{2} succeeded", { 0: tr(action), 1: ok, 2: ids.length }));
+      else toast.warning(tr("Bulk {0}: {1} succeeded, {2} failed", { 0: tr(action), 1: ok, 2: failed }));
       if (action === "delete") setSelected(new Set());
     } finally {
       setBulkBusy(false);
@@ -137,7 +137,7 @@ export function Routing() {
     const list = models.split("\n").map((m) => m.trim()).filter(Boolean);
     const made = await run("create", () => api.post("/api/routing/combos", { name: name.trim(), models: list }));
     if (made) {
-      toast.success(`Created combo “${name.trim()}”`);
+      toast.success(tr("Created combo “{0}”", { 0: name.trim() }));
       setName("");
       setModels("");
       setAddedModel("");
@@ -288,7 +288,7 @@ export function Routing() {
           <StepsEditor lookup={lookup}
             row={editing}
             onSaved={() => {
-              toast.success(`Updated combo “${editing.name}”`);
+              toast.success(tr("Updated combo “{0}”", { 0: editing.name ?? editing.id }));
               state.reload();
             }}
             onClose={() => setEditing(null)}
@@ -384,7 +384,7 @@ export function Routing() {
                   </td>
                   <td className="muted">{r.strategy ?? "priority"}</td>
                   <td>
-                    <span className="tab-count">{r.steps ?? 0} steps</span>{" "}
+                    <span className="tab-count">{r.steps ?? 0} {tr("steps")}</span>{" "}
                     <span className="muted" style={{ fontSize: 14 }}>
                       {(r.models ?? []).slice(0, 3).map((s, i) => (
                         <span key={i}>{i > 0 && " → "}<ModelName id={stepLabel(s)} name={lookup(stepId(s))} /></span>
@@ -432,7 +432,7 @@ export function Routing() {
                       disabled={locked}
                       onClick={async () => {
                         const out = await run(`delete-${r.id}`, () => api.delete(`/api/routing/combos/${r.id}`), {title:tr("Delete routing combo?"),description:tr("Clients using this combo name will lose its fallback route."),resource:`${r.name ?? "Combo"} / ${r.id}`,action:tr("Delete"),danger:true});
-                        if (out) toast.success(`Deleted combo “${r.name}”`);
+                        if (out) toast.success(tr("Deleted combo “{0}”", { 0: r.name ?? r.id }));
                       }}
                     >
                       {t("Delete")}
@@ -597,7 +597,7 @@ function StepsEditor({ lookup, row, onSaved, onClose }: { lookup: ReturnType<typ
       {error && <p className="bad">{error}</p>}
       <div className="row-actions">
         <button type="button" className="btn-add" disabled={busy !== null || steps.length === 0} onClick={save}>
-          {busy ? "…" : "Save steps"}
+          {busy ? "…" : tr("Save steps")}
         </button>
         <button type="button" className="btn-ghost" onClick={onClose}>
           {t("Cancel")}

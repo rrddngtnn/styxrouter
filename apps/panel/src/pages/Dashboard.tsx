@@ -73,7 +73,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
     setBusyId(id);
     try {
       await api.post(`/api/connections/${encodeURIComponent(id)}/release-cooldown`);
-      toast.success("Cooldown cleared");
+      toast.success(tr("Cooldown cleared"));
       onRefresh?.();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -89,8 +89,8 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
     setBusyId(id);
     try {
       const res = await api.post<{ ok: boolean; error?: string | null }>(`/api/connections/${encodeURIComponent(id)}/test`);
-      if (res.ok) toast.success("Account test passed");
-      else toast.error(res.error ?? "Account test failed");
+      if (res.ok) toast.success(tr("Account test passed"));
+      else toast.error(res.error ?? tr("Account test failed"));
       onRefresh?.();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -217,7 +217,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
                     <Link to={`/activity?q=${encodeURIComponent(m.model)}`} style={{ textDecoration: "none" }}>
                       <ModelName id={m.model} name={lookup(m.rawModel || m.model, m.provider)} />
                     </Link>
-                    <small>{int(m.requests)} req · {num(m.totalTokens)} tok</small>
+                    <small>{int(m.requests)} {tr("req")} · {num(m.totalTokens)} {tr("tok")}</small>
                   </div>
                   <div className="meter">
                     <div className="meter-fill ok" style={{ width: `${widthPct}%`, background: "var(--accent-bright)" }} />
