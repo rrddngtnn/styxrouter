@@ -22,24 +22,23 @@ checks the HTTP host, not provider credentials or successful inference.
 
 ## Login fails
 
-A missing `JWT_SECRET` prevents session creation. The initial password only
-bootstraps a database without a saved password; changing it later does not reset
-the saved hash. Use the panel's password settings when already authenticated.
-For local HTTP, do not force Secure cookies. For HTTPS, check the proxy's
-forwarding configuration and Secure-cookie settings. Repeated login failures
-are rate limited; honor `Retry-After`.
+Check `JWT_SECRET` and use the saved panel password. `INITIAL_PASSWORD` only
+sets the first password. If you're signed in, change it in the panel.
+For local HTTP, leave Secure cookies off. For HTTPS, check the proxy and cookie
+settings. If login is rate limited, wait for `Retry-After` before retrying.
 
 There is no documented offline password-reset or database-restore procedure.
 Do not delete the database to work around login problems.
 
 ## Model test returns 403 or 429
 
-The panel's **Test model** requires a session and an exact matching Origin.
-Behind TLS termination, set `STYX_TRUSTED_PUBLIC_ORIGIN` to the canonical public
-HTTPS origin without a trailing slash, then recreate or restart the server.
-Forwarded headers alone are insufficient. Do not mix a configured public origin
-with direct HTTP panel access. A `429` can mean a probe is already active or the
-five-second interval has not elapsed. See [origin checks](reverse-proxy-origin-security.md).
+- **403:** Sign in and check the browser Origin. Behind a TLS proxy, set
+  `STYX_TRUSTED_PUBLIC_ORIGIN` to the exact public HTTPS origin without a
+  trailing slash, then restart or recreate the server. Forwarded headers alone
+  won't work. Use the public URL rather than direct HTTP. See [origin checks](reverse-proxy-origin-security.md).
+- **429:** For `probe_busy` or `probe_cooldown`, follow `Retry-After`. Only one
+  test can run per process, with five seconds between starts.
+  `inference_rate_limited` means the inference path returned 429 instead.
 
 ## Client returns 401 or a model is unavailable
 
@@ -47,12 +46,11 @@ Use a router API key, not the panel password or a provider token. Send it as
 `Authorization: Bearer <key>`. Check whether it is active and whether its model,
 connection, or quota restrictions permit the request.
 
-Read `/v1/models` with that key and copy the exact model ID. A catalog entry is
-not proof of live availability: inspect account activation, catalog sync, upstream
-entitlement, and credential status. Nonempty stale account catalogs remain
-restrictive until refreshed. Expiry timestamps do not guarantee token refresh.
-Use **Test model** for a session-based probe or **Connect tools** for a key-based
-client test; both can consume provider usage.
+For a missing model, [list models with that key](harness-connections.md#check-a-client-key)
+and copy the exact ID. Check that the account is active, its credentials are
+valid and the provider grants access. Refresh stale account catalogs: a nonempty
+list still restricts routing until refreshed. **Test model** checks the panel
+session's route; **Connect tools** tests the client key. Both can incur charges.
 
 If requests to models under the `9router/` or `nr/` providers return
 `400 unsupported_provider`, the embedded 9router integration was retired in
@@ -62,19 +60,15 @@ resolve.
 
 ## Streaming stalls
 
-Verify the same request against the local router before debugging the proxy.
-Check response buffering and timeouts at every proxy hop. Caddy's
-`flush_interval -1` and Nginx's `proxy_buffering off` are relevant streaming
-settings. Cloudflare Quick Tunnels do not support SSE. Some IDE relays cannot
-reach loopback or private tailnet addresses. See [client networking](harness-connections.md#network-exposure).
+Try the same request locally. If only the proxy stalls, check buffering and
+timeouts at each hop. See [client networking](harness-connections.md#network-exposure)
+for streaming settings, tunnel limitations and public exposure risks.
 
 ## Backup or credential problems
 
-Backups need snapshot space plus headroom; free disk space without deleting
-SQLite sidecars. Preserve `STORAGE_ENCRYPTION_KEY`: a changed or missing key can
-make encrypted credentials unreadable. Do not assume a backup provides a safe
-restore path: restore is not
-supported.
+Check free space for the snapshot and [backup headroom](configuration.md#backups).
+Do not delete SQLite sidecars. Restore is unsupported. Preserve the original
+`STORAGE_ENCRYPTION_KEY` separately: losing it makes encrypted credentials unreadable.
 
 ## Corrupt API key quota policy
 

@@ -4,23 +4,19 @@
 
 ## Before connecting
 
-Add a provider account and copy a model ID from the configured catalog. Create a
-scoped router key in the panel, then open **Connect tools**, enter the reachable
-router base URL, key, and model, and merge the generated settings into your client.
-The page's **Test connection** sends a real request with that key. The provider
-workspace's **Test model** is a separate session-authenticated action without an
-API key. Both can incur provider charges.
+For a local OpenAI-compatible client, use `http://127.0.0.1:20128/v1`, a scoped
+router API key and an [exact model ID](model-naming.md). Remote clients need a
+reachable HTTPS URL. Send `Authorization: Bearer <key>` even on `/v1/messages`;
+`x-api-key` alone won't work.
 
-For an OpenAI-compatible client on the same machine, use base URL
-`http://127.0.0.1:20128/v1`, a router API key, and an exact configured model ID.
-The native Hono host requires Bearer authorization, including on `/v1/messages`;
-clients that send only `x-api-key` will not pass its authentication gate.
+For client-specific settings, add a provider account and create a key in the
+panel. Open **Connect tools**, enter the URL, key and model, then merge the
+example into your existing settings. **Test connection** sends a real Chat
+Completions request with that key and may incur charges. Test streaming and
+tool calls separately in your client.
 
-The **Connect tools** page generates configuration examples, not proof that a
-particular model, account, or deployment works. Merge examples into existing
-configuration; do not overwrite unrelated settings. Use a scoped StyxRouter API
-key, never an upstream OAuth token. Snippets containing real keys are secrets:
-keep them out of source control, screenshots, logs, and shared shell history.
+Use a router key, never a provider OAuth token. Keep keys and snippets containing
+them out of source control, screenshots, logs and shared shell history.
 
 ## Check a client key
 
@@ -41,9 +37,6 @@ curl --fail http://127.0.0.1:20128/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"provider/model-id","messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":32,"stream":false}'
 ```
-
-Keep the key out of shared shell history and logs. Use a reachable HTTPS base
-instead of loopback for remote clients.
 
 ## Codex model discovery
 
@@ -84,9 +77,7 @@ To make StyxRouter the default instead, put the same settings in
 Enter an HTTP(S) router root or a URL ending in `/v1`. The generator removes one
 terminal `/v1` before adding protocol paths, preserving reverse-proxy prefixes.
 Credentials, query strings, fragments, internal whitespace, and control characters
-are rejected. Invalid intermediate input displays an error instead of crashing the
-page. The opt-in connection test uses the same normalization; it sends a real,
-potentially billable Chat Completions request and does not validate every protocol.
+are rejected.
 
 | Client | Generated contract | Official reference |
 | --- | --- | --- |
@@ -111,11 +102,10 @@ current editing target. Goose's provider documentation includes the
 
 ## Network exposure
 
-No tunnel is created by generating these examples. Confirm the actual listener
-and launcher configuration; do not assume an environment variable changes binding.
-Prefer loopback or a foreground SSH forward bound explicitly to loopback. Stop a
-foreground SSH tunnel with Ctrl-C. Review public exposure separately from client
-configuration: API-key authentication does not itself hide or protect admin routes.
+Prefer loopback or a foreground SSH forward explicitly bound to loopback
+(Ctrl-C stops it). The native server listens on `0.0.0.0`. Generating settings
+does not start a tunnel. Check which routes you expose: a client API key does
+not protect admin routes.
 
 - **Cloudflare:** [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
   explicitly do not support SSE. They are not a streaming-agent solution. Named
@@ -135,27 +125,6 @@ configuration: API-key authentication does not itself hide or protect admin rout
 
 ## OAuth status evidence
 
-A future token-expiry timestamp does **not** establish refresh-token availability,
-provider support, imported-token policy, account eligibility, or a scheduled
-refresh. The account row therefore shows only the expiry hint, without an
-unconditional “auto-refresh” promise. Missing or invalid expiry data produces no
-claim. Manual refresh remains a server-authorized operation and may fail or be
-deferred; a generated client snippet says nothing about that account's refresh
-capability.
-
-## Contributor checks
-
-Use the repository's isolated runner (direct `bun test` is intentionally blocked):
-
-```sh
-bun apps/server/scripts/test-isolated.ts \
-  "$PWD/apps/panel/tests/tools-ui.test.tsx" \
-  "$PWD/apps/panel/tests/oauth-expiry-ui.test.tsx" \
-  "$PWD/apps/panel/tests/provider-cards.test.tsx"
-bun run panel:typecheck
-```
-
-These checks cover generated configuration, shell quoting, URL validation, and
-expiry hints. They do not establish live upstream availability or compatibility
-with every client version. Test tool calling and streaming with the actual client
-and model before relying on the connection.
+The account row shows when a token expires, not whether it will refresh.
+Missing or invalid timestamps show no expiry hint. Manual refresh depends on
+server policy and account eligibility and may fail or be deferred.

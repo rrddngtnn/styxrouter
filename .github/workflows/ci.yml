@@ -55,7 +55,9 @@ jobs:
         run: bun run panel:typecheck
       - name: Panel build
         run: bun run panel:build
-      - name: Hygiene gate tests
+      - name: Check documentation links and image versions
+        run: python3 scripts/check-docs.py
+      - name: Repository Python tests
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Public hygiene gate (public catalog only)
         # Operator-private patterns are deliberately unavailable here, so the

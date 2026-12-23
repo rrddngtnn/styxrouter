@@ -4,29 +4,25 @@
 [![Docker](https://github.com/rrddngtnn/styxrouter/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/rrddngtnn/styxrouter/actions/workflows/release.yml)
 [![Release](https://img.shields.io/github/v/release/rrddngtnn/styxrouter)](https://github.com/rrddngtnn/styxrouter/releases)
 
-StyxRouter routes model requests through a Hono + Bun server and provides a
-React administration panel for provider accounts, API keys, models, and routing.
-It exposes OpenAI Chat Completions, Anthropic Messages, and OpenAI Responses
-endpoints. Account rotation and protocol support depend on the provider.
+Use your Codex, Claude, and other AI accounts from compatible coding tools
+through one self-hosted endpoint. StyxRouter speaks the OpenAI and Anthropic
+APIs, can rotate between accounts, and gives you a panel to manage keys and models.
 
-- [Install with Docker](DOCKER.md)
-- [Install from source](docs/install.md)
-- [Configuration and authentication](docs/configuration.md)
-- [Connect clients](docs/harness-connections.md)
-- [Antigravity Hub default and legacy profile compatibility](docs/antigravity-profiles.md)
-- [Kiro supported generation client contract](docs/kiro-client-contract.md)
-- [Hydrogen output budget policy](docs/hydrogen-output-budgets.md)
-- [Optional private runtime overlays](docs/private-runtime-overlays.md)
-- [Augment native API adapter and limitations](docs/augment-api.md)
-- [Auggie local CLI prerequisites and transport limits](docs/auggie-local-cli.md)
-- [Specialty embedding and search routes](docs/specialty-routes.md)
-- [Documentation index](docs/README.md)
-- [Changelog](CHANGELOG.md)
+![StyxRouter panel](docs/images/panel.png)
+
+- Connect accounts with OAuth or API keys, depending on the provider.
+- Give each tool its own router key and limit which models it can use.
+- Use OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages without
+  putting provider credentials in your tools.
+- Generate client settings in the panel under **Connect tools**.
 
 ## Quick start
 
-The published `v0.4.7` container supports `linux/amd64`. You need Docker with
-Compose for a local build, or Docker alone for the published image.
+For the `linux/amd64` image, you'll need Docker, Git, OpenSSL, and curl.
+For other setups, see [Compose](DOCKER.md#build-locally-with-compose) or
+[install from source](docs/install.md).
+
+### Prepare the environment
 
 ```sh
 git clone https://github.com/rrddngtnn/styxrouter.git
@@ -35,9 +31,15 @@ cp docker.env.example .env
 chmod 600 .env
 ```
 
-Edit `.env`: replace `INITIAL_PASSWORD` with a long unique password and set
-`JWT_SECRET`, `API_KEY_SECRET`, and `STORAGE_ENCRYPTION_KEY` to separate values.
-Generate each secret with `openssl rand -hex 32`. Keep the file private.
+In `.env`, replace `INITIAL_PASSWORD` with a long, unique password. Run
+`openssl rand -hex 32` three times and use a different result for each of
+`JWT_SECRET`, `API_KEY_SECRET`, and `STORAGE_ENCRYPTION_KEY`.
+
+Keep `.env` private and back up `STORAGE_ENCRYPTION_KEY` separately. Without
+that key, saved encrypted credentials are unreadable. If encryption is missing
+or fails, credentials can be stored in plaintext. See [security](SECURITY.md).
+
+### Start the router
 
 ```sh
 docker run -d --name styxrouter \
@@ -45,99 +47,77 @@ docker run -d --name styxrouter \
   -p 127.0.0.1:20128:20128 \
   --env-file .env \
   -v styx-data:/data \
-  ghcr.io/rrddngtnn/styxrouter:v0.4.7
-curl --fail http://127.0.0.1:20128/api/health
+  ghcr.io/rrddngtnn/styxrouter:v0.5.5
 ```
 
-Open <http://127.0.0.1:20128/panel/> and sign in with `INITIAL_PASSWORD`.
-Add a provider account, select a configured model, and use **Test model** to
-check it. That action uses your panel session and may incur upstream charges;
-it does not require a router API key.
+This publishes the router only on this machine. For other devices, follow
+[remote access](DOCKER.md#remote-access) rather than exposing the port directly.
 
-Create a scoped key in the panel's API keys page for external clients. Public
-`/v1` inference requires `Authorization: Bearer <router-api-key>`; the panel
-password and upstream OAuth tokens are not client API keys. The **Connect tools**
-page generates client settings. Its **Test connection** action uses an API key,
-unlike **Test model**. See [client setup](docs/harness-connections.md).
+### Send your first request
 
-## Providers and models
+1. Open <http://127.0.0.1:20128/panel/> and sign in with `INITIAL_PASSWORD`.
+2. In **Providers**, choose a provider and follow its sign-in or API key prompts.
+   Copy the full ID of a chat model from its model list.
+3. In **API Keys**, select **Create key**. Copy the new router key and restrict
+   it to the models your tool needs.
+4. In Bash, paste the router key at the hidden prompt. Replace `provider/model-id`
+   below with the ID you copied. This request and panel model tests use your
+   provider account and may incur charges.
 
-Integrations include Codex, Antigravity, Kiro, Augment, CodeBuddy CN and Intl,
-Z.ai GLM, OpenAI, Anthropic, Gemini, and OpenAI- or Anthropic-compatible nodes.
-The panel lists registered providers and their available authentication methods.
-This is not a guarantee that every upstream account or model is available.
-
-Use the exact model ID from your configured catalog, usually `provider/model-id`.
-Listing a model does not prove that an account can serve it. See
-[model naming and routing](docs/model-naming.md) for catalog synchronization,
-effort variants, eligibility, and context metadata.
-See [OpenCode Console upstream](docs/opencode-console-upstream.md) for Zen/Go
-transport, credential, catalog and usage boundaries.
-
-| Endpoint | Protocol |
-| --- | --- |
-| `GET /v1/models` | Configured model catalog |
-| `GET /v1/codex/models` | Same catalog in Codex CLI format ([setup](docs/harness-connections.md#codex-model-discovery)) |
-| `POST /v1/chat/completions` | OpenAI Chat Completions |
-| `POST /v1/messages` | Anthropic Messages |
-| `POST /v1/responses` | OpenAI Responses |
-
-## Deployment and data safety
-
-> **Upgrading to v0.5.0 (breaking):** the embedded 9router integration is
-> retired. Provider IDs `9router` and `nr` no longer resolve — legacy
-> connections are hidden from model discovery and requests return
-> `400 unsupported_provider`. Database rows are retained, not deleted; remove
-> or replace legacy 9router connections and any combos that reference them.
-> There is no embedded supervisor or listener on port `20130` to manage, and
-> the `NINEROUTER_*` / `EMBED_WS_PROXY_*` settings were removed.
-
-The native server listens on `0.0.0.0:20128` by default. Docker examples publish
-it only on loopback. Source installations need firewall or network isolation;
-the server does not honor a `HOST` setting to change that binding.
-
-For remote access, use a TLS reverse proxy, restrict backend access, and set
-`STYX_TRUSTED_PUBLIC_ORIGIN` to the exact public HTTPS origin. This is required
-for panel model tests behind a TLS-terminating proxy. See
-[origin checks](docs/reverse-proxy-origin-security.md).
-
-Persistent storage requires a synchronous SQLite driver. Bun supplies
-`bun:sqlite`; file-backed sql.js is disabled. Backups can be created and listed,
-but there is no supported safe restore command. Do not replace a live database
-or remove its WAL/SHM files.
-
-Credential encryption can fall back to plaintext when the key is missing or
-encryption fails. Back up the encryption key separately and read the
-[security policy](SECURITY.md) before storing provider credentials.
-
-## Development
-
-The workspace contains `apps/server` (Hono + Bun), `apps/panel` (React + Vite),
-and root `scripts` for isolated probes, image verification, and publication checks.
-Use Bun 1.4.3 and the committed `bun.lock`.
+```bash
+read -rs -p 'Router API key: ' STYX_API_KEY; echo
+export STYX_API_KEY
+```
 
 ```sh
-bun install --frozen-lockfile
-bun run server:typecheck
-bun run panel:build
-bun run server:test
-bun run server:test:py
-bun run panel:test
-bun run panel:typecheck
+curl --fail-with-body http://127.0.0.1:20128/v1/chat/completions \
+  -H "Authorization: Bearer $STYX_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"provider/model-id","messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":32,"stream":false}'
 ```
 
-Run server tests through the isolated runner, not bare `bun test`. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for development setup, focused tests, browser
-fixtures, and contribution requirements.
+Look for the reply in `choices[0].message.content`. If the request fails, see
+[troubleshooting](docs/troubleshooting.md).
 
-## Support
+## Connect your coding tool
 
-Start with [troubleshooting](docs/troubleshooting.md). For bugs and usage questions,
-[open an issue](https://github.com/rrddngtnn/styxrouter/issues) with the image tag
-or commit, installation method, and redacted reproduction. Do not include keys,
-OAuth tokens, cookies, databases, or unredacted configuration. Follow
-[SECURITY.md](SECURITY.md) for sensitive reports and the
-[code of conduct](CODE_OF_CONDUCT.md) when participating.
+Use the same shell with `STYX_API_KEY` exported and replace `provider/model-id`
+with your model ID. See the [client guide](docs/harness-connections.md) for
+profiles, remote URLs, and other tools.
+
+**Codex:** Merge these settings into `~/.codex/config.toml`, then run `codex`.
+
+```toml
+model = "provider/model-id"
+model_provider = "styx"
+
+[model_providers.styx]
+name = "StyxRouter"
+base_url = "http://127.0.0.1:20128/v1"
+model_catalog_url = "http://127.0.0.1:20128/v1/codex/models"
+env_key = "STYX_API_KEY"
+wire_api = "responses"
+```
+
+**Claude Code:** Use the router root without `/v1`.
+
+```sh
+ANTHROPIC_BASE_URL=http://127.0.0.1:20128 \
+ANTHROPIC_AUTH_TOKEN="$STYX_API_KEY" \
+ANTHROPIC_MODEL='provider/model-id' claude
+```
+
+## Documentation
+
+- [Docker, backups, and upgrades](DOCKER.md) · [Changelog](CHANGELOG.md)
+- [Configuration](docs/configuration.md) · [Model naming and routing](docs/model-naming.md)
+- [All guides](docs/README.md) · [Contributing](CONTRIBUTING.md)
+- [Report an issue](https://github.com/rrddngtnn/styxrouter/issues) with a redacted example, or follow the [security policy](SECURITY.md) for sensitive reports.
+
+## License
+
+StyxRouter's own code is under the [MIT licence](LICENSE). Adapted code keeps
+its original terms, and brand assets are licensed separately. See [CREDITS.md](CREDITS.md).
 
 ## Credits & lineage
 
@@ -145,10 +125,3 @@ StyxRouter derives from [OmniRoute](https://github.com/diegosouzapw/OmniRoute)
 and includes attributed ports from [9Router](https://github.com/decolua/9router)
 and other projects. The Z.ai integration uses client identity and plan taxonomy
 from [ZCode](https://zcode.z.ai).
-
-## License
-
-StyxRouter's own code is under the [MIT licence](LICENSE). Code adapted from other
-projects keeps its own notice, and brand assets are licensed separately; see
-[CREDITS.md](CREDITS.md). npm publication remains disabled; use Docker or a source
-checkout.
