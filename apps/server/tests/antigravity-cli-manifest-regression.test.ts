@@ -6,13 +6,13 @@ afterEach(() => clearAntigravityVersionCaches());
 test("parses the observed official darwin arm64 manifest and applies its CLI identity", async () => {
   // Captured from the official darwin_arm64 manifest on 2026-11-13; archive metadata is not fetched.
   const observed = {
-    version: "1.5.7",
-    url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.7-6190022064472064/darwin-arm/cli_mac_arm64.tar.gz",
-    sha512: "c9746409083a9b15c217757aa2ef399ee7d4398602a30038583ea45196fc27d1662745341e45a116c07be19c08587de1e5929e365d2a46aea385fa33f0c2396a",
+    version: "1.6.3",
+    url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.3-6436761342181376/darwin-arm/cli_mac_arm64.tar.gz",
+    sha512: "715a299e17b68ae6231e33f5759cc96d8f96294bee14b2774d62559e42a97e65cb9663bf8aeb79f50aaadf0277fc1a013a750a180f8fbe42e607bcf22f65e78d",
   };
-  expect(await resolveAntigravityCliVersion((async () => Response.json(observed)) as typeof fetch, true)).toBe("1.5.7");
+  expect(await resolveAntigravityCliVersion((async () => Response.json(observed)) as typeof fetch, true)).toBe("1.6.3");
   const { antigravityCliUserAgent } = await import("../open-sse/services/antigravityHeaders.ts");
-  expect(antigravityCliUserAgent()).toBe("antigravity/cli/1.5.7 (aidev_client; os_type=darwin; arch=arm64; auth_method=consumer)");
+  expect(antigravityCliUserAgent()).toBe("antigravity/cli/1.6.3 (aidev_client; os_type=darwin; arch=arm64; auth_method=consumer)");
 });
 const manifest = (version: unknown) => ({ version, url: "https://example.invalid/archive", sha512: "a".repeat(128) });
 
