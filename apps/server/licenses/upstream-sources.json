@@ -40,5 +40,11 @@
     "url": "https://raw.githubusercontent.com/standardagents/composer-api/539cebf2d70312f6e433434b4d694392feaa29f6/LICENSE",
     "bytes": 1072,
     "sha256": "f3f0ab9bdd3531dce37358888f1382e671350166b80868d8812faa59a287df32"
+  },
+  {
+    "file": "m365-copilot2api-MIT.txt",
+    "url": "https://raw.githubusercontent.com/HEXUXIU/M365-Copilot2API/0a00e1f9cc24700d8e27ca78835ab95f00f006fa/LICENSE",
+    "bytes": 1086,
+    "sha256": "7eb5e596a94811514bc55a2b859782a85b3ffe155926939d14592ce6bd3de267"
   }
 ]

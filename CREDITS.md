@@ -110,6 +110,13 @@ The headers in `apps/server/open-sse/vendor/codex-chatgpt-web/` explicitly pin
 Its MIT copyright and permission notice is retained in
 `apps/server/licenses/codex-chatgpt-web-MIT.txt`.
 
+## M365-Copilot2API
+
+The tool-router prompt in `apps/server/open-sse/executors/copilot-m365-connection.ts`
+follows [HEXUXIU/M365-Copilot2API](https://github.com/HEXUXIU/M365-Copilot2API/blob/aae1f712dff513a5d3f2a1c7ce3a84771645edfc/internal/web/model_tool_router.go),
+taken while that project was MIT-licensed (it later moved to AGPL-3.0). Its notice is in
+`apps/server/licenses/m365-copilot2api-MIT.txt`.
+
 ## Removed or replaced code
 
 Earlier versions contained ports of gcf-typescript and Free Claude Code (both MIT at
