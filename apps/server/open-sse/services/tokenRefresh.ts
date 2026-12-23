@@ -279,7 +279,6 @@ async function refreshAccessTokenUnfenced(provider, refreshToken, credentials, l
           // originator + User-Agent here — no version header (that gate exists
           // only on the /backend-api/codex inference face). Refreshing with a
           // bare/anonymous identity is a half-identity no real client emits.
-          // Mirrors sub2api v0.1.178 ApplyCodexCanonicalAuthIdentity.
           ...(provider === "codex" ? getCodexAuthIdentityHeaders() : null),
         },
         body: params,
