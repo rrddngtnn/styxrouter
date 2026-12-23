@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { ReadFreshness } from "../components/OperationalUI";
 import { createConsequentialOperation } from "../lib/consequential-operation";
@@ -374,6 +376,7 @@ function KeyEditor({ row, onSaved, onClose, closeGuard }: { row: KeyRow; onSaved
   const [weeklyUsd, setWeeklyUsd] = useState(row.weeklyUsageLimitUsd != null ? String(row.weeklyUsageLimitUsd) : "");
   const [connections, setConnections] = useState((row.allowedConnections ?? []).join("\n"));
   const [models, setModels] = useState((row.allowedModels ?? []).join("\n"));
+  const lookup = modelLookup(useModelNames());
   const [addedModel, setAddedModel] = useState("");
   const { busy, error, run } = useAction(onSaved);
   const confirmation = useConfirmation();
@@ -465,6 +468,11 @@ function KeyEditor({ row, onSaved, onClose, closeGuard }: { row: KeyRow; onSaved
       </div>
       <label>{tr("Allowed models (one per line, empty = all models)")}<textarea rows={4} placeholder={"antigravity/gemini-4-argon-high\nglm/glm-5.3-flash"} value={models} onChange={(e) => setModels(e.target.value)} />
       </label>
+      {models.split("\n").map((line, i) => {
+        const id = line.trim();
+        const name = lookup(id);
+        return name && name !== id ? <ModelName key={i} id={id} name={name} /> : null;
+      })}
       {error && <p className="bad">{error}</p>}
       <div className="row-actions">
         <button type="submit" className="btn-add" disabled={busy !== null || !name.trim()}>

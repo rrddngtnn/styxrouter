@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useFetch } from "../lib/useFetch.ts";
+import "./catalog-controls.css";
 
 type NamedModel = { id: string; name?: string };
 

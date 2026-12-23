@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
 import { Pagination } from "../components/Pagination.tsx";
+import { ModelName } from "../components/ModelName.tsx";
+import { compareModelNames, effortRange, withoutProvider } from "../lib/model-names.ts";
 import { ModelDefaultsPanel } from "../components/settings/RoutingPoliciesPanel.tsx";
 import { api } from "../lib/api.ts";
 import { Modal } from "../lib/actions.tsx";
@@ -29,6 +31,7 @@ export interface CatalogModel {
   providerId?: string;
   nodeId?: string | null;
   localId?: string;
+  baseLocalId?: string;
   name?: string;
   type?: string;
   root?: string | null;
@@ -39,6 +42,8 @@ export interface CatalogModel {
   supportsVision?: boolean;
   supportsTools?: boolean;
   capabilities?: {
+    fixed_effort?: string;
+    effort_tiers?: string[];
     thinking?: boolean;
     supportsThinking?: boolean;
     reasoning?: boolean;
@@ -84,7 +89,7 @@ export function catalogProviderIdentity(row: CatalogModel, knownProviders: Reado
 }
 
 export function groupCatalogModels(catalog: CatalogModel[], filtered: CatalogModel[], identity: (row: CatalogModel) => string = (row) => row.owned_by) {
-  const ids = new Set(catalog.map((row) => `${identity(row)}\0${row.id}`));
+  const ids = new Map(catalog.map((row) => [`${identity(row)}\0${row.id}`, row]));
   const localIds = new Map<string, string | null>();
   for (const row of catalog) {
     if (row.localId === undefined) continue;
@@ -102,16 +107,30 @@ export function groupCatalogModels(catalog: CatalogModel[], filtered: CatalogMod
     return ids.has(`${provider}\0${qualified}`) ? qualified : undefined;
   };
   const map = new Map<string, { key: string; name: string; rows: CatalogModel[] }>();
+  const familyOf = (row: CatalogModel): string => {
+    const id = row.id.replace(/^no-think\//, "");
+    const thinking = id !== row.id && ids.get(`${identity(row)}\0${id}`);
+    if (thinking) return familyOf(thinking);
+    const effort = row.capabilities?.fixed_effort;
+    const base = effort && id.endsWith(`-${effort}`) ? id.slice(0, -effort.length - 1) : undefined;
+    return [row.baseLocalId, base, row.root, row.parent]
+      .map((ref) => resolve(row, ref)).find((ref) => ref && ref !== row.id) ?? row.id;
+  };
   for (const row of filtered) {
-    const parent = resolve(row, row.parent);
-    const root = resolve(row, row.root);
-    const family = (root !== row.id && root) || (parent !== row.id && parent) || row.id;
+    const family = familyOf(row);
+    if (family.startsWith("no-think/")) continue;
     const key = `${identity(row)}\0${family}`;
     const group = map.get(key) ?? { key, name: family, rows: [] };
-    group.rows.push(row);
+    if (row.id === family) group.rows.unshift(row);
+    else group.rows.push(row);
     map.set(key, group);
   }
-  return [...map.values()];
+  // Keep the base as the expandable row even when only an alias matched the search.
+  for (const group of map.values()) {
+    if (group.rows[0].id !== group.name) group.rows.unshift(ids.get(group.key)!);
+  }
+  return [...map.values()].sort(({ rows: [a] }, { rows: [b] }) =>
+    identity(a).localeCompare(identity(b)) || compareModelNames(a.name ?? a.id, b.name ?? b.id));
 }
 
 export function catalogMetadataIdentity(row: CatalogModel) {
@@ -349,9 +368,12 @@ export function Models() {
     return () => observer.disconnect();
   }, [providers, providerNames, matching, language]);
 
-  const filtered = matching.filter((r) => providerFilter === "all" || identity(r) === providerFilter);
+  const filtered = useMemo(() => matching.filter((r) => providerFilter === "all" || identity(r) === providerFilter), [matching, providerFilter, knownProviders]);
   const types = [...new Set(catalog.map(rowType))].sort();
   const groups = useMemo(() => groupCatalogModels(catalog, filtered, identity), [catalog, filtered, knownProviders]);
+  // Counts are models, not rows: effort aliases belong to their base model.
+  const matchingGroups = useMemo(() => groupCatalogModels(catalog, matching, identity), [catalog, matching, knownProviders]);
+  const catalogCount = useMemo(() => groupCatalogModels(catalog, catalog, identity).length, [catalog, knownProviders]);
   const pg = paginationState(groups.length, pageSize, page);
   const pageGroups = groups.slice(Math.max(0, pg.start - 1), pg.end);
 
@@ -379,7 +401,7 @@ export function Models() {
           onClick={() => setWorkspaceTab("catalog")}
         >
           <span>{tr("Catalog Inspector")}</span>
-          <span className="tab-count">{catalog.length}</span>
+          <span className="tab-count">{catalogCount}</span>
         </button>
         <button
           type="button"
@@ -403,7 +425,7 @@ export function Models() {
       {railOverflow && <p className="model-rail-hint">{language === "id" ? "Geser penyedia ke samping ↔" : "Scroll providers horizontally ↔"}</p>}
       <nav ref={railRef} className="model-category-rail" aria-label={tr("Model providers")}>
         {["all", ...providers].map((p) => <button key={p} type="button" className="btn-ghost" aria-pressed={providerFilter === p} onClick={() => { setProviderFilter(p); setPage(1); }}>
-          {p === "all" ? tr("All") : providerNames[p] || p} ({p === "all" ? matching.length : matching.filter((r) => identity(r) === p).length})
+          {p === "all" ? tr("All") : providerNames[p] || p} ({p === "all" ? matchingGroups.length : matchingGroups.filter((g) => identity(g.rows[0]!) === p).length})
         </button>)}
       </nav>
       </div>
@@ -428,7 +450,7 @@ export function Models() {
             setPage(1);
           }}
         >
-          <option value="all">{tr("All providers (")}{matching.length})</option>
+          <option value="all">{tr("All providers (")}{matchingGroups.length})</option>
           {providers.map((p) => (
             <option key={p} value={p}>
               {providerNames[p] || p} ({matching.filter((r) => identity(r) === p).length})
@@ -442,7 +464,7 @@ export function Models() {
           <option value="all">{tr("All capabilities")}</option>{capabilities.map(([, label]) => <option key={label} value={label}>{tr(label)}</option>)}
         </select>
         <span className="muted" style={{ marginLeft: "auto" }}>
-          {filtered.length} {tr(filtered.length === 1 ? "model" : "models")}
+          {groups.length} {tr(groups.length === 1 ? "model" : "models")}
         </span>
       </div>
 
@@ -489,45 +511,48 @@ export function Models() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>{tr("Canonical ID")}</th>
-                  <th>{tr("Provider")}</th>
+                  <th>{tr("Model")}</th>
                   <th>{tr("Type")}</th>
                   <th>{tr("Context")}</th>
+                  <th>{tr("Effort")}</th>
                   <th>{tr("Capabilities")}</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {pageGroups.flatMap((group) => {
-                  const summary = group.rows.length > 1 ? <tr key={`${group.key}-summary`}>
-                    <td><button type="button" className="btn-ghost" aria-expanded={expanded.has(group.key)} onClick={() => setExpanded((previous) => { const next = new Set(previous); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; })}>{group.name} · {group.rows.length} models</button></td>
-                    <td>{providerNames[identity(group.rows[0])] || identity(group.rows[0])}</td>
-                    <td>—</td>
-                    <td>{[...new Set(group.rows.map((r) => formatContextTokens(r.context_length)))].join(" / ")}</td>
-                    <td>{tr("Available across variants:")} {[...new Set(group.rows.flatMap(extractCatalogCapabilities))].join(", ") || "—"}</td><td />
-                  </tr> : null;
-                  const visible = group.rows.length === 1 || expanded.has(group.key) ? group.rows : [];
-                  return [summary, ...visible.map((row, index) => {
+                  const visible = expanded.has(group.key) ? group.rows : group.rows.slice(0, 1);
+                  return visible.map((row, index) => {
                   const tags = extractCatalogCapabilities(row);
                   return (
                     <tr key={`${group.key}-${row.id}-${row.type || "chat"}-${index}`}>
 
                       <td>
-                        <code>{row.id}</code>
-                      </td>
-                      <td>
-                        <a
+                        <ModelName id={row.id} name={row.name && withoutProvider(row.name)} />
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
+                          <a
                           className="vendor-badge"
                           href={`/panel/providers/${encodeURIComponent(nodeIds?.[identity(row)] || identity(row))}?tab=models`}
                           style={{ textDecoration: "none" }}
                         >
                           {providerNames[identity(row)] || identity(row)}
                         </a>
+                          {index === 0 && group.rows.length > 1 && (
+                          <button type="button" className="btn-ghost" aria-expanded={expanded.has(group.key)}
+                            aria-label={`${group.name} · ${group.rows.length} ${tr("models")}`}
+                            onClick={() => setExpanded((previous) => {
+                              const next = new Set(previous);
+                              if (next.has(group.key)) next.delete(group.key); else next.add(group.key);
+                              return next;
+                            })}>{expanded.has(group.key) ? "−" : "+"}{group.rows.length - 1}</button>
+                        )}
+                        </div>
                       </td>
                       <td className="muted">{rowType(row)}</td>
                       <td>
                         <code>{formatContextTokens(row.context_length)}</code>
                       </td>
+                      <td style={{ whiteSpace: "nowrap" }}>{effortRange(row.capabilities?.effort_tiers)}</td>
                       <td>
                         {tags.length > 0 ? (
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -541,17 +566,17 @@ export function Models() {
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td className="row-actions">
+                      <td><div className="row-actions">
                         <button
                           type="button"
                           className="btn-ghost"
                           disabled={loading || nodeIds === null}
                           onClick={() => { const explicit = catalogMetadataIdentity(row); void openModel(row.providerId ? explicit.provider : (nodeIds?.[identity(row)] || identity(row)), row.providerId ? explicit.modelId : modelIdForCatalogRow(row, identity(row))); }}
                         >{tr("Configure")}</button>
-                      </td>
+                      </div></td>
                     </tr>
                   );
-                  })];
+                  });
                 })}
               </tbody>
             </table>

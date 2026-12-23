@@ -17,7 +17,7 @@ test('family pagination and filtering preserve model counts', async () => {
   assert.equal(await page.getByText('26 models',{exact:true}).count(),1);
   await nav.getByRole('button',{name:'Next'}).click();
   await nav.getByText('21–25 of 25 model families').waitFor();
-  assert.equal(await page.getByText('p/model-24',{exact:true}).count(),1);
+  assert.equal(await page.getByText('p/model-0',{exact:true}).count(),1);
   await page.getByRole('searchbox').fill('model-24');
   await nav.getByText('1–1 of 1 model').waitFor();
   assert.equal(await page.getByText('1 model',{exact:true}).count(),1);

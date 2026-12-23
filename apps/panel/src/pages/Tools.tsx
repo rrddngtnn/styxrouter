@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useRef, useState } from "react";
@@ -465,6 +467,11 @@ export function Tools() {
   const hasRealKey = key.trim().length > 0;
   const shownKey = hasRealKey ? key.trim() : "YOUR_STYX_KEY";
   const shownModel = model.trim() || defaultModel;
+  const lookup = modelLookup(new Map(catalog.flatMap(m => m.name ? [[m.id, m.name] as const] : [])));
+  const describe = (id: string) => {
+    const name = lookup(id);
+    return name && name !== id ? `${name} (${id})` : id;
+  };
 
   async function makeKey() {
     if (keyUncertain) return;
@@ -495,7 +502,7 @@ export function Tools() {
     const accepted = await confirmation.confirm({
       title: tr("Send real router request?"),
       description: tr("Usage may incur real charges. This does not certify the native client."),
-      resource: `POST ${target} · ${shownModel}`,
+      resource: `POST ${target} · ${describe(shownModel)}`,
       action: tr("Send request"), danger: true,
     });
     reviewing.current = false;
@@ -597,7 +604,7 @@ export function Tools() {
 
           <div className="tools-field">
             <ModelPicker
-              label={defaultModel ? tr("Target model (default: {0})", {0: defaultModel}) : tr("Target model")}
+              label={defaultModel ? tr("Target model (default: {0})", {0: describe(defaultModel)}) : tr("Target model")}
               value={model}
               onChange={setModel}
               catalog={catalog}
@@ -621,7 +628,7 @@ export function Tools() {
               <code className="provider-id">
                 {probeResult.status ? `HTTP ${probeResult.status}` : "NETWORK"} · {probeResult.latencyMs}ms
               </code>
-              <code className="provider-id">{shownModel}</code>
+              <ModelName id={shownModel} name={lookup(shownModel)} />
             </div>
             <button type="button" className="btn-ghost" onClick={() => setProbeResult(null)}>{tr("Dismiss")}</button>
           </div>

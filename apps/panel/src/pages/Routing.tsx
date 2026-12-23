@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { ReadFreshness } from "../components/OperationalUI";
 import { useTranslator } from "../lib/useTranslator.ts";
@@ -20,9 +22,10 @@ import { useFetch } from "../lib/useFetch.ts";
 
 type Step = string | { id?: string; model?: string; comboName?: string; name?: string; [k: string]: unknown };
 
+const stepId = (s: Step) => typeof s === "string" ? s : String(s.model ?? s.comboName ?? s.name ?? s.id ?? "step");
 const stepLabel = (s: Step) => {
   if (typeof s === "string") return s;
-  const base = String(s.model ?? s.comboName ?? s.name ?? s.id ?? "step");
+  const base = stepId(s);
   const tags = Array.isArray(s.tags) && s.tags.length > 0 ? ` [${s.tags.join(", ")}]` : "";
   return `${base}${tags}`;
 };
@@ -80,6 +83,7 @@ export function Routing() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [models, setModels] = useState("");
+  const lookup = modelLookup(useModelNames());
   const [addedModel, setAddedModel] = useState("");
   const [editing, setEditing] = useState<ComboRow | null>(null);
   const [dryRunResult, setDryRunResult] = useState<DryRunSimulationResult | null>(null);
@@ -90,7 +94,9 @@ export function Routing() {
   const { busy, error, run, confirmationDialog } = useAction(state.reload);
   const locked = busy !== null || bulkBusy || state.status !== "ok" || state.stale || state.pending;
 
-  const shown = filterCombos(rows, search);
+  const matches = new Set(filterCombos(rows, search));
+  const needle = search.trim().toLowerCase();
+  const shown = rows.filter(r => matches.has(r) || r.models?.some(s => lookup(stepId(s))?.toLowerCase().includes(needle)));
   const selectedIds = visibleSelectedIds(shown, selected);
 
   async function bulkAction(action: "enable" | "disable" | "delete") {
@@ -252,6 +258,11 @@ export function Routing() {
               required
             />
           </label>
+          {models.split("\n").map((line, i) => {
+            const id = line.trim();
+            const name = lookup(id);
+            return name && name !== id ? <ModelName key={i} id={id} name={name} /> : null;
+          })}
           {error && <p className="bad">{error}</p>}
           <div className="row-actions">
             <button type="submit" className="btn-add" disabled={busy !== null || !name.trim() || !models.trim()}>
@@ -274,7 +285,7 @@ export function Routing() {
         maxWidth="560px"
       >
         {editing && (
-          <StepsEditor
+          <StepsEditor lookup={lookup}
             row={editing}
             onSaved={() => {
               toast.success(`Updated combo “${editing.name}”`);
@@ -375,7 +386,9 @@ export function Routing() {
                   <td>
                     <span className="tab-count">{r.steps ?? 0} steps</span>{" "}
                     <span className="muted" style={{ fontSize: 14 }}>
-                      {(r.models ?? []).slice(0, 3).map(stepLabel).join(" → ")}
+                      {(r.models ?? []).slice(0, 3).map((s, i) => (
+                        <span key={i}>{i > 0 && " → "}<ModelName id={stepLabel(s)} name={lookup(stepId(s))} /></span>
+                      ))}
                       {(r.models?.length ?? 0) > 3 ? " …" : ""}
                     </span>
                   </td>
@@ -449,7 +462,7 @@ export function Routing() {
                 <strong className="ok">{tr("Selected winner")}</strong>
                 <div style={{ marginTop: 4, fontSize: 14 }}>
                   {tr("Step")} #{dryRunResult.winner.stepIndex}:{" "}
-                  <code>{dryRunResult.winner.provider}/{dryRunResult.winner.model}</code> →{" "}
+                  <ModelName id={`${dryRunResult.winner.provider}/${dryRunResult.winner.model}`} name={lookup(dryRunResult.winner.model, dryRunResult.winner.provider)} /> →{" "}
                   <strong>{dryRunResult.winner.accountName ?? dryRunResult.winner.accountId.slice(0, 8)}</strong>
                 </div>
               </div>
@@ -467,7 +480,7 @@ export function Routing() {
                 <div key={s.stepIndex} className="card" style={{ padding: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
                     <strong>
-                      {tr("Step")} #{s.stepIndex}: <code>{s.rawTarget}</code>
+                      {tr("Step")} #{s.stepIndex}: <ModelName id={s.rawTarget} name={lookup(s.model, s.provider) ?? lookup(s.rawTarget)} />
                     </strong>
                     <span className={s.eligibleCount > 0 ? "ok" : "bad"}>
                       {s.eligibleCount} {tr("eligible")} / {s.candidates.length} {tr("total")}
@@ -506,7 +519,7 @@ export function Routing() {
   );
 }
 
-function StepsEditor({ row, onSaved, onClose }: { row: ComboRow; onSaved: () => void; onClose: () => void }) {
+function StepsEditor({ lookup, row, onSaved, onClose }: { lookup: ReturnType<typeof modelLookup>; row: ComboRow; onSaved: () => void; onClose: () => void }) {
   const tr = useTranslator();
   const { t } = usePreferences();
   const [steps, setSteps] = useState<Step[]>(row.models ?? []);
@@ -542,7 +555,7 @@ function StepsEditor({ row, onSaved, onClose }: { row: ComboRow; onSaved: () => 
       <ol className="step-list">
         {steps.map((s, i) => (
           <li key={`${i}-${stepLabel(s)}`}>
-            <code>{stepLabel(s)}</code>
+            <ModelName id={stepLabel(s)} name={lookup(stepId(s))} />
             <span className="row-actions">
               <button type="button" className="btn-ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={tr("Move step up")}>
                 ↑

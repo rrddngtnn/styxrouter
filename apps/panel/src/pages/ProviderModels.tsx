@@ -6,8 +6,25 @@ import { useFetch } from "../lib/useFetch.ts";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { Modal } from "../lib/actions.tsx";
 import { ModelEditor } from "./Models.tsx";
+import { ModelName } from "../components/ModelName.tsx";
+import { compareModelNames, effortRange, withoutProvider } from "../lib/model-names.ts";
 
-interface Row { manualOverlay?: Record<string, unknown> | null; id: string; name?: string; displayName?: string; modelName?: string; origin: string; apiFormat?: string; type?: string; context_length?: number | null; inputTokenLimit?: number | null; outputTokenLimit?: number | null; supportsVision?: boolean | null; capabilities?: { vision?: boolean; tool_calling?: boolean; thinking?: boolean; reasoning?: boolean } }
+interface Row { manualOverlay?: Record<string, unknown> | null; id: string; name?: string; displayName?: string; modelName?: string; origin: string; apiFormat?: string; type?: string; context_length?: number | null; inputTokenLimit?: number | null; outputTokenLimit?: number | null; supportsVision?: boolean | null; baseLocalId?: string; fixedEffort?: string; capabilities?: { effort_tiers?: string[]; vision?: boolean; tool_calling?: boolean; thinking?: boolean; reasoning?: boolean } }
+const rowName = (row: Row) => row.displayName ? withoutProvider(row.displayName) : row.name ?? row.modelName ?? row.id;
+export function providerModelGroups(rows: Row[], search: string) {
+  const groups = new Map(rows.map(row => [row.id, { row, aliases: [] as Row[] }]));
+  for (const row of rows) {
+    const base = row.baseLocalId && groups.get(row.baseLocalId);
+    if (base && base.row !== row && row.fixedEffort && !row.manualOverlay && (row.origin === "built-in" || row.origin === "generated-effort")) {
+      base.aliases.push(row);
+      groups.delete(row.id);
+    }
+  }
+  const query = search.toLowerCase();
+  const matches = (row: Row) => `${row.id} ${row.displayName ?? ""} ${row.name ?? row.modelName ?? ""}`.toLowerCase().includes(query);
+  return [...groups.values()].filter(({row, aliases}) => matches(row) || aliases.some(matches))
+    .sort((a, b) => compareModelNames(rowName(a.row), rowName(b.row)));
+}
 interface DiscoveryAccount { id: string; name: string | null; isActive: boolean; modelDiscoveryEligible?: boolean }
 interface NativeDiscoveryRow { connectionId: string; state?: string; count?: number; detectedAt?: string; error?: string }
 type DiscoveryCapability = "supported" | "may-refresh-credentials" | "unsupported";
@@ -146,7 +163,26 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
     {error && <p role="alert" className="bad">{error}</p>}
     {models.status === "loading" && <p role="status">{tr("Loading models")}</p>}
     {models.status === "error" && <p role="alert">{tr("Could not load models")} <button type="button" className="btn-ghost" onClick={models.reload}>{tr("Retry")}</button></p>}
-    {models.status === "ok" && <ul className="provider-model-list">{models.data.models.filter(row=>`${row.id} ${row.displayName ?? ""} ${row.name ?? row.modelName ?? ""}`.toLowerCase().includes(search.toLowerCase())).map(row=><li key={row.id} data-model-id={row.id}><div><strong>{row.displayName ?? row.name ?? row.modelName ?? row.id}</strong> <code>{row.id}</code> <span>{tr(row.origin)}</span>{row.apiFormat && <span> · {row.apiFormat}</span>}{row.type && <span> · {row.type}</span>}{row.context_length != null && <span> · {row.context_length.toLocaleString()}</span>}{row.capabilities?.vision && <span> · {tr("Vision")}</span>}{row.capabilities?.tool_calling && <span> · {tr("Tools")}</span>}{(row.capabilities?.thinking || row.capabilities?.reasoning) && <span> · {tr("Reasoning")}</span>}{row.manualOverlay && <p className="muted">{tr("A legacy manual record also exists for this model. It may affect catalog metadata; this row cannot be edited or deleted here.")}</p>}</div><div className="row-actions"><button type="button" className="btn-ghost" disabled={busy} onClick={()=>configure(row)}>{tr("Configure")}</button>{(!row.type || row.type === "chat") && models.data.prefix && <button type="button" className="btn-ghost" onClick={()=>{setProbe(row);setProbeResult("");}}>{tr("Test model")}</button>}{row.origin === "manual" && <><button type="button" className="btn-ghost" disabled={busy} onClick={()=>edit(row)}>{tr("Edit")}</button><button type="button" className="btn-danger" disabled={busy} onClick={()=>remove(row)}>{tr("Delete")}</button></>}</div></li>)}</ul>}
+    {models.status === "ok" && <ul className="provider-model-list">{providerModelGroups(models.data.models, search).map(({row, aliases}) => {
+      const renderModel = (item: Row) => <div className="provider-model-row" key={item.id} data-model-id={item.id}>
+        <div><ModelName id={item.id} name={rowName(item)} />
+          <div className="muted">{tr(item.origin.endsWith("-registry") ? "built-in" : item.origin)}
+            {item.apiFormat && <> · {item.apiFormat}</>}{item.type && <> · {item.type}</>}
+            {item.context_length != null && <> · {item.context_length.toLocaleString()}</>}
+            {item.capabilities?.vision && <> · {tr("Vision")}</>}{item.capabilities?.tool_calling && <> · {tr("Tools")}</>}
+            {(item.capabilities?.thinking || item.capabilities?.reasoning) && <> · {tr("Reasoning")}</>}
+          </div>
+          {item.manualOverlay && <p className="muted">{tr("A legacy manual record also exists for this model. It may affect catalog metadata; this row cannot be edited or deleted here.")}</p>}
+        </div>
+        <span>{tr("Effort")}: {!item.type || item.type === "chat" || item.type === "text" ? item.fixedEffort ?? effortRange(item.capabilities?.effort_tiers) : "—"}</span>
+        <div className="row-actions">
+          <button type="button" className="btn-ghost" disabled={busy} onClick={()=>configure(item)}>{tr("Configure")}</button>
+          {(!item.type || item.type === "chat") && models.data.prefix && <button type="button" className="btn-ghost" onClick={()=>{setProbe(item);setProbeResult("");}}>{tr("Test model")}</button>}
+          {item.origin === "manual" && <><button type="button" className="btn-ghost" disabled={busy} onClick={()=>edit(item)}>{tr("Edit")}</button><button type="button" className="btn-danger" disabled={busy} onClick={()=>remove(item)}>{tr("Delete")}</button></>}
+        </div>
+      </div>;
+      return <li key={row.id}>{renderModel(row)}{aliases.length > 0 && <details><summary>{tr("Effort aliases")} ({aliases.length})</summary>{aliases.map(renderModel)}</details>}</li>;
+    })}</ul>}
     <Modal open={editing !== null} onOpenChange={open=>{if(!open&&!busy)setEditing(null);}} title={tr(editing === "new" ? "Add model" : "Edit model")}>
       <form className="stack-form" onSubmit={save}><label>{tr("Model ID")}<input value={id} onChange={e=>setId(e.target.value)} disabled={editing !== "new" || busy} required maxLength={200} /></label><label>{tr("Display name")}<input value={name} onChange={e=>setName(e.target.value)} required={editing !== "new"} maxLength={200} /></label><label>{tr("Input token limit")}<input type="number" min="1" step="1" value={inputLimit} onChange={e=>setInputLimit(e.target.value)} disabled={busy} /></label><label>{tr("Output token limit")}<input type="number" min="1" step="1" value={outputLimit} onChange={e=>setOutputLimit(e.target.value)} disabled={busy} /></label><label>{tr("Vision support")}<select value={vision} onChange={e=>setVision(e.target.value)} disabled={busy}><option value="">{tr("Default")}</option><option value="true">{tr("Yes")}</option><option value="false">{tr("No")}</option></select></label>{error && <p role="alert">{error}</p>}<button className="btn-add" disabled={busy}>{tr("Save model")}</button></form>
     </Modal>

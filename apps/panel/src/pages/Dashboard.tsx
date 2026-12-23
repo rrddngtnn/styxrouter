@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -14,12 +16,13 @@ import { TrafficGraph, type ChartMetric } from "./dashboard-traffic.tsx";
 import "./dashboard.css";
 
 type State<T> = { status: string; data?: T | null; error?: Error | null; stale?: boolean; pending?: boolean };
-interface Log { id: string; timestamp: string; model?: string; status?: number; duration?: number; error?: string | null }
+interface Log { id: string; timestamp: string; model?: string; provider?: string; status?: number; duration?: number; error?: string | null }
 interface Props {
   range: string; onRange: (range: string) => void; now: number;
   health: State<{ ok: boolean; uptime_seconds?: number }>; stats: State<Analytics>;
   conns: State<{ connections?: Connection[] }>; provs: State<{ providers?: ProviderInfo[] }>;
   nodes?: State<{ nodes?: { id: string; name: string; prefix: string | null }[] }>;
+  modelNames?: ReadonlyMap<string, string>;
   logs: State<Log[]>;
   onRefresh?: () => void;
 }
@@ -28,6 +31,7 @@ function statusMessage(state: State<unknown>) {
   return state.status === "error" ? <p role="alert" className="bad">{state.error?.message ?? tr("Data unavailable")}</p> : <p className="muted" role="status">{tr("Loading…")}</p>;
 }
 export function Dashboard() {
+  const modelNames = useModelNames();
   const [range, setRange] = useState("7d");
   const health = useFetch<{ ok: boolean; uptime_seconds?: number }>("/api/health/ping");
   const stats = useFetch<Analytics>(`/api/usage/analytics?range=${range}`);
@@ -43,9 +47,9 @@ export function Dashboard() {
     nodes.reload();
     logs.reload();
   };
-  return <DashboardView range={range} onRange={setRange} now={useNow(30000)} health={health} stats={stats} conns={conns} provs={provs} nodes={nodes} logs={logs} onRefresh={refreshAll} />;
+  return <DashboardView modelNames={modelNames} range={range} onRange={setRange} now={useNow(30000)} health={health} stats={stats} conns={conns} provs={provs} nodes={nodes} logs={logs} onRefresh={refreshAll} />;
 }
-export function DashboardView({ range, onRange, now, health, stats, conns, provs, nodes, logs, onRefresh }: Props) {
+export function DashboardView({ range, onRange, now, health, stats, conns, provs, nodes, logs, modelNames, onRefresh }: Props) {
   const tr = useTranslator();
   const [metric, setMetric] = useState<ChartMetric>("requests");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -59,6 +63,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
   const pools = providerHealth(accounts, names, now);
   const problems = accounts.map(account => ({ account, reason: accountProblem(account, now) })).filter(p => p.reason);
   const summary = stats.status === "ok" ? stats.data?.summary : null;
+  const lookup = modelLookup(modelNames ?? new Map(), nodes?.data?.nodes);
   const topModels = stats.status === "ok" ? (stats.data?.byModel ?? []).slice(0, 6) : [];
   const maxModelReqs = Math.max(1, ...topModels.map(m => m.requests));
 
@@ -187,7 +192,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
               <li key={log.id}>
                 <div className="section-head" style={{ marginBottom: 0 }}>
                   <Link to={`/activity?q=${encodeURIComponent(log.model ?? "")}`} style={{ textDecoration: "none" }}>
-                    <code>{log.model ?? tr("Unknown model")}</code>
+                    <ModelName id={log.model ?? tr("Unknown model")} name={lookup(log.model ?? "", log.provider)} />
                   </Link>
                   <Link className={log.status && log.status >= 400 ? "bad" : "ok"} to={log.status && log.status >= 400 ? "/activity?errors=true" : "/activity"}>
                     {log.status ?? "—"}
@@ -204,13 +209,13 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
         <div className="section-head"><h2>{tr("Top models ·")} {range}</h2><Link to="/models">{tr("Catalog →")}</Link></div>
         {stats.status !== "ok" ? statusMessage(stats) : topModels.length ? (
           <ul className="dashboard-list">
-            {topModels.map(m => {
+            {topModels.map((m: Analytics["byModel"][number] & { rawModel?: string }) => {
               const widthPct = Math.max(4, Math.round((m.requests / maxModelReqs) * 100));
               return (
                 <li key={`${m.provider}-${m.model}`}>
                   <div className="section-head" style={{ marginBottom: 2 }}>
                     <Link to={`/activity?q=${encodeURIComponent(m.model)}`} style={{ textDecoration: "none" }}>
-                      <code>{m.model}</code>
+                      <ModelName id={m.model} name={lookup(m.rawModel || m.model, m.provider)} />
                     </Link>
                     <small>{int(m.requests)} req · {num(m.totalTokens)} tok</small>
                   </div>

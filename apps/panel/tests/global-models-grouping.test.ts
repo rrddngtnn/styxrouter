@@ -12,7 +12,7 @@ test('canonical routing identity separates providers even when upstream owner is
   const identity = (row: typeof rows[number]) => catalogProviderIdentity(row, known);
   expect(rows.map(identity)).toEqual(['codex', 'codex', 'openai', 'custom']);
   expect(groupCatalogModels(rows, rows, identity).map(g => g.rows.map(r => r.id))).toEqual([
-    ['codex/gpt-x', 'codex/gpt-x-high'], ['openai/gpt-x'], ['custom/vendor/gpt-x'],
+    ['codex/gpt-x', 'codex/gpt-x-high'], ['custom/vendor/gpt-x'], ['openai/gpt-x'],
   ]);
 });
 
@@ -27,7 +27,24 @@ test('groups only resolvable provider-local ancestry and preserves every catalog
   ];
   const groups = groupCatalogModels(rows, rows);
   expect(groups.map(g => g.rows.map(r => r.id))).toEqual([
-    ['p/base', 'p/variant', 'p/other'], ['q/base'], ['q/orphan'], ['q/base-high'],
+    ['p/base', 'p/variant', 'p/other'], ['q/base'], ['q/base-high'], ['q/orphan'],
   ]);
   expect(groups.flatMap(g => g.rows).map(r => r.id).sort()).toEqual(rows.map(r => r.id).sort());
+});
+
+test('uses declared effort and inventory bases, preserving literal suffixes and alias-only searches', () => {
+  const rows = [
+    { id: 'p/new-high', owned_by: 'p', capabilities: { fixed_effort: 'high' } },
+    { id: 'no-think/p/new', owned_by: 'p' },
+    { id: 'p/old', owned_by: 'p', name: 'GPT-5.9 (P)' },
+    { id: 'p/new', owned_by: 'p', name: 'GPT-5.10 (P)' },
+    { id: 'p/qwen3.7', owned_by: 'p', name: 'Qwen 3.7 (P)' },
+    { id: 'p/qwen3.7-max', owned_by: 'p', name: 'Qwen 3.7 Max (P)' },
+    { id: 'p/wire', owned_by: 'p', baseLocalId: 'old' },
+    { id: 'no-think/p/new-high', owned_by: 'p' },
+  ];
+  expect(groupCatalogModels(rows, rows).map(g => g.rows.map(r => r.id))).toEqual([
+    ['p/new', 'p/new-high', 'no-think/p/new', 'no-think/p/new-high'], ['p/old', 'p/wire'], ['p/qwen3.7'], ['p/qwen3.7-max'],
+  ]);
+  expect(groupCatalogModels(rows, rows.slice(0, 1))[0].rows.map(r => r.id)).toEqual(['p/new', 'p/new-high']);
 });

@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import {useConfirmation} from '../components/ConfirmationDialog';
 import {canRedeemCredit,redemptionOutcome} from '../lib/banked-reset';
 import {creditIdentity,beginCreditAttempt,readCreditAttempts,settleCreditAttempt} from '../lib/banked-reset-ledger';
@@ -125,6 +127,7 @@ export function Quota() {
   const state = useFetch<{ providers?: QuotaRow[] }>(`/api/usage/quota${tag ? `?tag=${encodeURIComponent(tag)}` : ""}`);
   const provs = useFetch<{ providers?: ProviderInfo[] }>("/api/providers");
   const nodes = useFetch<{ nodes?: NodeInfo[] }>("/api/provider-nodes");
+  const lookup = modelLookup(useModelNames(), nodes.data?.nodes);
   const [live, setLive] = useState<Record<string, Live>>({});
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncSummary, setSyncSummary] = useState<string | null>(null);
@@ -357,7 +360,7 @@ export function Quota() {
       {state.status === "loading" && <p>{tr("Loading...")}</p>}
       {state.status === "error" && <p className="bad">{state.error.message}</p>}
       {state.status === "ok" && !state.data.providers?.length && <p className="muted">{tag ? tr("No matching accounts.") : tr("No accounts connected.")}</p>}
-      {state.status === "ok" && <QuotaBrowser rows={state.data.providers ?? []} names={names} live={live} syncingAll={syncingAll} onRefresh={refresh} onCheckGroup={checkGroup} selectedProvider={selectedProvider} onSelectProvider={setSelectedProvider} onOpenResetCredits={openResetCredits} />}
+      {state.status === "ok" && <QuotaBrowser lookup={lookup} rows={state.data.providers ?? []} names={names} live={live} syncingAll={syncingAll} onRefresh={refresh} onCheckGroup={checkGroup} selectedProvider={selectedProvider} onSelectProvider={setSelectedProvider} onOpenResetCredits={openResetCredits} />}
       </section>
       <section id="quota-panel-pools" role="tabpanel" aria-labelledby="quota-tab-pools" hidden={view !== "pools"}>
         <QuotaPoolsSection active={view === "pools"} onCount={setPoolCountValue} onDirty={setPoolDirty} />
@@ -618,9 +621,10 @@ export function quotaPage(rows: QuotaRow[], search: string, requestedPage: numbe
   return { rows: filtered.slice((page - 1) * size, page * size), total, pages, page };
 }
 
-export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
+export function QuotaBrowser({ lookup, rows, names, now = Date.now(), live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
   rows: QuotaRow[]; names: Map<string, string>; now?: number; live: Record<string, Live>; syncingAll: boolean;
   onRefresh: (id: string) => void; onCheckGroup: (rows: QuotaRow[]) => void;
+  lookup?: ReturnType<typeof modelLookup>;
   selectedProvider?: string; onSelectProvider?: (provider: string) => void;
   onOpenResetCredits?: (row: QuotaRow) => void;
 }) {
@@ -668,6 +672,10 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
       {result.rows.map(row => {
         const status = live[row.connectionId];
         const response = asRecord(status?.data);
+        const renderModels = (ids: string[]) => ids.map((id, i) => {
+          const name = lookup?.(id, row.provider);
+          return <span key={i}>{i > 0 && ", "}{name ? <ModelName id={id} name={name} /> : id}</span>;
+        });
         const rawLive = status?.data !== undefined ? toWindows(row.provider, status.data) : [];
         const fresh: QuotaWindow[] = rawLive.map(w => ({ ...w, fetchedAt: response?._stale === true ? null : status?.checkedAt ?? null, stale: response?._stale === true }));
         const baseline = mergeWindows(status?.previousWindows ?? [], row.windows ?? []);
@@ -695,7 +703,7 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
             <div className="quota-window-head"><span>{w.used != null && w.total != null ? tr("{0} used", {0: fmtUsedLimit(w)}) : fmtUsedLimit(w)}</span><span>{tr("Reset")}: {reset.kind === "unknown" ? tr(reset.label) : reset.label}</span></div>
             <small className="muted">{stale || w.stale || (!cachedNewer && fresh.length > 0 && !isFresh) ? tr("Stale") : isFresh ? tr("Fresh") : tr("Cached")} · {w.fetchedAt ? `${tr("Updated")}: ${when(w.fetchedAt)}` : tr("Time unknown")}</small>
             {reset.kind === "past" && <small className="muted">{tr("Reset time elapsed; check provider to verify allowance.")}</small>}
-            {!!w.models?.length && <details><summary>{tr("Models (")}{w.models.length})</summary>{w.models.join(", ")}</details>}
+            {!!w.models?.length && <details><summary>{tr("Models (")}{w.models.length})</summary>{renderModels(w.models)}</details>}
           </section>;
         };
         return <article className="quota-account" key={row.connectionId}>
@@ -722,13 +730,13 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
           {row.provider === "codebuddy-cn" && <>
             <div>{tr("Credit")}: {tr(row.creditStatus === "observed" ? (stale ? "Stale" : "Observed") : row.creditStatus === "stale" ? "Stale" : "Unknown")}</div>
             {row.accountCooldownUntil && <div>{tr("Account cooldown")}: {when(row.accountCooldownUntil)}</div>}
-            {!!row.modelCooldowns?.length && <details className="quota-more quota-cooldowns"><summary>{tr("Model cooldowns (this process only)")} ({row.modelCooldowns.length})</summary>{row.modelCooldowns.map((lock, i) => <div key={`${lock.model}:${i}`}>{lock.model} · {lock.reason} · {when(lock.until)}</div>)}</details>}
+            {!!row.modelCooldowns?.length && <details className="quota-more quota-cooldowns"><summary>{tr("Model cooldowns (this process only)")} ({row.modelCooldowns.length})</summary>{row.modelCooldowns.map((lock, i) => <div key={`${lock.model}:${i}`}>{renderModels([lock.model])} · {lock.reason} · {when(lock.until)}</div>)}</details>}
           </>}
           <p className="quota-fetched muted">{stale ? tr("Stale") : fresh.length && !cachedNewer ? tr("Freshly checked") : tr("Cached")} · {fetched ? `${tr("Updated")}: ${when(fetched)}` : tr("Never synced")}</p>
           {warning && <p className="bad" role="status">{warning}</p>}
           {!!unreported.length && <>
-            <p className="muted">{tr("Quota not provided")}: {unreported.slice(0, 4).join(", ")} · {tr("Catalog only; not proof of availability")}</p>
-            {unreported.length > 4 && <details className="quota-more"><summary>{tr("Quota not provided")} ({unreported.length - 4})</summary><p className="muted">{unreported.slice(4).join(", ")}</p></details>}
+            <p className="muted">{tr("Quota not provided")}: {renderModels(unreported.slice(0, 4))} · {tr("Catalog only; not proof of availability")}</p>
+            {unreported.length > 4 && <details className="quota-more"><summary>{tr("Quota not provided")} ({unreported.length - 4})</summary><p className="muted">{renderModels(unreported.slice(4))}</p></details>}
           </>}
           {row.quotaSupported === false ? <p className="muted">{tr("Upstream quota API unavailable")}</p> : windows.length === 0 ? <p className="muted">{row.fetchedAt ? tr("Quota unavailable") : tr("Not synced yet")}</p> : <>
             {windows.slice(0, 3).map(renderWindow)}

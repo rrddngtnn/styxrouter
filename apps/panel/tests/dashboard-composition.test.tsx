@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { DashboardView } from "../src/pages/Dashboard.tsx";
+import { modelLookup } from "../src/pages/Usage.tsx";
 const loading = { status: "loading" as const, data: null, error: null };
 const ok = <T,>(data: T) => ({ status: "ok" as const, data, error: null });
 
@@ -12,6 +13,21 @@ test("dashboard renders configured provider conditions and real activity metadat
   expect(html).toContain('actual-model');
   expect(html).toContain('503');
   expect(html).not.toContain('all healthy');
+});
+
+test("dashboard keeps activity links on logged IDs while resolving node and registry names", () => {
+  const modelNames = new Map([["custom/vendor/m", "Custom model"], ["codex/m", "Registry model"]]);
+  const nodes = [{ id: "node-1", prefix: "custom", name: "Node" }];
+  const lookup = modelLookup(modelNames, nodes);
+  expect(lookup("cx/m", "codex")).toBe("Registry model");
+  expect(lookup("m", "cx")).toBe("Registry model");
+  expect(lookup("codex/m", "node-1")).toBeUndefined();
+  const html = renderToStaticMarkup(<MemoryRouter><DashboardView range="7d" onRange={() => {}} now={0}
+    health={loading} stats={loading} conns={loading} provs={loading} nodes={ok({ nodes })} modelNames={modelNames}
+    logs={ok([{ id: "request", timestamp: "2026-10-20T00:00:00Z", provider: "node-1", model: "vendor/m" }])} /></MemoryRouter>);
+  expect(html).toContain("Custom model");
+  expect(html).toContain("<code>vendor/m</code>");
+  expect(html).toContain("/activity?q=vendor%2Fm");
 });
 
 test("dashboard reports fetch failures rather than empty success", () => {
