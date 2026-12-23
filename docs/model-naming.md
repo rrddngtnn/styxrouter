@@ -126,6 +126,13 @@ not promise a suffixed ID for each value: aliases are listed only where the rout
 the suffix (Codex, Claude, GLM, OpenCode, Antigravity, and models with provider-declared
 tiers). A suffix alone is not proof of an alias; `qwen3.7-max` is a model name.
 
+Once an account catalog is synced, models it does not list are omitted unless the
+provider declares that catalog partial: the router would reject them.
+
+Claude effort aliases are `low`, `medium`, `high`, plus `xhigh` and `max` where the model
+supports them. `max` is listed only for direct Claude providers. A synced base model is
+enough for its aliases to route.
+
 ## 3. Effort variants (Codex)
 
 Codex supports reasoning-effort suffixes on the base model ID:

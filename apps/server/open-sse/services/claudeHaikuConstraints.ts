@@ -1,10 +1,15 @@
 type JsonRecord = Record<string, unknown>;
 
 // Models that reject `thinking.type:"adaptive"` and `output_config.effort` —
-// today, all Claude Haiku-tier models (4.5 / 3.5 / dated and aliased). Adaptive
+// Claude Haiku up to 4.5 (4.5 / 3.5 / dated and aliased). Adaptive
 // thinking + the effort knob landed on Sonnet 4.6 / Opus 4.5+ only; sending
 // either on Haiku is a hard 400 from the Messages API.
-const HAIKU_CONSTRAINT_PATTERN = /haiku/i;
+const HAIKU_CONSTRAINT_PATTERN = /haiku(?![-.]?5)/i;
+
+/** Haiku before 5.5: no adaptive thinking and no `output_config.effort`. */
+export function isLegacyHaiku(modelId: string): boolean {
+  return HAIKU_CONSTRAINT_PATTERN.test(modelId);
+}
 
 // Default budget when collapsing `thinking.type:"adaptive"` to a manual shape
 // on Haiku. Mirrors the upstream 9router decision (`claude.js`, commit
@@ -18,7 +23,7 @@ function asRecord(value: unknown): JsonRecord | null {
 
 function modelRejectsAdaptiveAndEffort(modelId: string | null | undefined): boolean {
   if (typeof modelId !== "string" || modelId.length === 0) return false;
-  return HAIKU_CONSTRAINT_PATTERN.test(modelId);
+  return isLegacyHaiku(modelId);
 }
 
 /**

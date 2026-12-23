@@ -12,7 +12,7 @@
  * optional log line are returned for the handler to apply.
  */
 
-import { splitClaudeEffortSuffix } from "../../config/providerModels.ts";
+import { splitClaudeEffortSuffix, supportsClaudeMaxEffort } from "../../config/providerModels.ts";
 import { isClaudeCodeCompatibleProvider } from "../../services/claudeCodeCompatible.ts";
 import { FORMATS } from "../../translator/formats.ts";
 import { isKnownClaudeEffortBaseModel } from "../../utils/claudeEffortVariants.ts";
@@ -52,8 +52,13 @@ export function applyClaudeEffortVariant(opts: {
       if (body && typeof body === "object" && !Array.isArray(body)) {
         const claudeBody = body as Record<string, unknown>;
         claudeBody.model = baseModel;
-        if (sourceFormat !== FORMATS.CLAUDE && !hasExplicitClaudeEffort(claudeBody)) {
-          claudeBody.reasoning_effort = effort;
+        if (!hasExplicitClaudeEffort(claudeBody)) {
+          if (sourceFormat !== FORMATS.CLAUDE) {
+            claudeBody.reasoning_effort = effort;
+          } else if (isDirectClaudeLane && supportsClaudeMaxEffort(baseModel)) {
+            // Messages bodies carry effort here; older models reject the field.
+            claudeBody.output_config = { ...(claudeBody.output_config as object), effort };
+          }
         }
       }
       log = `Claude effort variant: stripped "-${effort}" → ${baseModel} (reasoning_effort=${effort})`;

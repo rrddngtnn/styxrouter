@@ -227,18 +227,27 @@ export function getModelTimeoutMs(aliasOrId: string, modelId: string): number | 
 }
 
 const CLAUDE_MODEL_PATTERN = /(?:^|[\/._-])claude(?:[._-]|$)/;
-const CLAUDE_MAX_EFFORT_UNSUPPORTED_FAMILY_PATTERNS = [/(?:^|[\/._-])haiku(?:[._-]|$)/] as const;
 const ANTHROPIC_COMPATIBLE_PREFIX = "anthropic-compatible-";
 
+/** `max` exists on Opus/Sonnet 4.6 and every 4.7+ model, including Haiku 5.5. */
 export function supportsClaudeMaxEffort(modelId: string | null | undefined): boolean {
   if (typeof modelId !== "string" || modelId.length === 0) return false;
   const normalized = modelId.toLowerCase();
-  const claudeMatch = normalized.match(CLAUDE_MODEL_PATTERN);
-  if (!claudeMatch) return false;
-  const claudeScopedId = normalized.slice(claudeMatch.index ?? 0);
-  return !CLAUDE_MAX_EFFORT_UNSUPPORTED_FAMILY_PATTERNS.some((pattern) =>
-    pattern.test(claudeScopedId)
+  if (!CLAUDE_MODEL_PATTERN.test(normalized)) return false;
+  const version = /claude-(opus|sonnet|haiku|fable|mythos)-(\d)(?!\d)(?:[-.](\d{1,2})(?!\d))?/.exec(
+    normalized
   );
+  if (!version) return !/haiku|claude-3/.test(normalized);
+  const [, family, major, minor] = version;
+  if (Number(major) >= 5) return true;
+  return family !== "haiku" && Number(major) === 4 && Number(minor ?? 0) >= 6;
+}
+
+const DIRECT_CLAUDE_PROVIDERS = new Set(["claude", "cc", "anthropic"]);
+
+/** Providers that forward Claude's `max` to Anthropic unchanged. */
+export function isDirectClaudeEffortProvider(providerId: string): boolean {
+  return DIRECT_CLAUDE_PROVIDERS.has(providerId) || providerId.startsWith("anthropic-compatible-cc-");
 }
 
 // Reasoning-effort suffixes the Claude/Claude-Code model picker appends to a base

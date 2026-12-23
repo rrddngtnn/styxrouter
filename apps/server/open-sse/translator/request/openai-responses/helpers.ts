@@ -1,6 +1,7 @@
 // Pure shared primitives for the OpenAI Responses <-> Chat Completions request
 // translators. Extracted verbatim from openai-responses.ts (no host imports).
 
+import { supportsClaudeMaxEffort } from "../../../config/providerModels.ts";
 import { getCodexDefaultEffortTiers } from "../../../executors/codex/reasoningSuffix.ts";
 
 export type JsonRecord = Record<string, unknown>;
@@ -62,6 +63,10 @@ function supportsNativeMaxReasoningEffort(model: unknown): boolean {
     .trim()
     .toLowerCase()
     .replace(/^(?:codex|cx)\//, "");
+  // Claude's `max` is its own tier above `xhigh`, so it must survive the Responses API too.
+  if (/^(?:(?:claude|cc|anthropic)\/)?claude-/.test(toString(model).trim().toLowerCase())) {
+    return supportsClaudeMaxEffort(normalizedModel);
+  }
   return (
     CODEX_GPT_5_6_MODEL_PATTERN.test(normalizedModel) ||
     getCodexDefaultEffortTiers(normalizedModel).includes("max") ||

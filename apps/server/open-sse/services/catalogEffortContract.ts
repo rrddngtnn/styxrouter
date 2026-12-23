@@ -18,7 +18,11 @@
  */
 import { getModelSpec } from "@/shared/constants/modelSpecs";
 import { getRegistryEntry } from "../config/providerRegistry.ts";
-import { supportsXHighEffort } from "../config/providerModels.ts";
+import {
+  isDirectClaudeEffortProvider,
+  supportsClaudeMaxEffort,
+  supportsXHighEffort,
+} from "../config/providerModels.ts";
 import {
   filterCodexEffortTiers,
   getCodexDefaultEffortTiers,
@@ -137,6 +141,9 @@ export function getClaudeSelectableEffortTiers(
   tiers.push(...CLAUDE_BASE_EFFORT_LEVELS);
   if (supportsXHighEffort(providerId, bareModelId)) {
     tiers.push("xhigh");
+  }
+  if (isDirectClaudeEffortProvider(providerId) && supportsClaudeMaxEffort(bareModelId)) {
+    tiers.push("max");
   }
   return tiers;
 }
