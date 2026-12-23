@@ -20,6 +20,11 @@ import { getLearnedReasoningEffortForModel } from "@styxrouter/open-sse/services
 import { REGISTRY } from "@styxrouter/open-sse/config/providerRegistry.ts";
 import { getRegisteredProviderEffortBaseModelId } from "@styxrouter/open-sse/utils/registeredEffortVariants.ts";
 import { splitCodexReasoningSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
+import { splitClaudeEffortSuffix } from "@styxrouter/open-sse/config/providerModels.ts";
+import {
+  claudeEffortLevelsFor,
+  isKnownClaudeEffortBaseModel,
+} from "@styxrouter/open-sse/utils/claudeEffortVariants.ts";
 import { resolveCompatibleRoutingNode } from "@/lib/providerNodePrefixes";
 
 export { parseModel, stripContextWindowSuffix };
@@ -372,8 +377,16 @@ async function lookupModelMeta(
     const codexSuffix = providerId === "codex" ? splitCodexReasoningSuffix(modelId) : null;
     const codexLiveBackedVariant =
       codexSuffix?.effort != null && syncedModels.some((model) => model.id === codexSuffix.baseModel);
+    // Claude effort ids are generated from the base model and stripped in chatCore, so a
+    // live catalog that lists the base also serves the levels the catalog advertises.
+    const claudeSuffix = providerId === "codex" ? null : splitClaudeEffortSuffix(modelId);
+    const claudeLiveBackedVariant =
+      claudeSuffix?.effort != null &&
+      isKnownClaudeEffortBaseModel(claudeSuffix.baseModel) &&
+      claudeEffortLevelsFor(providerId, claudeSuffix.baseModel).includes(claudeSuffix.effort) &&
+      syncedModels.some((model) => model.id === claudeSuffix.baseModel);
     const available =
-      !liveCatalog.authoritative || Boolean((providerId !== "codex" && customMatch) || syncedMatch || liveBackedEffortVariant || codexLiveBackedVariant);
+      !liveCatalog.authoritative || Boolean((providerId !== "codex" && customMatch) || syncedMatch || liveBackedEffortVariant || codexLiveBackedVariant || claudeLiveBackedVariant);
 
     const metadata = buildRuntimeModelMeta(
       customMatch,

@@ -151,7 +151,7 @@ function addApiKeyAlias(target: Set<string>, value: unknown): void {
 }
 
 function stripCodexEffortSuffix(model: string): string {
-  return model.replace(/-(?:xhigh|high|medium|low|none)$/i, "");
+  return model.replace(/-(?:xhigh|high|medium|low|none)$|(?<=claude[^/]*)-max$/i, "");
 }
 
 function getPricingModelCandidates(

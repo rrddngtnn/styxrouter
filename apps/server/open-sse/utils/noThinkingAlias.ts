@@ -28,7 +28,7 @@ type Entry = { id?: unknown; owned_by?: unknown; name?: unknown; [key: string]: 
 const modelName = (id: string) => id.split("/").at(-1)!;
 export function shouldExposeNoThinkingAlias(model: Entry): boolean {
   if (!model || typeof model.id !== "string" || !model.id || model.owned_by === "combo") return false;
-  if (isNoThinkingAlias(model.id) || /-(low|medium|high|xhigh)$/i.test(model.id)) return false;
+  if (isNoThinkingAlias(model.id) || /-(low|medium|high|xhigh)$|claude[^/]*-max$/i.test(model.id)) return false;
   const name = modelName(model.id);
   const spec = getModelSpec(name);
   return !!spec && (spec.noThinkingAlias ?? (name.toLowerCase().includes("claude") && spec.supportsThinking === true && spec.rejectsThinkingDisabled !== true));

@@ -74,6 +74,7 @@ import {
   remapToolNamesInRequest,
 } from "../services/claudeCodeToolRemapper.ts";
 import { obfuscateInBody } from "../services/claudeCodeObfuscation.ts";
+import { isLegacyHaiku } from "../services/claudeHaikuConstraints.ts";
 import { sanitizeClaudeToolSchemas } from "../translator/helpers/schemaCoercion.ts";
 import { sanitizeResponsesInputItems } from "../services/responsesInputSanitizer.ts";
 import { applySystemTransformPipeline, PROVIDER_CLAUDE } from "../services/systemTransforms.ts";
@@ -1143,7 +1144,7 @@ export class BaseExecutor {
             // Generic OpenAI-compatible clients that route through native Claude OAuth
             // must opt in with x-styx-thinking; force-injecting adaptive thinking
             // leaks non-standard reasoning replay fields back into those clients.
-            const isHaiku = typeof tb.model === "string" && tb.model.includes("haiku");
+            const isHaiku = typeof tb.model === "string" && isLegacyHaiku(tb.model);
             // #5312 RC-B: honor the operator's proxy-level Thinking-Budget mode.
             // `auto` means "strip — let the provider decide", so suppress the default
             // adaptive injection. Passthrough/no-config keeps the native Claude Code

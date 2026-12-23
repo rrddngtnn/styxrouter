@@ -277,6 +277,8 @@ function stripUpstreamNoise(
   // Remove redundant "(Vision)" badge — vision is exposed in structured capabilities.
   result = result.replace(/\s*\(\s*vision\s*\)/gi, "");
 
+  result = result.replace(/\(\s*extra(?:[\s-]+high)?\s*\)|\bextra[\s-]+high\b/gi, "XHigh");
+
   // The provider label already says "Web" for web-session providers.
   if (/-web$/i.test(provider ?? "")) result = result.replace(/\s*\(\s*web\s*\)/gi, "");
 
