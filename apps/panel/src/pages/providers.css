@@ -91,3 +91,4 @@
   .accounts .table-scroll-selection .table tr > :is(th, td):nth-child(-n+2) { position: static; }
   .accounts .account-actions button { padding-inline: 8px; }
 }
+.account-result { display: grid; gap: 2px; overflow-wrap: anywhere; }

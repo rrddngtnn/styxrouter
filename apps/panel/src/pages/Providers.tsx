@@ -1409,5 +1409,8 @@ function AccountResult({ message, provider, error }: { message: string; provider
   const { t, language } = usePreferences();
   if (!error && actionMessages.has(message)) return <span>{t(message)}</span>;
   const detail = message.replace(/^failed: /, "");
-  return <span className="bad" title={diagnosticText(detail, language)}>{errorTitle(detail, provider, language) || t("Account test failed")}</span>;
+  // Short title first, then the (secret-masked) reason: the title alone drops what the operator needs to act on.
+  const title = errorTitle(detail, provider, language) || t("Account test failed");
+  const reason = diagnosticText(detail, language)?.replace(/\s+/g, " ").slice(0, 160);
+  return <span className="bad account-result" title={diagnosticText(detail, language)}>{title}{reason && reason !== title && <small className="muted">{reason}</small>}</span>;
 }
