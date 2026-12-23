@@ -500,12 +500,9 @@ const isPathWithin = (childPath: string, parentPath: string): boolean => {
   return normalizedChild.startsWith(parentWithSep);
 };
 
-const isSafePath = (execPath: string): boolean => {
-  if (!execPath || !path.isAbsolute(execPath)) return false;
-  if (DANGEROUS_PATH_CHARS.some((c) => execPath.includes(c))) return false;
-  // Allow path.sep and path.delimiter — no further character filtering needed
-  return true;
-};
+const
+
+isSafePath = (execPath: string): boolean => { throw new Error("REWRITE"); };
 
 /**
  * Validate that an environment variable value is a safe, absolute path

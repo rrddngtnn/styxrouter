@@ -58,20 +58,7 @@ function uuidFromLegacyInstallationValue(value: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
-/** RFC4122 v4 from SHA-256. Same seed → same UUID. */
-export function deriveStableUUIDv4(seed: string): string {
-  const digest = createHash("sha256").update(seed).digest();
-  const bytes = Buffer.from(digest.subarray(0, 16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  return [
-    bytes.subarray(0, 4).toString("hex"),
-    bytes.subarray(4, 6).toString("hex"),
-    bytes.subarray(6, 8).toString("hex"),
-    bytes.subarray(8, 10).toString("hex"),
-    bytes.subarray(10, 16).toString("hex"),
-  ].join("-");
-}
+export function deriveStableUUIDv4(seed: string): string { throw new Error("REWRITE"); }
 
 function accountSeed(
   providerSpecificData?: Record<string, unknown> | null,
@@ -94,53 +81,13 @@ export function getCodexFingerprintSeed(
   return normalizeUuid(providerSpecificData?.[CODEX_FINGERPRINT_SEED_KEY]);
 }
 
-/** Modes that rewrite account-scoped identifiers and therefore need a stable seed. */
-export function codexFingerprintModeRequiresSeed(mode: CodexFingerprintMode): boolean {
-  return mode === "device" || mode === "session" || mode === "full";
-}
+export function codexFingerprintModeRequiresSeed(mode: CodexFingerprintMode): boolean { throw new Error("REWRITE"); }
 
-/**
- * Ensure a Codex OAuth connection carries a persisted fingerprint seed when its
- * convergence mode derives account-scoped identifiers. Called at connection
- * create/update time (the persistence layer owns the write); the request path
- * only ever READS the seed, so an identity never rotates mid-flight.
- *
- * Semantics mirror sub2api v0.1.178 `prepareCodexFingerprintExtraFor{Create,Update}`:
- * - the key is system-managed: any client-supplied value is stripped first;
- * - an existing valid seed is ALWAYS carried forward (even when the new mode
- *   is `off` — it stays dormant, ready if convergence is re-enabled later);
- * - otherwise a fresh seed is created only when the mode requires one
- *   (device/session/full; the StyxRouter default is session).
- *
- * Returns the (possibly new) providerSpecificData, or undefined when there is
- * nothing to store. Pre-seed connections keep their legacy connection-id
- * derived identity until the next save — one deliberate rotation, same as
- * sub2api's migration-225 backfill.
- */
 export function ensureCodexFingerprintSeed(
   providerSpecificData?: Record<string, unknown> | null,
   credentials?: { accessToken?: unknown; refreshToken?: unknown } | null,
   existingProviderSpecificData?: Record<string, unknown> | null
-): Record<string, unknown> | undefined {
-  const psd: Record<string, unknown> = { ...(providerSpecificData || {}) };
-  // System-managed key: never trust an inbound value, regardless of auth type.
-  delete psd[CODEX_FINGERPRINT_SEED_KEY];
-  if (!isCodexOAuthCredentials(credentials)) {
-    return Object.keys(psd).length > 0 ? psd : undefined;
-  }
-
-  const existingSeed = getCodexFingerprintSeed(existingProviderSpecificData);
-  if (existingSeed) {
-    psd[CODEX_FINGERPRINT_SEED_KEY] = existingSeed;
-    return psd;
-  }
-  const mode = getCodexFingerprintMode(psd, true);
-  if (codexFingerprintModeRequiresSeed(mode)) {
-    psd[CODEX_FINGERPRINT_SEED_KEY] = randomUUID();
-    return psd;
-  }
-  return Object.keys(psd).length > 0 ? psd : undefined;
-}
+): Record<string, unknown> | undefined { throw new Error("REWRITE"); }
 
 function readNamedHeader(
   headers: Headers | Record<string, unknown> | null | undefined,
@@ -211,40 +158,17 @@ export function getCodexInstallationId(
 export function getCodexConvergedSessionId(
   providerSpecificData?: Record<string, unknown> | null,
   accountKey?: string | null
-): string {
-  const persistedSeed = getCodexFingerprintSeed(providerSpecificData);
-  if (persistedSeed) {
-    return deriveStableUUIDv4(`${CODEX_SESSION_SEED_PREFIX_V2}${persistedSeed}`);
-  }
-  return deriveStableUUIDv4(
-    `${CODEX_SESSION_SEED_PREFIX}${accountSeed(providerSpecificData, accountKey)}`
-  );
-}
+): string { throw new Error("REWRITE"); }
 
 export function getCodexConvergedThreadId(
   clientSessionId: string | null,
   providerSpecificData?: Record<string, unknown> | null,
   accountKey?: string | null
-): string {
-  if (!nonEmptyString(clientSessionId)) return "";
-  const persistedSeed = getCodexFingerprintSeed(providerSpecificData);
-  if (persistedSeed) {
-    return deriveStableUUIDv4(`${CODEX_THREAD_SEED_PREFIX_V2}${persistedSeed}:${clientSessionId}`);
-  }
-  return deriveStableUUIDv4(
-    `${CODEX_THREAD_SEED_PREFIX}${accountSeed(providerSpecificData, accountKey)}:${clientSessionId}`
-  );
-}
+): string { throw new Error("REWRITE"); }
 
 export function getCodexClientSessionId(
   headers: Headers | Record<string, unknown> | null | undefined
-): string | null {
-  return (
-    normalizeCodexSessionId(readNamedHeader(headers, "session-id")) ||
-    normalizeCodexSessionId(readNamedHeader(headers, "session_id")) ||
-    null
-  );
-}
+): string | null { throw new Error("REWRITE"); }
 
 /**
  * Decide what to do with the client's `x-codex-turn-state` echo for the
@@ -266,49 +190,11 @@ export function resolveCodexTurnStateEcho(
   return value;
 }
 
-/**
- * One identity object for every carrier in one upstream turn.
- * accountKey may be the StyxRouter connection id; it is never sent upstream.
- */
 export function createCodexClientIdentity(
   clientSessionId: string | null,
   providerSpecificData?: Record<string, unknown> | null,
   options: CodexIdentityOptions = {}
-): CodexClientIdentity | null {
-  const mode =
-    options.mode ?? getCodexFingerprintMode(providerSpecificData, options.isOAuth ?? true);
-  if (mode === "off") return null;
-
-  const installationId = getCodexInstallationId(providerSpecificData, options.accountKey);
-  if (mode === "device") {
-    return {
-      mode,
-      installationId,
-      sessionId: "",
-      threadId: "",
-      turnId: "",
-      windowId: "",
-      turnStartedAtUnixMs: Date.now(),
-    };
-  }
-
-  const sessionId = getCodexConvergedSessionId(providerSpecificData, options.accountKey);
-  const threadId =
-    mode === "full"
-      ? sessionId
-      : getCodexConvergedThreadId(clientSessionId, providerSpecificData, options.accountKey) ||
-        sessionId;
-
-  return {
-    mode,
-    installationId,
-    sessionId,
-    threadId,
-    turnId: randomUUID(),
-    windowId: `${threadId}:0`,
-    turnStartedAtUnixMs: Date.now(),
-  };
-}
+): CodexClientIdentity | null { throw new Error("REWRITE"); }
 
 function isCompactRequestEndpoint(path: unknown): boolean {
   if (typeof path !== "string") return false;
@@ -408,109 +294,22 @@ function mergeTurnMetadata(
   raw: unknown,
   identity: CodexClientIdentity,
   includeSessionFields: boolean
-): string {
-  let metadata: Record<string, unknown> = {};
-  let hadExisting = false;
-  if (typeof raw === "string" && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        metadata = parsed as Record<string, unknown>;
-        hadExisting = true;
-      }
-    } catch {
-      // Keep non-JSON metadata only when we do not need a complete carrier.
-    }
-  }
-
-  if (!hadExisting && includeSessionFields) {
-    metadata.thread_source = "user";
-    metadata.sandbox = "none";
-  }
-
-  metadata.installation_id = identity.installationId;
-  if (includeSessionFields) {
-    metadata.session_id = identity.sessionId;
-    metadata.thread_id = identity.threadId || identity.sessionId;
-    metadata.turn_id = identity.turnId;
-    metadata.window_id = identity.windowId;
-    metadata.turn_started_at_unix_ms = identity.turnStartedAtUnixMs;
-  }
-  return JSON.stringify(metadata);
-}
+): string { throw new Error("REWRITE"); }
 
 export function applyCodexOriginalIdentityHeaders(
   headers: Record<string, string>,
   original?: Record<string, string> | null
-): void {
-  if (!original) return;
-  for (const name of CODEX_IDENTITY_HEADER_NAMES) {
-    const value = original[name];
-    if (typeof value === "string" && value) headers[name] = value;
-  }
-}
+): void { throw new Error("REWRITE"); }
 
 export function applyCodexClientIdentityHeaders(
   headers: Record<string, string>,
   identity?: CodexClientIdentity | null
-): void {
-  if (!identity) return;
-
-  headers["x-codex-installation-id"] = identity.installationId;
-  if (identity.mode === "device") {
-    if (headers["x-codex-turn-metadata"] !== undefined) {
-      headers["x-codex-turn-metadata"] = mergeTurnMetadata(
-        headers["x-codex-turn-metadata"],
-        identity,
-        false
-      );
-    }
-    return;
-  }
-
-  headers["session-id"] = identity.sessionId;
-  headers["session_id"] = identity.sessionId;
-  headers["thread-id"] = identity.threadId || identity.sessionId;
-  headers["x-client-request-id"] = identity.threadId || identity.sessionId;
-  headers["x-codex-window-id"] = identity.windowId;
-  headers["x-codex-turn-metadata"] = mergeTurnMetadata(
-    headers["x-codex-turn-metadata"],
-    identity,
-    true
-  );
-}
+): void { throw new Error("REWRITE"); }
 
 export function applyCodexClientMetadata(
   body: Record<string, unknown>,
   identity?: CodexClientIdentity | null
-): void {
-  if (!identity) return;
-
-  const existing =
-    body.client_metadata &&
-    typeof body.client_metadata === "object" &&
-    !Array.isArray(body.client_metadata)
-      ? { ...(body.client_metadata as Record<string, unknown>) }
-      : {};
-  existing["x-codex-installation-id"] = identity.installationId;
-
-  if (identity.mode !== "device") {
-    existing.session_id = identity.sessionId;
-    existing.thread_id = identity.threadId || identity.sessionId;
-    existing.turn_id = identity.turnId;
-    existing["x-codex-window-id"] = identity.windowId;
-  }
-
-  if (existing["x-codex-turn-metadata"] !== undefined) {
-    existing["x-codex-turn-metadata"] = mergeTurnMetadata(
-      existing["x-codex-turn-metadata"],
-      identity,
-      identity.mode !== "device"
-    );
-  }
-
-  body.client_metadata = existing;
-}
+): void { throw new Error("REWRITE"); }
 
 /**
  * #3697: detect the Codex CLI as the request *client* (not the routed provider) from

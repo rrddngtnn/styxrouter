@@ -59,56 +59,10 @@ type KiroToolInput = {
   function?: { name?: string; description?: string; parameters?: unknown };
 };
 
-/**
- * Build Kiro `toolSpecification` entries, relocating any oversized description
- * out of the schema and returning it separately.
- *
- * Kiro answers a raw upstream 400 for a description over
- * {@link KIRO_TOOL_DESC_MAX}, so the schema keeps a pointer and the full text is
- * handed back to be prepended to the current turn's content — the same
- * relocation kiro-gateway performs in
- * `converters_core.py::process_tools_with_long_descriptions`.
- *
- * The docs are *returned* rather than stashed on the message object, because the
- * tool-bearing user turn is moved into `history` on every multi-turn request
- * (see the currentMessage promotion below). Carrying them on the message lost
- * them there — the model then saw only the pointer and no documentation — and
- * also leaked an unknown `_toolDocs` field into the upstream payload, which Kiro
- * rejects.
- */
 function buildKiroToolSpecs(tools: KiroToolInput[]): {
   specs: Array<Record<string, unknown>>;
   docs: string;
-} {
-  const docs: string[] = [];
-  const specs = tools.map((t) => {
-    const name = t.function?.name || t.name;
-    let description = t.function?.description || t.description || "";
-
-    if (!description.trim()) {
-      description = `Tool: ${name}`;
-    }
-
-    if (description.length > KIRO_TOOL_DESC_MAX) {
-      docs.push(`## Tool: ${name}\n\n${description}`);
-      description = `[Full documentation in system prompt under '## Tool: ${name}']`;
-    }
-
-    return {
-      toolSpecification: {
-        name,
-        description,
-        inputSchema: {
-          json: normalizeKiroToolSchema(
-            t.function?.parameters || t.parameters || t.input_schema || {}
-          ),
-        },
-      },
-    };
-  });
-
-  return { specs, docs: docs.join("\n\n---\n\n") };
-}
+} { throw new Error("REWRITE"); }
 
 /**
  * Does this message carry Anthropic-style `tool_result` content blocks? Such a

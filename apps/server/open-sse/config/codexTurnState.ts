@@ -75,67 +75,19 @@ export function readCodexTurnStateHeader(
   return null;
 }
 
-function sweepExpiredTurnStateOrigins(now: number): void {
-  for (const [key, origin] of turnStateOrigins) {
-    if (origin.expiresAt <= now) {
-      turnStateOrigins.delete(key);
-    }
-  }
-}
+function sweepExpiredTurnStateOrigins(now: number): void { throw new Error("REWRITE"); }
 
-/**
- * Record that `accountKey` minted the turn-state blob this downstream session
- * just received. Must only be called at the response commit point — when the
- * header is actually written to the client. Recording earlier (e.g. for an
- * attempt later discarded by failover) would poison the table and make the
- * guard strip the NEXT account's legitimate echo.
- */
 export function noteCodexTurnStateProvenance(
   clientSessionId: string | null | undefined,
   accountKey: unknown,
   nowMs?: number
-): void {
-  const sessionId = typeof clientSessionId === "string" ? clientSessionId.trim() : "";
-  const account = normalizeAccountKey(accountKey);
-  if (!sessionId || !account) return;
+): void { throw new Error("REWRITE"); }
 
-  const now = typeof nowMs === "number" ? nowMs : Date.now();
-  turnStateOrigins.set(sessionId, {
-    accountKey: account,
-    expiresAt: now + CODEX_TURN_STATE_TTL_MS,
-  });
-
-  turnStateWrites += 1;
-  if (turnStateWrites % CODEX_TURN_STATE_SWEEP_EVERY_WRITES === 0) {
-    sweepExpiredTurnStateOrigins(now);
-  }
-}
-
-/**
- * Outbound guard: true when the echoed blob is KNOWN to have been minted by a
- * different account and must be stripped before going upstream. Same-account
- * or unknown provenance passes through unchanged — stripping only, never
- * injection (clients that cannot echo are the Claude bridge's concern, not
- * this module's).
- */
 export function isCrossAccountCodexTurnState(
   clientSessionId: string | null | undefined,
   accountKey: unknown,
   nowMs?: number
-): boolean {
-  const sessionId = typeof clientSessionId === "string" ? clientSessionId.trim() : "";
-  const account = normalizeAccountKey(accountKey);
-  if (!sessionId || !account) return false;
-
-  const origin = turnStateOrigins.get(sessionId);
-  if (!origin) return false;
-  const now = typeof nowMs === "number" ? nowMs : Date.now();
-  if (origin.expiresAt <= now) {
-    turnStateOrigins.delete(sessionId);
-    return false;
-  }
-  return origin.accountKey !== account;
-}
+): boolean { throw new Error("REWRITE"); }
 
 /** Test hook: forget all provenance records and reset the sweep counter. */
 export function __resetCodexTurnStateOriginsForTesting(): void {
