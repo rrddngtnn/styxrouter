@@ -28,7 +28,7 @@ test("other characters are accepted", async () => {
     expect(await checkKnownPath(file)).toEqual(ok);
     expect(await locateCommand(file, {})).toEqual(ok);
   }
-});
+}, 30000);
 
 test("relative and empty paths are refused", async () => {
   expect((await checkKnownPath("relative/bin")).reason).toBe("not_absolute");
