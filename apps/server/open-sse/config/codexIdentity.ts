@@ -6,11 +6,8 @@ import { isCrossAccountCodexTurnState, readCodexTurnStateHeader } from "./codexT
 const CODEX_INSTALLATION_SALT = "styx-codex-installation";
 const CODEX_SESSION_SEED_PREFIX = "styx:codex-session-id:v1:";
 const CODEX_THREAD_SEED_PREFIX = "styx:codex-thread-id:v1:";
-// v2 derivations are keyed by the persisted per-connection random seed
-// (codexFingerprintSeed) instead of the connection-id chain, mirroring
-// sub2api v0.1.178 (#5696): deterministic derivation stays stable, but the
-// seed is generated per connection so identities never collide across
-// deployments and survive connection export/import.
+// v2 ids derive from the persisted per-connection seed, v1 ids from account attributes.
+// Changing any prefix would change existing identities.
 const CODEX_INSTALLATION_SEED_PREFIX_V2 = "styx:codex-installation:v2:";
 const CODEX_SESSION_SEED_PREFIX_V2 = "styx:codex-session-id:v2:";
 const CODEX_THREAD_SEED_PREFIX_V2 = "styx:codex-thread-id:v2:";
@@ -22,7 +19,7 @@ export const CODEX_FINGERPRINT_MODE_KEY = "codexFingerprintMode";
 /**
  * System-managed per-connection random seed used as the fingerprint
  * derivation source. Never sent upstream, stripped from API responses, and
- * preserved across connection updates (sub2api `codex_fingerprint_seed`).
+ * preserved across connection updates.
  */
 export const CODEX_FINGERPRINT_SEED_KEY = "codexFingerprintSeed";
 
@@ -58,7 +55,18 @@ function uuidFromLegacyInstallationValue(value: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
-export function deriveStableUUIDv4(seed: string): string { throw new Error("REWRITE"); }
+/** UUIDv4-shaped digest of `seed`; equal seeds always give equal ids. */
+export function deriveStableUUIDv4(seed: string): string {
+  const hex = createHash("sha256").update(seed).digest("hex");
+  const variant = ((Number.parseInt(hex.charAt(16), 16) & 0b0011) | 0b1000).toString(16);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `${variant}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join("-");
+}
 
 function accountSeed(
   providerSpecificData?: Record<string, unknown> | null,
@@ -81,13 +89,33 @@ export function getCodexFingerprintSeed(
   return normalizeUuid(providerSpecificData?.[CODEX_FINGERPRINT_SEED_KEY]);
 }
 
-export function codexFingerprintModeRequiresSeed(mode: CodexFingerprintMode): boolean { throw new Error("REWRITE"); }
+export function codexFingerprintModeRequiresSeed(mode: CodexFingerprintMode): boolean {
+  return mode !== "off";
+}
 
+/**
+ * Apply the seed rule before a connection is saved: any incoming seed is
+ * discarded, a stored one is carried over, and one is generated only when the
+ * connection's mode needs it.
+ */
 export function ensureCodexFingerprintSeed(
   providerSpecificData?: Record<string, unknown> | null,
   credentials?: { accessToken?: unknown; refreshToken?: unknown } | null,
   existingProviderSpecificData?: Record<string, unknown> | null
-): Record<string, unknown> | undefined { throw new Error("REWRITE"); }
+): Record<string, unknown> | undefined {
+  const next: Record<string, unknown> = { ...providerSpecificData };
+  const suppliedByCaller = CODEX_FINGERPRINT_SEED_KEY in next;
+  delete next[CODEX_FINGERPRINT_SEED_KEY];
+
+  const isOAuth = isCodexOAuthCredentials(credentials);
+  const seed =
+    getCodexFingerprintSeed(existingProviderSpecificData) ??
+    (codexFingerprintModeRequiresSeed(getCodexFingerprintMode(next, isOAuth)) ? randomUUID() : null);
+
+  if (seed) return { ...next, [CODEX_FINGERPRINT_SEED_KEY]: seed };
+  if (suppliedByCaller) return Object.keys(next).length > 0 ? next : undefined;
+  return providerSpecificData ?? undefined;
+}
 
 function readNamedHeader(
   headers: Headers | Record<string, unknown> | null | undefined,
@@ -155,20 +183,44 @@ export function getCodexInstallationId(
   );
 }
 
+/** The one session id shared by every client of a connection. */
 export function getCodexConvergedSessionId(
   providerSpecificData?: Record<string, unknown> | null,
   accountKey?: string | null
-): string { throw new Error("REWRITE"); }
+): string {
+  const seed = getCodexFingerprintSeed(providerSpecificData);
+  return deriveStableUUIDv4(
+    seed
+      ? `${CODEX_SESSION_SEED_PREFIX_V2}${seed}`
+      : `${CODEX_SESSION_SEED_PREFIX}${accountSeed(providerSpecificData, accountKey)}`
+  );
+}
 
+/** Thread id for one client session, or "" when the client sent none. */
 export function getCodexConvergedThreadId(
   clientSessionId: string | null,
   providerSpecificData?: Record<string, unknown> | null,
   accountKey?: string | null
-): string { throw new Error("REWRITE"); }
+): string {
+  const client = nonEmptyString(clientSessionId);
+  if (!client) return "";
+  const seed = getCodexFingerprintSeed(providerSpecificData);
+  const [prefix, owner] = seed
+    ? [CODEX_THREAD_SEED_PREFIX_V2, seed]
+    : [CODEX_THREAD_SEED_PREFIX, accountSeed(providerSpecificData, accountKey)];
+  return deriveStableUUIDv4(`${prefix}${owner}:${client}`);
+}
 
+/** The client's own session id, accepted under either header spelling. */
 export function getCodexClientSessionId(
   headers: Headers | Record<string, unknown> | null | undefined
-): string | null { throw new Error("REWRITE"); }
+): string | null {
+  for (const name of ["session-id", "session_id"]) {
+    const sessionId = normalizeCodexSessionId(readNamedHeader(headers, name));
+    if (sessionId) return sessionId;
+  }
+  return null;
+}
 
 /**
  * Decide what to do with the client's `x-codex-turn-state` echo for the
@@ -190,11 +242,36 @@ export function resolveCodexTurnStateEcho(
   return value;
 }
 
+/** Build the outbound identity for one request; null when the mode is off. */
 export function createCodexClientIdentity(
   clientSessionId: string | null,
   providerSpecificData?: Record<string, unknown> | null,
   options: CodexIdentityOptions = {}
-): CodexClientIdentity | null { throw new Error("REWRITE"); }
+): CodexClientIdentity | null {
+  const isOAuth = options.isOAuth ?? true;
+  const mode = isOAuth
+    ? (options.mode ?? getCodexFingerprintMode(providerSpecificData, isOAuth))
+    : "off";
+  if (mode === "off") return null;
+
+  const identity: CodexClientIdentity = {
+    mode,
+    installationId: getCodexInstallationId(providerSpecificData, options.accountKey),
+    sessionId: "",
+    threadId: "",
+    turnId: "",
+    windowId: "",
+    turnStartedAtUnixMs: Date.now(),
+  };
+  if (mode === "device") return identity;
+
+  const sessionId = getCodexConvergedSessionId(providerSpecificData, options.accountKey);
+  const threadId =
+    (mode === "session" &&
+      getCodexConvergedThreadId(clientSessionId, providerSpecificData, options.accountKey)) ||
+    sessionId;
+  return { ...identity, sessionId, threadId, turnId: randomUUID(), windowId: `${threadId}:0` };
+}
 
 function isCompactRequestEndpoint(path: unknown): boolean {
   if (typeof path !== "string") return false;
@@ -290,26 +367,99 @@ export function withCodexFingerprintCredentials<T extends CodexCredentialIdentit
   };
 }
 
+/** Write the identity into turn metadata, keeping any other fields the client sent. */
 function mergeTurnMetadata(
   raw: unknown,
   identity: CodexClientIdentity,
   includeSessionFields: boolean
-): string { throw new Error("REWRITE"); }
+): string {
+  let existing = asRecord(raw);
+  if (typeof raw === "string") {
+    try {
+      existing = asRecord(JSON.parse(raw));
+    } catch {
+      existing = null;
+    }
+  }
 
+  // Without session fields (device mode) unreadable metadata is left as it was.
+  if (!includeSessionFields) {
+    return existing
+      ? JSON.stringify({ ...existing, installation_id: identity.installationId })
+      : String(raw);
+  }
+
+  return JSON.stringify({
+    ...(existing ?? { thread_source: "user", sandbox: "none" }),
+    installation_id: identity.installationId,
+    session_id: identity.sessionId,
+    thread_id: identity.threadId || identity.sessionId,
+    turn_id: identity.turnId,
+    window_id: identity.windowId,
+    turn_started_at_unix_ms: identity.turnStartedAtUnixMs,
+  });
+}
+
+/** Forward the client's own identity headers (mode off). */
 export function applyCodexOriginalIdentityHeaders(
   headers: Record<string, string>,
   original?: Record<string, string> | null
-): void { throw new Error("REWRITE"); }
+): void {
+  if (!original) return;
+  for (const name of CODEX_IDENTITY_HEADER_NAMES) {
+    if (original[name]) headers[name] = original[name];
+  }
+}
 
+/** Set the converged identity headers in place. */
 export function applyCodexClientIdentityHeaders(
   headers: Record<string, string>,
   identity?: CodexClientIdentity | null
-): void { throw new Error("REWRITE"); }
+): void {
+  if (!identity) return;
+  const sendsSession = identity.mode !== "device";
+  headers["x-codex-installation-id"] = identity.installationId;
 
+  if (sendsSession) {
+    const threadId = identity.threadId || identity.sessionId;
+    headers["session-id"] = identity.sessionId;
+    headers["session_id"] = identity.sessionId;
+    headers["thread-id"] = threadId;
+    headers["x-client-request-id"] = threadId;
+    headers["x-codex-window-id"] = identity.windowId;
+  }
+
+  const metadata = headers["x-codex-turn-metadata"];
+  if (sendsSession || metadata) {
+    headers["x-codex-turn-metadata"] = mergeTurnMetadata(metadata, identity, sendsSession);
+  }
+}
+
+/** Mirror the identity into the body's `client_metadata` without mutating the old object. */
 export function applyCodexClientMetadata(
   body: Record<string, unknown>,
   identity?: CodexClientIdentity | null
-): void { throw new Error("REWRITE"); }
+): void {
+  if (!identity) return;
+  const sendsSession = identity.mode !== "device";
+  const metadata: Record<string, unknown> = {
+    ...asRecord(body.client_metadata),
+    "x-codex-installation-id": identity.installationId,
+  };
+
+  if (sendsSession) {
+    metadata.session_id = identity.sessionId;
+    metadata.thread_id = identity.threadId || identity.sessionId;
+    metadata.turn_id = identity.turnId;
+    metadata["x-codex-window-id"] = identity.windowId;
+  }
+
+  const turnMetadata = metadata["x-codex-turn-metadata"];
+  if (turnMetadata) {
+    metadata["x-codex-turn-metadata"] = mergeTurnMetadata(turnMetadata, identity, sendsSession);
+  }
+  body.client_metadata = metadata;
+}
 
 /**
  * #3697: detect the Codex CLI as the request *client* (not the routed provider) from

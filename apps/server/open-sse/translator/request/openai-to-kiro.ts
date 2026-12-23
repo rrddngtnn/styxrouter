@@ -59,10 +59,39 @@ type KiroToolInput = {
   function?: { name?: string; description?: string; parameters?: unknown };
 };
 
+/**
+ * Turn client tool declarations into Kiro specs. Over-long descriptions are
+ * returned separately as `docs`, to be placed in the current user turn.
+ */
 function buildKiroToolSpecs(tools: KiroToolInput[]): {
   specs: Array<Record<string, unknown>>;
   docs: string;
-} { throw new Error("REWRITE"); }
+} {
+  const specs: Array<Record<string, unknown>> = [];
+  const relocated: string[] = [];
+
+  for (const tool of tools) {
+    const name = tool.function?.name || tool.name;
+    let description = tool.function?.description || tool.description || "";
+    if (!description.trim()) description = `Tool: ${name}`;
+
+    if (description.length > KIRO_TOOL_DESC_MAX) {
+      relocated.push(`## ${name}\n\n${description}`);
+      description = `The full description of ${name} is under "Tool Documentation" in the current message.`;
+    }
+
+    const schema = tool.function?.parameters ?? tool.parameters ?? tool.input_schema ?? {};
+    specs.push({
+      toolSpecification: {
+        name,
+        description,
+        inputSchema: { json: normalizeKiroToolSchema(schema) },
+      },
+    });
+  }
+
+  return { specs, docs: relocated.join("\n\n") };
+}
 
 /**
  * Does this message carry Anthropic-style `tool_result` content blocks? Such a
@@ -151,7 +180,6 @@ function convertMessages(messages, tools, model) {
       // needed for a genuinely bare turn. Without this check, a trailing
       // tool-result-only turn (no follow-up user text) would get the literal
       // "(empty)" injected as if the user had typed it, which can confuse Kiro.
-      // See decolua/9router#2183 for the same bug class.
       const text = pendingUserContent.join("\n\n").trim();
       const hasContext = pendingToolResults.length > 0 || pendingImages.length > 0;
       const content = text || (hasContext ? "" : "(empty)");
@@ -767,7 +795,7 @@ export function buildKiroPayload(model, body, stream, credentials) {
   // Kiro API expects dots (claude-sonnet-4.6). Convert trailing version segment.
   // The minor group is bounded to 1-2 digits so date-suffixed ids (e.g.
   // claude-opus-4-20250514) are never mistaken for a dash-separated minor
-  // version and corrupted into claude-opus-4.20250514 (upstream 9router #2270).
+  // version and corrupted into claude-opus-4.20250514 (#2270).
   // The supported `-thinking` selector is a local alias: strip it before the request leaves
   // StyxRouter so Kiro only receives a real upstream model ID. Non-functional agentic and
   // auto-kiro aliases are rejected above instead of silently degrading to another model.
@@ -941,7 +969,7 @@ export function buildKiroPayload(model, body, stream, credentials) {
     if (topP !== undefined) payload.inferenceConfig.topP = topP;
   }
 
-  // Thinking mode for Claude models on Kiro (ported from javargasm/pi-kiro).
+  // Thinking mode for Claude models on Kiro.
   // Two coordinated signals steer reasoning on the CodeWhisperer surface:
   //   1. a `<thinking_mode>enabled</thinking_mode><max_thinking_length>N</...>`
   //      directive prepended to the user message — makes Claude emit reasoning
@@ -985,7 +1013,7 @@ export function buildKiroPayload(model, body, stream, credentials) {
     }
 
     // Forward max_tokens only when the client set one, clamped to the model's
-    // output window (floor 1024) — matches pi-kiro and avoids an over-budget reject.
+    // output window (floor 1024) to avoid an over-budget reject.
     if (usesAdaptiveThinking && maxTokens > 0) {
       const capped = capMaxOutputTokens(normalizedModel, maxTokens) ?? maxTokens;
       fields.max_tokens = Math.max(Math.floor(capped), 1024);

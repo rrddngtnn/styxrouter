@@ -1,6 +1,6 @@
 /**
- * Code Assist (loadCodeAssist) subscription tier extraction.
- * Mirrors Antigravity-Manager src-tauri/src/modules/quota.rs fetch_project_id().
+ * Reads the subscription tier out of a Code Assist `loadCodeAssist` response:
+ * a label for display and a tier id for onboarding.
  */
 
 type JsonRecord = Record<string, unknown>;
@@ -29,6 +29,29 @@ function findDefaultAllowedTier(subscription: JsonRecord): JsonRecord | null {
   return null;
 }
 
-export function extractCodeAssistSubscriptionTier(subscriptionInfo: unknown): string | null { throw new Error("REWRITE"); }
+/** Display label: paid tier, else current tier, else the restricted default tier. */
+export function extractCodeAssistSubscriptionTier(subscriptionInfo: unknown): string | null {
+  const info = toRecord(subscriptionInfo);
+  const label = (tier: unknown) => pickTierField(tier, "name") ?? pickTierField(tier, "id");
 
-export function extractCodeAssistOnboardTierId(subscriptionInfo: unknown): string { throw new Error("REWRITE"); }
+  const paid = label(info.paidTier);
+  if (paid) return paid;
+  if (!isIneligible(info)) return label(info.currentTier);
+
+  const fallback = label(findDefaultAllowedTier(info));
+  return fallback ? `${fallback} (Restricted)` : null;
+}
+
+/** Tier id to onboard with; always returns a value. */
+export function extractCodeAssistOnboardTierId(subscriptionInfo: unknown): string {
+  const info = toRecord(subscriptionInfo);
+  const currentId = pickTierField(info.currentTier, "id");
+
+  return (
+    pickTierField(info.paidTier, "id") ??
+    (isIneligible(info) ? null : currentId) ??
+    pickTierField(findDefaultAllowedTier(info), "id") ??
+    currentId ??
+    "legacy-tier"
+  );
+}

@@ -1,14 +1,8 @@
 /**
- * Model Family Fallback — Phase 2 Feature (T5)
- *
- * Implements two-phase model resolution:
- *   Phase 1 (static, pre-request): already done by model.ts alias resolution.
- *   Phase 2 (dynamic, post-error): when a provider returns a model-not-available
- *   error (400 with specific message or 404), we try sibling models within the
- *   same "family" before giving up.
- *
- * Inspired by Antigravity Manager's account-aware dynamic model remapping
- * (commit 6cea566, Mar 8 2026).
+ * Model family fallback: when a provider rejects the requested model as
+ * unavailable (400 with a matching message, or 404), try related models of the
+ * same family before giving up. Alias resolution before the request is handled
+ * separately in model.ts.
  */
 
 import { getModelContextLimit } from "../../src/lib/modelCapabilities";
@@ -28,20 +22,21 @@ import { isModelSelectable } from "./modelLifecycle.ts";
  * First entry is the most preferred; fallback proceeds in order.
  */
 const FAMILY_FALLBACK_TEMPLATES: Record<string, readonly string[]> = {
-  // Gemini 3 / 3.1 Pro family — ordered by preference
+  // Gemini 3 / 3.1 Pro. For the bare aliases: stronger variants of the same
+  // version first, then of the other version, and the low variants last.
   "gemini-3-pro": [
-    "gemini-3.1-pro-preview",
+    "gemini-3-pro-high",
     "gemini-3-pro-preview",
     "gemini-3.1-pro-high",
-    "gemini-3-pro-high",
-    "gemini-3.1-pro-low",
+    "gemini-3.1-pro-preview",
     "gemini-3-pro-low",
+    "gemini-3.1-pro-low",
   ],
   "gemini-3.1-pro": [
-    "gemini-3.1-pro-preview",
-    "gemini-3-pro-preview",
     "gemini-3.1-pro-high",
+    "gemini-3.1-pro-preview",
     "gemini-3-pro-high",
+    "gemini-3-pro-preview",
     "gemini-3.1-pro-low",
     "gemini-3-pro-low",
   ],

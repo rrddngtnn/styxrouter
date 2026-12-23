@@ -1,5 +1,4 @@
-// Pure message/tool helpers for the OpenAI -> Kiro request translator.
-// Extracted verbatim from openai-to-kiro.ts (no host imports).
+// Side-effect-free message and tool helpers for the OpenAI -> Kiro request translator.
 
 export function parseToolInput(value: unknown) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -22,7 +21,48 @@ export function parseToolInput(value: unknown) {
   }
 }
 
-export function normalizeKiroToolSchema(schema: unknown): Record<string, unknown> { throw new Error("REWRITE"); }
+/** Keywords whose values are data and must pass through untouched. */
+const LITERAL_VALUE_KEYWORDS = new Set(["const", "default", "enum", "example", "examples"]);
+
+/** Keywords holding a map from a name to a schema. */
+const NAMED_SCHEMA_KEYWORDS = new Set([
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "patternProperties",
+  "properties",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Copy of a tool schema without the constructs Kiro rejects. */
+export function normalizeKiroToolSchema(schema: unknown): Record<string, unknown> {
+  if (!isPlainObject(schema)) return { type: "object", properties: {} };
+
+  const cleaned: Record<string, unknown> = {};
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (keyword === "additionalProperties") continue;
+    if (keyword === "required" && Array.isArray(value) && value.length === 0) continue;
+
+    if (LITERAL_VALUE_KEYWORDS.has(keyword)) {
+      cleaned[keyword] = value;
+    } else if (NAMED_SCHEMA_KEYWORDS.has(keyword) && isPlainObject(value)) {
+      // Keys here are caller-chosen names, not keywords.
+      cleaned[keyword] = Object.fromEntries(
+        Object.entries(value).map(([name, child]) => [name, normalizeKiroToolSchema(child)])
+      );
+    } else if (Array.isArray(value)) {
+      cleaned[keyword] = value.map((item) =>
+        isPlainObject(item) ? normalizeKiroToolSchema(item) : item
+      );
+    } else {
+      cleaned[keyword] = isPlainObject(value) ? normalizeKiroToolSchema(value) : value;
+    }
+  }
+  return cleaned;
+}
 
 export function serializeToolResultContent(content: unknown): string {
   if (typeof content === "string") {
