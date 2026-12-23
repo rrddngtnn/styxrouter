@@ -8,7 +8,7 @@ test('actual final fetch serializes exact Hydrogen tiers with omitted/explicit/b
  let captured:any;
  globalThis.fetch=(async(input,init)=>{
   const url=String(input instanceof Request?input.url:input);
-  if(url.includes('auto-updater'))return Response.json([{version:'2.31.2'}]);
+  if(url.includes('auto-updater'))return Response.json([{version:'2.43.0'}]);
   if(!url.includes(':streamGenerateContent')&&!url.includes(':generateContent'))throw new Error('unexpected fixture transport');
   captured=JSON.parse(await new Response(init?.body as BodyInit).text());
   return new Response('data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"OK"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}}\n\n',{headers:{'content-type':'text/event-stream'}});

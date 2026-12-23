@@ -7,8 +7,8 @@ import {
 
 export const ANTIGRAVITY_IDE_NODE_API_CLIENT = "google-api-nodejs-client/10.3.0";
 export const ANTIGRAVITY_IDE_NODE_X_GOOG_API_CLIENT = "gl-node/22.21.1";
-// Official Hub 2.31.2 app launcher + bundled codeassistclient.userAgent contract.
-export const ANTIGRAVITY_HUB_VERSION = "2.31.2";
+// Official Hub 2.43.0 app launcher + bundled codeassistclient.userAgent contract.
+export const ANTIGRAVITY_HUB_VERSION = "2.43.0";
 
 // Antigravity presents the native macOS desktop client fingerprint: the upstream
 // backend expects the Mac build, so the OS/arch token is pinned to darwin/arm64

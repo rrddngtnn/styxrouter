@@ -24,7 +24,7 @@ test("explicit process profile overrides connection selection for isolated probe
 });
 
 test("hub version is pinned without release discovery", async () => {
-  expect(await resolveAntigravityClientVersion("hub")).toBe("2.31.2");
+  expect(await resolveAntigravityClientVersion("hub")).toBe("2.43.0");
 });
 
 test("hub connection profile enforces the compared identity without a quota project header", () => {
@@ -32,6 +32,6 @@ test("hub connection profile enforces the compared identity without a quota proj
   expect(getAntigravityClientProfile(hubCredentials)).toBe("hub");
   const headers = { "uSeR-aGeNt": "stale", "X-Goog-User-Project": "stale", "X-Client-Name": "stale", Authorization: "Bearer test-only" };
   expect(applyAntigravityClientProfileHeaders(headers, hubCredentials, { project: "real-project" })).toBe("hub");
-  expect(headers).toEqual({ "User-Agent": "antigravity/hub/2.31.2 (aidev_client; os_type=darwin; arch=arm64)", Authorization: "Bearer test-only" });
-  expect(getAntigravityContentHeaders("hub")["User-Agent"]).toBe("antigravity/hub/2.31.2 (aidev_client; os_type=darwin; arch=arm64)");
+  expect(headers).toEqual({ "User-Agent": "antigravity/hub/2.43.0 (aidev_client; os_type=darwin; arch=arm64)", Authorization: "Bearer test-only" });
+  expect(getAntigravityContentHeaders("hub")["User-Agent"]).toBe("antigravity/hub/2.43.0 (aidev_client; os_type=darwin; arch=arm64)");
 });
