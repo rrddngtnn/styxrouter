@@ -6,6 +6,7 @@
 // (Claude Code, Codex), so streaming calls are wrapped in the early-keepalive helper, as the upstream routes did.
 import { Hono, type Context } from "hono";
 import { createSpecialtyApi } from "./specialty.ts";
+import { codexModelsHint } from "./codexModels.ts";
 import { handleChat } from "../src/sse/handlers/chat.ts";
 import { SSE_HEARTBEAT_INTERVAL_MS } from "../open-sse/config/constants.ts";
 import { resolveStreamFlag } from "../open-sse/utils/aiSdkCompat.ts";
@@ -47,7 +48,11 @@ export function createV1Api(ensureTranslators: () => Promise<unknown>) {
   // Provider-side count when the connection supports it, local estimate otherwise (handled by the route).
   api.post("/messages/count_tokens", (c) => countTokens(c.req.raw));
 
-  api.post("/responses", async (c) => {
+  api.post("/responses", async (c, next) => {
+    await next();
+    const tag = codexModelsHint(c.req.raw);
+    if (tag) c.header("X-Models-Etag", tag);
+  }, async (c) => {
     await ensureTranslators();
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== "object") return invalid(c, "Request body must be a JSON object");

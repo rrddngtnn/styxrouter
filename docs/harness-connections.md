@@ -60,6 +60,10 @@ To make StyxRouter the default instead, put the same settings in
 `~/.codex/config.toml`. Codex ignores provider settings in a project's
 `.codex/config.toml`. Verified with Codex CLI 0.179.0.
 
+Codex refreshes its model picker about every five minutes on its own. When the
+catalog changes, Codex refreshes after the next request that returns the new
+catalog tag. If StyxRouter is still computing the tag, that may take one more request.
+
 - `GET /v1/codex/models` applies the same API-key checks and model restrictions as
   `GET /v1/models`. Only chat models are included.
 - Fixed-effort aliases such as `-high` are hidden from the picker when their base

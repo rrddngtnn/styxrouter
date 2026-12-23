@@ -1,0 +1,63 @@
+import { expect, mock, test } from "bun:test";
+import { Hono } from "hono";
+
+process.env.JWT_SECRET ||= "codex-catalog-fixture-secret-0123456789";
+process.env.API_KEY_SECRET ||= "codex-etag-fixture-secret-0123456789";
+mock.module("../src/sse/handlers/chat.ts", () => ({
+  handleChat: async () => new Response("data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } }),
+}));
+const { requireAuth } = await import("../server/auth");
+const { createV1Api } = await import("../server/v1");
+const { codexModels } = await import("../server/codexModels");
+const { createApiKey, updateApiKeyPermissions } = await import("../src/lib/db/apiKeys");
+const { createProviderConnection, updateProviderConnection } = await import("../src/lib/db/providers");
+const app = new Hono();
+app.use("*", requireAuth);
+app.get("/v1/codex/models", (c) => codexModels(c.req.raw));
+app.route("/v1", createV1Api(async () => {}));
+const headers = (key: string) => ({ authorization: `Bearer ${key}` });
+const catalog = (key: string) => app.request("/v1/codex/models?client_version=0.179.0", { headers: headers(key) });
+const turn = (key: string) => app.request("/v1/responses", {
+  method: "POST", headers: headers(key), body: JSON.stringify({ model: "fixture", stream: true, input: "hi" }),
+});
+
+test("invalid credentials receive neither catalog nor picker hints", async () => {
+  for (const request of [catalog, turn]) {
+    const response = await request("invalid");
+    expect(response.status).toBe(401);
+    expect(response.headers.has("etag")).toBe(false);
+    expect(response.headers.has("x-models-etag")).toBe(false);
+  }
+});
+
+test("picker hints track the key-visible catalog and warm after invalidation", async () => {
+  const full = await createApiKey("full", "test");
+  const limited = await createApiKey("limited", "test");
+  await updateApiKeyPermissions(limited.id, ["fixture/absent"]);
+  const connection = await createProviderConnection({ provider: "openai", authType: "apikey", apiKey: "fixture", isActive: true });
+  const first = await catalog(full.key);
+  expect(first.status).toBe(200);
+  const tag = first.headers.get("etag");
+  expect(tag).toMatch(/^"[a-f0-9]{64}"$/);
+  expect((await catalog(full.key)).headers.get("etag")).toBe(tag);
+  const stream = await turn(full.key);
+  expect(stream.headers.get("x-models-etag")).toBe(tag);
+  expect(await stream.text()).toBe("data: [DONE]\n\n");
+  const restricted = (await catalog(limited.key)).headers.get("etag");
+  expect(restricted).toBeTruthy();
+  expect(restricted).not.toBe(tag);
+  expect((await turn(limited.key)).headers.get("x-models-etag")).toBe(restricted);
+  await updateApiKeyPermissions(limited.id, { modelAccessMode: "all", allowedModels: [] });
+  expect((await catalog(limited.key)).headers.get("etag")).toBe(tag);
+  expect((await catalog(full.key)).headers.get("etag")).toBe(tag);
+  await updateProviderConnection(connection.id, { isActive: false });
+  expect((await turn(full.key)).headers.has("x-models-etag")).toBe(false);
+  let warmed = null;
+  for (let i = 0; i < 100 && !warmed; i++) {
+    await Bun.sleep(20);
+    warmed = (await turn(full.key)).headers.get("x-models-etag");
+  }
+  expect(warmed).toBeTruthy();
+  expect(warmed).not.toBe(tag);
+  expect((await catalog(full.key)).headers.get("etag")).toBe(warmed);
+});
