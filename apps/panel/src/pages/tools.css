@@ -134,7 +134,6 @@
   font-size: 15px;
 }
 
-.tools-snippet-card .btn-ghost:hover:not(:disabled) { border-color: var(--accent); }
 .tools-snippet-card {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -181,3 +180,4 @@
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   }
 }
+.tools-snippet-card .btn-ghost:hover:not(:disabled) { border-color: var(--ghost-hover-border); }

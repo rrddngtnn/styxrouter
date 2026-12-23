@@ -14,9 +14,8 @@
 .quota-page :is(button, input, select, summary):focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 .quota-selector { margin: 20px 0; min-width: 0; }
 .quota-provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 12px 0; }
-.quota-provider { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; padding: 10px 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--fg); border-radius: 8px; cursor: pointer; font: inherit; transition: border-color 180ms ease, background 180ms ease; }
-.quota-provider:hover { border-color: var(--accent); }
-.quota-account .btn-ghost:hover:not(:disabled) { border-color: var(--accent); }
+.quota-provider { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; padding: 10px 12px; justify-content: flex-start; border-radius: 8px; cursor: pointer; font: inherit; transition: border-color 180ms ease, background 180ms ease; }
+.quota-provider:hover:not(:disabled), .quota-account .btn-ghost:hover:not(:disabled) { border-color: var(--ghost-hover-border); }
 .quota-provider[aria-pressed="true"] { border-color: var(--accent-bright); background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent-bright); }
 .quota-provider-label { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .quota-provider-label small { color: var(--muted); }

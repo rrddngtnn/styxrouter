@@ -57,10 +57,14 @@ test("every provider is named identically in expanded, compact, Codex and panel 
     if (row.type === "chat" && codex.get(id)?.visibility !== "list") problems.push(`not in Codex picker ${id}`);
   }
   // The provider page shows the same label next to the stored, editable name.
-  for (const provider of ["codex", "claude", "kimi", "glm", "opencode-go"]) {
+  for (const provider of new Set(Object.values(REGISTRY).map(entry => entry.id))) {
     const response = await createProviderModelsApi().request(`/providers/${provider}/models`);
     for (const model of ((await response.json()) as { models: Row[] }).models) {
       const served = expanded.get(`${provider}/${model.id}`);
+      const base = compact.get(`${provider}/${model.id}`);
+      if (base && JSON.stringify(base.capabilities?.effort_tiers) !== JSON.stringify(model.capabilities?.effort_tiers)) {
+        problems.push(`tiers ${provider}/${model.id}: ${model.capabilities?.effort_tiers} | ${base.capabilities?.effort_tiers}`);
+      }
       if (served && !served.capabilities?.fixed_effort && served.name !== model.displayName) {
         problems.push(`provider page name ${provider}/${model.id}: ${model.displayName} | ${served.name}`);
       }

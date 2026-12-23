@@ -161,7 +161,7 @@ function buildCatalogCacheKey(request: Request, catalogSettings?: CatalogResolve
 // would leak one Map entry per version forever instead of ever pruning old ones).
 let lastSeenCatalogCacheVersion: string | undefined;
 let lastSeenContextRevision: number | undefined;
-function dropCatalogCacheIfStateChanged(): string {
+export function dropCatalogCacheIfStateChanged(): string {
   const contextRevision = getCatalogContextRevision();
   if (contextRevision !== lastSeenContextRevision) {
     // The catalog builder reads the shared raw connection cache. A durable
@@ -350,7 +350,7 @@ export async function resolveCachedCatalogResponse(
     );
     inflight = { generation, promise };
     catalogInFlight.set(cacheKey, inflight);
-    promise.finally(() => {
+    promise.catch(() => {}).finally(() => {
       if (catalogInFlight.get(cacheKey)?.promise === promise) catalogInFlight.delete(cacheKey);
     });
   }

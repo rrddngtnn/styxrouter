@@ -1,3 +1,4 @@
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -10,6 +11,31 @@ import { DASH, downloadCsv, int, ms, num, pctText, providerLabel, usd, when } fr
 import type { Analytics, Day } from "../lib/types.ts";
 import { useFetch } from "../lib/useFetch.ts";
 
+
+// /api/providers omits aliases. Mirror registry and catalogProviderMaps fallback prefixes.
+const aliases = new Map(Object.entries({
+  ag: "antigravity", agy: "antigravity", cc: "claude", cl: "cline", cu: "cursor",
+  cx: "codex", gh: "github", kc: "kilocode", kmc: "kimi-coding", kr: "kiro",
+  xao: "xai-oauth", freepik: "magnific", ali: "alibaba", cbcn: "codebuddy-cn",
+  bcp: "bailian-coding-plan", pql: "promptql", zc: "zcode", cbai: "codebuddy-intl",
+  "cgpt-codex": "chatgpt-web-codex", oc: "opencode", if: "qoder", mc: "muse-code",
+  lma: "lmarena", qwc: "qwen-cloud", aug: "auggie", cinf: "cheaperinference", cxa: "codex-app-server",
+}));
+
+export function modelLookup(names: ReadonlyMap<string, string>, nodes: { id: string; prefix: string | null }[] = []) {
+  const prefixes = new Map(nodes.map(n => [n.id, n.prefix || n.id]));
+  for (const { prefix } of nodes) if (prefix) prefixes.set(prefix, prefix);
+  const canonical = (id: string) => prefixes.get(id) ?? aliases.get(id) ?? id;
+  return (id: string, provider?: string) => {
+    if (!id) return undefined;
+    const slash = id.indexOf("/");
+    const prefix = slash < 0 ? null : canonical(id.slice(0, slash));
+    if (!provider) return names.get(id) ?? (prefix ? names.get(prefix + id.slice(slash)) : undefined);
+    const owner = canonical(provider);
+    // A local ID can itself contain slashes; never borrow a different provider's name.
+    return names.get(`${owner}/${id}`) ?? (prefix === owner ? names.get(owner + id.slice(slash)) : undefined);
+  };
+}
 
 const RANGES = ["1d", "7d", "30d", "90d", "365d", "all"] as const;
 type Range = (typeof RANGES)[number];
@@ -85,6 +111,7 @@ export function Usage() {
   const a = activeState.status === "ok" && (activeState.data.range ?? range) === range && (activeState.data.provider ?? "") === provider ? activeState.data : null;
   const provs = useFetch<{ providers?: { id: string; name?: string }[] }>("/api/providers");
   const nodes = useFetch<{ nodes?: { id: string; name: string; prefix: string | null }[] }>("/api/provider-nodes");
+  const lookup = modelLookup(useModelNames(), nodes.data?.nodes);
   const names = useMemo(() => {
     const map = new Map((provs.status === "ok" ? provs.data.providers ?? [] : []).map((p) => [p.id, p.name ?? p.id]));
     for (const n of nodes.data?.nodes ?? []) {
@@ -178,7 +205,7 @@ export function Usage() {
                 }
               >
                 <Download size={13} />
-                <span>CSV</span>
+                <span>{tr("CSV")}</span>
               </button>
             </div>
             <TableScroll label={tr("Usage by provider table")} stickyPrimary><table className="table">
@@ -206,13 +233,16 @@ export function Usage() {
                 }
               >
                 <Download size={13} />
-                <span>CSV</span>
+                <span>{tr("CSV")}</span>
               </button>
             </div>
             <Table
               label={tr("Usage by model table")}
               head={[tr("Model"), tr("Provider"), tr("Requests"), tr("Tokens"), tr("Latency"), tr("Success"), tr("Cost")]}
-              rows={a.byModel.map((m) => [m.model, label(m.provider), int(m.requests), num(m.totalTokens), ms(m.avgLatencyMs), pctText(m.successRatePct), usd(m.cost)])}
+              rows={a.byModel.map(({ rawModel, ...m }: Analytics["byModel"][number] & { rawModel?: string }) => [
+                <ModelName id={m.model} name={lookup(rawModel || m.model, m.provider)} />,
+                label(m.provider), int(m.requests), num(m.totalTokens), ms(m.avgLatencyMs), pctText(m.successRatePct), usd(m.cost),
+              ])}
             />
           </section>
 
@@ -268,7 +298,7 @@ export function Usage() {
                 }
               >
                 <Download size={13} />
-                <span>CSV</span>
+                <span>{tr("CSV")}</span>
               </button>
             </div>
             <Table label={tr("Monthly report table")} head={[tr("Month"), tr("Requests"), tr("Tokens"), tr("Est. cost")]} rows={months.map(([m, v]) => [m, int(v.requests), num(v.tokens), usd(v.cost)])} />
@@ -281,7 +311,7 @@ export function Usage() {
 
 const DATE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
-function Table({ label, head, rows }: { label: string; head: string[]; rows: string[][] }) {
+function Table({ label, head, rows }: { label: string; head: string[]; rows: React.ReactNode[][] }) {
   if (rows.length === 0) return <p className="muted" style={{ padding: "14px 16px", margin: 0 }}>{DASH}</p>;
   return (
     <TableScroll label={label} stickyPrimary compact={head.length <= 2}><table className="table">
@@ -290,7 +320,7 @@ function Table({ label, head, rows }: { label: string; head: string[]; rows: str
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <tr key={i}>{r.map((c, j) => <td key={j} className={DATE.test(c) ? "nowrap" : undefined}>{c}</td>)}</tr>
+          <tr key={i}>{r.map((c, j) => <td key={j} className={typeof c === "string" && DATE.test(c) ? "nowrap" : undefined}>{c}</td>)}</tr>
         ))}
       </tbody>
     </table></TableScroll>

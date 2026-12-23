@@ -3,7 +3,7 @@ import { useId, type KeyboardEventHandler } from "react";
 import { useFetch } from "../lib/useFetch.ts";
 import "./catalog-controls.css";
 
-export interface CatalogOption { id: string; owned_by?: string }
+export interface CatalogOption { id: string; name?: string; owned_by?: string; capabilities?: { fixed_effort?: string } }
 
 /** Native datalist keeps keyboard/screen-reader behavior and never restricts manual IDs. */
 export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabled = false }: {
@@ -29,7 +29,9 @@ export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabl
       placeholder="provider/model-id" autoComplete="off" value={value} disabled={disabled}
       onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
     <datalist id={`${id}-options`}>
-      {options.map((model) => <option key={model.id} value={model.id}>{model.owned_by ?? model.id}</option>)}
+      {options.filter((model) => !model.id.startsWith("no-think/"))
+        .sort((a, b) => Number(Boolean(a.capabilities?.fixed_effort)) - Number(Boolean(b.capabilities?.fixed_effort)))
+        .map((model) => <option key={model.id} value={model.id} label={model.name ?? model.id} />)}
     </datalist>
     <small className="muted" id={`${id}-hint`} role="status">{hint}</small>
   </div>;

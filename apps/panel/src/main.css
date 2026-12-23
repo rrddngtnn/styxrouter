@@ -20,6 +20,7 @@
   --ok: #10b981;
   --warn: #f59e0b;
   --bad: #f87171;
+  --ghost-hover-border: rgba(var(--surface-tint), 0.14);
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --default-font-family: var(--font-sans);
@@ -459,26 +460,8 @@ a:hover {
   border-color: var(--accent-bright);
   box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.25);
 }
-.login-card button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 9px 14px;
-  background: var(--accent);
-  color: #ffffff;
-  border: 1px solid rgba(var(--surface-tint), 0.1);
-  border-radius: 6px;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 500;
-  transition: background 0.15s ease;
-}
-.login-card button:hover:not(:disabled) {
-  background: var(--accent-bright);
-}
+.login-card .btn-add { gap: 8px; padding: 9px 14px; }
 .login-card button:disabled {
-  opacity: 0.5;
   cursor: wait;
 }
 .login-card .error {
@@ -709,7 +692,7 @@ a:hover {
   transition: background 0.15s ease, color 0.15s ease;
 }
 .view-toggle-btn:hover { background: rgba(var(--surface-tint), 0.05); color: var(--fg-secondary); }
-.view-toggle-btn.active { background: rgba(94, 106, 210, 0.16); color: var(--accent-hover); }
+.view-toggle-btn.active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-hover); }
 .view-toggle-btn:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
 /* Long counts must wrap or shrink, never collide with the search field. */
 .provider-result-count { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -878,17 +861,17 @@ td.row-actions {
 .btn-ghost:hover:not(:disabled) {
   background: rgba(var(--surface-tint), 0.07);
   color: var(--fg);
-  border-color: rgba(var(--surface-tint), 0.14);
+  border-color: var(--ghost-hover-border);
 }
 
 .btn-danger {
-  background: rgba(248, 113, 113, 0.08);
-  color: #fca5a5;
-  border: 1px solid rgba(248, 113, 113, 0.25);
+  background: color-mix(in srgb, var(--bad) 8%, transparent);
+  color: var(--bad);
+  border: 1px solid color-mix(in srgb, var(--bad) 25%, transparent);
 }
 .btn-danger:hover:not(:disabled) {
-  background: rgba(248, 113, 113, 0.16);
-  color: #fecaca;
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: color-mix(in srgb, var(--bad) 80%, var(--fg));
 }
 
 .btn-ghost:disabled,
@@ -1037,23 +1020,8 @@ td.row-actions {
   max-width: 100%;
   margin: 0;
 }
-.styx-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.styx-icon-btn:hover {
-  background: rgba(var(--surface-tint), 0.06);
-  color: var(--fg);
-}
+.btn-compact-icon, .styx-icon-btn { padding: 0; }
+.styx-icon-btn { width: 28px; height: 28px; }
 
 /* ─── Secret Banner ─── */
 .secret-banner {
@@ -1304,8 +1272,7 @@ td.grow {
 .shell-breadcrumbs > span { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .shell-breadcrumbs [aria-current] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .shell-breadcrumbs a { color: var(--muted); }
-.shell-icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; background: rgba(var(--surface-tint), 0.02); border: 1px solid var(--border); border-radius: 6px; color: var(--fg-secondary); cursor: pointer; transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease; }
-.shell-icon-button:hover { background: rgba(var(--surface-tint), 0.06); color: var(--fg); }
+.shell-icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; padding: 0; height: 34px; border-radius: 6px; cursor: pointer; }
 /* ─── Unified nav drawer (same slide behaviour at every viewport) ─────── */
 .shell-nav-scroller {
   position: fixed;
@@ -1351,8 +1318,7 @@ td.grow {
 .shell-skip:focus { transform: none; }
 .shell-nav-trigger { order: -1; }
 .shell-responsive :is(button, a):focus-visible, .shell-drawer :is(button, a):focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
-.shell-search-trigger { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px; background: rgba(var(--surface-tint), 0.025); color: var(--muted); border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 15px; cursor: pointer; transition: background 0.12s ease; }
-.shell-search-trigger:hover { background: rgba(var(--surface-tint), 0.05); color: var(--fg-secondary); border-color: rgba(var(--surface-tint), 0.14); }
+.shell-search-trigger { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px; border-radius: 6px; font: inherit; font-size: 15px; cursor: pointer; }
 .shell-search-trigger kbd { font: 11px var(--font-mono); color: var(--subtle); background: rgba(var(--surface-tint), 0.04); border: 1px solid var(--border-subtle); padding: 1px 5px; border-radius: 4px; margin-left: 12px; }
 .shell-palette { width: calc(100vw - 32px) !important; max-width: 640px !important; padding: 20px !important; background: var(--panel) !important; border: 1px solid var(--border) !important; border-radius: 12px !important; }
 .shell-palette-description { margin: 6px 0 12px !important; color: var(--muted); font-size: 14.5px !important; }

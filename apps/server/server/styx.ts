@@ -21,7 +21,7 @@ import { getCombos } from "../src/lib/db/combos.ts";
 import { getApiKeys } from "../src/lib/db/apiKeys.ts";
 import { getRequestDetailLogs } from "../src/lib/db/detailedLogs.ts";
 import { getUnifiedModelsResponse } from "../src/app/api/v1/models/catalog.ts";
-import { toCodexCatalog } from "./codexCatalog.ts";
+import { codexModels } from "./codexModels.ts";
 
 import { createModelMetadataApi, type ModelMetadataEnv } from "./modelMetadata.ts";
 import { authLogin, authLogout, authStatus, requireAuth, foreignOrigin } from "./auth.ts";
@@ -305,11 +305,7 @@ const listModels = (c: { req: { url: string; raw: Request } }) => {
 
 app.get("/v1/models", listModels);
 
-app.get("/v1/codex/models", async (c) => {
-  const response = await listModels(c);
-  if (!response.ok) return response;
-  return c.json(toCodexCatalog(((await response.json()) as { data: Parameters<typeof toCodexCatalog>[0] }).data));
-});
+app.get("/v1/codex/models", (c) => codexModels(c.req.raw));
 
 // Anthropic- and Responses-style entry points, same gate and dispatcher as chat completions.
 app.route("/v1", createV1Api(ensureTranslators));

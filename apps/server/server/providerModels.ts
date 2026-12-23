@@ -7,7 +7,7 @@ import { REGISTRY } from "../open-sse/config/providers/index.ts";
 import { AI_PROVIDERS } from "../src/shared/constants/providers.ts";
 import { getCodexDefaultEffortTiers, isCodexReasoningBaseModel } from "../open-sse/executors/codex/reasoningSuffix.ts";
 import { FORMATS } from "../open-sse/translator/formats.ts";
-import { getProviderConnectionById, getProviderNodeById, getProviderNodes } from "../src/lib/db/providers.ts";
+import { getProviderConnectionById, getProviderConnections, getProviderNodeById, getProviderNodes } from "../src/lib/db/providers.ts";
 import { addCustomModel, getCustomModels, getSyncedAvailableModelsByConnection, removeCustomModel, updateCustomModel, SYNCED_AVAILABLE_MODELS_MALFORMED, ProviderModelConflict } from "../src/lib/db/models.ts";
 import { MODEL_SUPPORTED_ENDPOINT_VALUES, normalizeModelSupportedEndpoints } from "../src/shared/constants/modelSupportedEndpoints.ts";
 import { logAuditEvent } from "../src/lib/compliance/index.ts";
@@ -16,6 +16,14 @@ import { appendClaudeEffortVariants } from "../open-sse/utils/claudeEffortVarian
 import { appendSyncedEffortVariants } from "../open-sse/utils/syncedEffortVariants.ts";
 import { codexEffortAliasIds, resolveStaticCatalogEffortAlias } from "../open-sse/services/catalogEffortContract.ts";
 import { normalizeCatalogDisplayName } from "../src/lib/catalogDisplayName.ts";
+import { enrichCatalogModelEntry } from "../src/lib/modelMetadataRegistry.ts";
+import { createModelCapabilityResolutionSnapshot } from "../src/lib/modelCapabilityResolutionSnapshot.ts";
+import { getThinkingCapabilityFields } from "../src/app/api/v1/models/catalogHelpers.ts";
+import { buildSyncedCapabilities } from "../src/app/api/v1/models/syncedCapabilities.ts";
+import { attachCodexBaseEffortTiers } from "../src/app/api/v1/models/codexEffortTiers.ts";
+import { applyDeclaredEffortFamilies } from "../src/app/api/v1/models/antigravityEffortCatalog.ts";
+import { loadAntigravityEffortFamilies, supportsExactEffortFamily } from "../open-sse/services/antigravityEffortFamily.ts";
+import { getFixedEffortAliasMeta } from "../open-sse/services/catalogEffortContract.ts";
 import { EMBEDDING_PROVIDERS } from "../open-sse/config/embeddingRegistry.ts";
 import { getAllImageModels } from "../open-sse/config/imageRegistry.ts";
 import { getAllRerankModels } from "../open-sse/config/rerankRegistry.ts";
@@ -184,7 +192,7 @@ async function inventory(p: ProviderRef, allowMalformedSync = false) {
     for (const key of ['max_output_tokens','max_tokens','max_input_tokens','context_length','inputTokenLimit','outputTokenLimit']) delete truthful[key];
     rows.set(id,truthful);
   }
-  return { rows, manual: manual as Model[], malformedSync };
+  return { rows, manual: manual as Model[], malformedSync, synced };
 }
 
 // Account catalogs are inventory observations, never entitlement or inference proof.
@@ -264,6 +272,37 @@ const withDisplayNames = (p: ProviderRef, models: Model[]) => {
   const scope = { providerId: p.id, nodeId: p.nodeId ?? null, prefix: p.prefix, providerLabel: p.providerLabel };
   return models.map(model => ({ ...model, displayName: inventoryDisplayName(model, scope) }));
 };
+async function providerModelRows(p: ProviderRef, { rows, synced }: Awaited<ReturnType<typeof inventory>>) {
+  const literalIds = new Set(Object.values(synced).flatMap(models => models.map(model => model.id)));
+  const models = specialtyRows(p, [...rows.values()]);
+  let catalog: Model[] = models.map(model => ({ ...model, root: model.id, id: `${p.id}/${model.id}`, owned_by: p.id,
+    capabilities: model.origin === "synced" ? buildSyncedCapabilities(model, p.id)
+      : getThinkingCapabilityFields(p.id, model.id, model.supportsReasoning, model.supportedThinkingEfforts, true) }));
+  if (p.id === "codex") {
+    const connections = await getProviderConnections({ provider: p.id, isActive: true }) as { id: string; providerSpecificData?: unknown }[];
+    catalog = attachCodexBaseEffortTiers(catalog, connections, synced,
+      (_, id) => ({ supportsReasoning: p.builtins.find(model => model.id === id)?.supportsReasoning })).rows;
+  } else if (supportsExactEffortFamily(p.id)) {
+    catalog = await applyDeclaredEffortFamilies(catalog, loadAntigravityEffortFamilies, async () => true, false) as Model[];
+  }
+  const byId = new Map(catalog.map(entry => [entry.root, entry]));
+  const snapshot = { modelsDevPricing: null, capabilityResolutionSnapshot: createModelCapabilityResolutionSnapshot() };
+  return models.map(model => {
+    if (model.type && model.type !== "chat" && model.type !== "text") return model;
+    const entry = byId.get(model.id);
+    if (!entry) return model;
+    if (model.origin === "built-in" && !model.manualOverlay && !literalIds.has(model.id)) {
+      const fixed = getFixedEffortAliasMeta(entry);
+      const alias = resolveStaticCatalogEffortAlias(p.id, model.id, { literalIds });
+      const baseLocalId = fixed?.baseId.slice(p.id.length + 1) ?? alias?.baseModel;
+      if (baseLocalId && rows.has(baseLocalId)) return { ...model, baseLocalId, fixedEffort: fixed?.effort ?? alias?.effort };
+    }
+    const enriched = enrichCatalogModelEntry(entry, undefined, snapshot);
+    return enriched.capabilities?.effort_tiers
+      ? { ...model, capabilities: { ...model.capabilities, effort_tiers: enriched.capabilities.effort_tiers } }
+      : model;
+  });
+}
 async function hasProviderPrefix(id: string) {
   if (!id.includes("/")) return false;
   const prefix = id.split("/")[0];
@@ -310,12 +349,12 @@ export function createProviderModelsApi() {
       if (!scoped) return c.json({ error: "Account unavailable for this provider" }, 400);
       return c.json({ providerId: p.id, prefix: p.prefix, connectionId, catalogStatus: scoped.catalogStatus, models: withDisplayNames(p, scoped.models) });
     }
-    const { rows } = await inventory(p);
+    const loaded = await inventory(p);
     return c.json({
       providerId: p.id,
       prefix: p.prefix,
       modelDiscovery: await resolveModelDiscoveryCapability(p.id),
-      models: withDisplayNames(p, specialtyRows(p, [...rows.values()])),
+      models: withDisplayNames(p, await providerModelRows(p, loaded)),
     });
   });
   api.post("/providers/:providerId/models", async c => {

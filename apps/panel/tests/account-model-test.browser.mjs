@@ -4,7 +4,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 try {
  for(const width of [390,1440]) {
   const page=await browser.newPage({viewport:{width,height:900}});let calls=0;
-  await page.route('**/api/providers/openai/models',r=>r.fulfill({json:{prefix:'openai',models:[{id:'fixture-model',type:'chat'}]}}));
+  await page.route('**/api/providers/openai/models?connectionId=*',r=>r.fulfill({json:{prefix:'openai',models:[{id:'fixture-model',type:'chat'}]}}));
   await page.route('**/api/model-test',r=>{
    assert.deepEqual(r.request().postDataJSON(),{model:'openai/fixture-model',connectionId:'fixture-account'});
    assert.equal(r.request().headers().authorization,undefined);calls++;

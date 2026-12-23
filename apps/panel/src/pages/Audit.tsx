@@ -109,7 +109,7 @@ export function Audit() {
                   setPage(1);
                 }}
               >
-                Reset filters
+                {tr("Reset filters")}
               </button>
             ) : undefined
           }
@@ -145,7 +145,7 @@ export function Audit() {
                     onClick={() => setSelected(e)}
                     title={tr("Click to inspect full audit entry")}
                   >
-                    <td title={e.timestamp}><button type="button" className="table-detail-button" aria-label={tr("Inspect audit entry")} onClick={(event) => { event.stopPropagation(); setSelected(e); }}>{when(e.timestamp)}</button></td>
+                    <td title={e.timestamp}><button type="button" className="btn-ghost table-detail-button" aria-label={tr("Inspect audit entry")} onClick={(event) => { event.stopPropagation(); setSelected(e); }}>{when(e.timestamp)}</button></td>
                     <td>
                       <code>{e.action}</code>
                     </td>
@@ -215,7 +215,7 @@ export function Audit() {
                   onClick={() =>
                     navigator.clipboard
                       ?.writeText(formatJson(selected.details))
-                      .then(() => toast.success("Copied JSON details"))
+                      .then(() => toast.success(tr("Copied JSON details")))
                   }
                 >
                   <Copy size={13} />

@@ -4,6 +4,8 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const origin=process.env.PANEL_TEST_URL || 'http://127.0.0.1:5198';
 if(!['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname)) throw Error('Local fixture only');
 const rows=[{id:'alpha/base',owned_by:'alpha',type:'chat',root:'base',context_length:8192,capabilities:{vision:true}},{id:'alpha/base-high',owned_by:'alpha',root:'base-high',parent:'base',type:'chat',capabilities:{tool_calling:true}},{id:'alpha/orphan-low',owned_by:'alpha',type:'embedding'},{id:'custom/vendor/foo',owned_by:'custom',root:'wrong/root',type:'chat',capabilities:{vision:true}}];
+rows[0].name='Nova 5 (Alpha)';
+rows[0].capabilities.effort_tiers=['none','low','high'];
 for (const width of [320,1440]) test(`global models ${width}: grouping, filters, identity and keyboard`,async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  try {const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'}),requests=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -13,6 +15,11 @@ for (const width of [320,1440]) test(`global models ${width}: grouping, filters,
  assert.ok(await page.getByText('My node (custom)',{exact:false}).count());
  assert.equal(await page.getByRole('button',{name:'Alpha (3)'}).count(),1);
  assert.equal(await page.getByText('alpha/orphan-low',{exact:true}).count(),1);
+ await page.getByLabel('Search models').fill('Nova');
+ const base=page.getByRole('row').filter({hasText:'Nova 5 (Alpha)'});
+ await base.getByText('alpha/base',{exact:true}).waitFor();
+ assert.equal(await base.getByText('low – high',{exact:true}).count(),1);
+ await page.getByLabel('Search models').fill('');
  const family=page.getByRole('button',{name:/base.*2 models/i});assert.equal(await family.count(),1);await family.focus();await page.keyboard.press('Enter');await page.getByText('alpha/base-high',{exact:true}).waitFor();
  await page.getByLabel('Filter by type').selectOption('chat');await page.getByLabel('Filter by capability').selectOption('Vision');assert.equal(await page.getByText('2 models',{exact:false}).count()>0,true);assert.equal(await page.getByText('alpha/base-high',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Alpha (1)'}).count(),1);assert.equal(await page.getByRole('button',{name:'My node (custom) (1)'}).count(),1);
  await page.getByLabel('Filter by provider').selectOption('custom');await page.getByRole('button',{name:'Configure'}).click();await page.getByRole('dialog').getByLabel('Context window (tokens)').waitFor();const lookup=requests.filter(u=>u.pathname==='/api/model-metadata').at(-1);assert.equal(lookup.searchParams.get('provider'),'node-id');assert.equal(lookup.searchParams.get('modelId'),'vendor/foo');

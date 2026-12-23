@@ -1,3 +1,4 @@
+import { translate } from "../lib/preferences-core.ts";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -157,6 +158,7 @@ export function formatProviderErrorRulesText(
 
 export function parseProviderErrorRulesText(
   text: string,
+  tr: ReturnType<typeof useTranslator> = (key, values) => translate("en", key, values),
 ): { ok: true; rules: Record<string, ProviderErrorRuleEntry[]> } | { ok: false; error: string } {
   const rules: Record<string, ProviderErrorRuleEntry[]> = {};
   const validScopes = new Set(["model", "provider", "connection"]);
@@ -173,19 +175,19 @@ export function parseProviderErrorRulesText(
     if (!line) continue;
     const parts = line.split("|").map((p) => p.trim());
     if (parts.length < 3) {
-      return { ok: false, error: `Invalid error rule line (expected provider | status | match | scope | reason | cooldownSec): ${line}` };
+      return { ok: false, error: tr("Invalid error rule line (expected provider | status | match | scope | reason | cooldownSec): {0}", {0: line}) };
     }
     const [provider, statusStr, match, scopeRaw = "model", reasonRaw = "quota_exhausted", cooldownSecStr = "60"] = parts;
     const status = Number(statusStr);
     const cooldownSec = Number(cooldownSecStr);
     if (!provider || !Number.isInteger(status) || status < 100 || status > 599 || !match) {
-      return { ok: false, error: `Invalid provider/status/match in rule: ${line}` };
+      return { ok: false, error: tr("Invalid provider/status/match in rule: {0}", {0: line}) };
     }
     if (!validScopes.has(scopeRaw)) {
-      return { ok: false, error: `Invalid scope "${scopeRaw}" (use model, provider, or connection)` };
+      return { ok: false, error: tr("Invalid scope \"{0}\" (use model, provider, or connection)", {0: scopeRaw}) };
     }
     if (!validReasons.has(reasonRaw)) {
-      return { ok: false, error: `Invalid reason "${reasonRaw}"` };
+      return { ok: false, error: tr("Invalid reason \"{0}\"", {0: reasonRaw}) };
     }
     const list = rules[provider] ?? [];
     list.push({
@@ -220,7 +222,7 @@ function ChangePassword() {
       setCurrent("");
       setNext("");
       setAgain("");
-      toast.success("Management password updated");
+      toast.success(tr("Management password updated"));
     }
   }
 
@@ -237,7 +239,7 @@ function ChangePassword() {
         {done && <div className="ok">{tr("Password changed.")}</div>}
         <div>
           <button type="submit" className="btn-add" disabled={busy !== null || mismatch || next.length < 12 || !current}>
-            {busy ? "…" : "Change password"}
+            {busy ? "…" : tr("Change password")}
           </button>
         </div>
       </form>
@@ -271,7 +273,7 @@ function DatabaseBackupsSection() {
   async function createSnapshot() {
     const out = await run("backup", () => api.post<{ filename: string; size: number }>("/api/backups"));
     if (out) {
-      toast.success(`Created backup ${out.filename} (${formatBytes(out.size)})`);
+      toast.success(tr("Created backup {0} ({1})", { 0: out.filename, 1: formatBytes(out.size) }));
     }
   }
 
@@ -291,7 +293,7 @@ function DatabaseBackupsSection() {
     );
     if (out) {
       toast.success(
-        `Pruned ${out.deletedCallLogs} call logs & ${out.deletedProxyLogs} proxy logs${out.vacuumed ? " + VACUUM completed" : ""}`,
+        tr("Pruned {0} call logs & {1} proxy logs{2}", { 0: out.deletedCallLogs, 1: out.deletedProxyLogs, 2: out.vacuumed ? tr(" + VACUUM completed") : "" }),
       );
     }
   }
@@ -307,7 +309,7 @@ function DatabaseBackupsSection() {
         </div>
         <button type="button" className="btn-add" disabled={busy !== null} onClick={createSnapshot}>
           <DatabaseBackup size={14} />
-          <span>{busy === "backup" ? "Snapshotting…" : "Backup now"}</span>
+          <span>{busy === "backup" ? tr("Snapshotting…") : tr("Backup now")}</span>
         </button>
       </div>
 
@@ -374,7 +376,7 @@ function DatabaseBackupsSection() {
             </label>
             <button type="button" className="btn-ghost" disabled={busy !== null} onClick={pruneLogsAndVacuum}>
               <Trash2 size={14} />
-              <span>{busy === "prune" ? "Pruning…" : tr("Prune logs & VACUUM")}</span>
+              <span>{busy === "prune" ? tr("Pruning…") : tr("Prune logs & VACUUM")}</span>
             </button>
           </div>
         </div>

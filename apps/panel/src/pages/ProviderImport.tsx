@@ -54,13 +54,13 @@ export function ProviderImport({providerId,onSaved}:{providerId:string;onSaved:(
   return <section className="card provider-import" style={{marginTop:16}}><h2>{tr("Import credentials")}</h2>
     <p className="muted">{tr("Paste JSON, upload a JSON file, or enter access and optional refresh tokens. Preview contains no credentials.")}</p>
     <p className="muted">{tr("The fallback provider is used only when an entry has no provider or host. Preview sends credentials for validation without saving them.")}</p>
-    {contracts.stale && <><ReadFreshness resource="Import support" state={contracts} /><button type="button" onClick={contracts.reload}>{tr("Retry")}</button></>}
+    {contracts.stale && <><ReadFreshness resource="Import support" state={contracts} /><button type="button" className="btn-ghost" onClick={contracts.reload}>{tr("Retry")}</button></>}
     {contracts.status==="loading" && <p role="status">{tr("Loading import support")}</p>}
-    {contracts.status==="error" && <p role="alert">{tr("Could not load import support")} <button type="button" onClick={contracts.reload}>{tr("Retry")}</button></p>}
+    {contracts.status==="error" && <p role="alert">{tr("Could not load import support")} <button type="button" className="btn-ghost" onClick={contracts.reload}>{tr("Retry")}</button></p>}
     {contracts.status==="ok" && <><label>{tr("Fallback provider")}<select value={provider} onChange={e=>{reset();setProvider(e.target.value);}}>{!contract && <option value={providerId}>{providerId} — {tr("Unsupported")}</option>}{contracts.data.providers.map(c=><option key={c.id} value={c.id}>{c.id}{c.supported?"":` — ${tr("Unsupported")}`}</option>)}</select></label>
     {!contract?.supported && <p role="status">{tr("Unsupported")}: {contract?.reason && safeErrors.has(contract.reason) ? tr(contract.reason) : contract ? tr("Credential contract has not been verified for generic token import") : tr("Custom providers are not supported by this importer.")}</p>}
     {contract?.supported && <p className="muted">{tr("Access token")}: {contract.access ? tr("Supported") : tr("Unsupported")} · {tr("Access + refresh")}: {contract.accessRefresh ? tr("Supported") : tr("Unsupported")}{contract.accessRefresh && ` — ${tr("Refresh token saved; auto refresh unavailable")}`}</p>}
-    <label>{tr("Import format")}<select value={mode} onChange={e=>{reset();setMode(e.target.value as typeof mode);}}><option value="access">{tr("Access token")}</option><option value="pair">{tr("Access + refresh")}</option><option value="json">JSON</option></select></label>
+    <label>{tr("Import format")}<select value={mode} onChange={e=>{reset();setMode(e.target.value as typeof mode);}}><option value="access">{tr("Access token")}</option><option value="pair">{tr("Access + refresh")}</option><option value="json">{tr("JSON")}</option></select></label>
     {!allowed && contract?.supported && <p role="status">{tr("This import format is not supported for this provider.")}</p>}
     {phase==="result" && <button type="button" className="btn-ghost" onClick={reset}>{tr("Start another import")}</button>}
     {phase!=="result" && <form className="stack-form" onSubmit={submit}>

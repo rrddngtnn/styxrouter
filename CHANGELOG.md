@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.6 | 2026-12-23 | The panel shows the same model names on every page, with one row per model and effort ranges; account actions fit on one line with results in their own column; buttons share one theme and more of the panel is translated to Indonesian; Codex refreshes its model list when the catalog changes. No database migration. |
 | v0.5.5 | 2026-12-23 | Claude accepts tools whose schema has a top-level `oneOf`/`anyOf`/`allOf` (Codex Desktop); Claude effort aliases route after Fetch Models, add `max` and Haiku 5.5; model names, effort aliases and tiers match across all catalogs, and models the account catalog rejects are no longer listed. Antigravity requests identify as Hub 2.43.0 and CLI 1.6.3. No database migration. |
 | v0.5.4 | 2026-12-22 | Codex CLI discovers StyxRouter models through `GET /v1/codex/models` (`model_catalog_url`); the panel Codex snippet includes it. No database migration. |
 | v0.5.3 | 2026-12-20 | Fetch Claude models per OAuth account, retain effort aliases for available models, and keep the sidebar logo stable when toggling navigation. No database migration. |

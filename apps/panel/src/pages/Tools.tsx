@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useRef, useState } from "react";
@@ -465,6 +467,11 @@ export function Tools() {
   const hasRealKey = key.trim().length > 0;
   const shownKey = hasRealKey ? key.trim() : "YOUR_STYX_KEY";
   const shownModel = model.trim() || defaultModel;
+  const lookup = modelLookup(new Map(catalog.flatMap(m => m.name ? [[m.id, m.name] as const] : [])));
+  const describe = (id: string) => {
+    const name = lookup(id);
+    return name && name !== id ? `${name} (${id})` : id;
+  };
 
   async function makeKey() {
     if (keyUncertain) return;
@@ -495,7 +502,7 @@ export function Tools() {
     const accepted = await confirmation.confirm({
       title: tr("Send real router request?"),
       description: tr("Usage may incur real charges. This does not certify the native client."),
-      resource: `POST ${target} · ${shownModel}`,
+      resource: `POST ${target} · ${describe(shownModel)}`,
       action: tr("Send request"), danger: true,
     });
     reviewing.current = false;
@@ -514,7 +521,7 @@ export function Tools() {
       });
       const payload = await res.json().catch(() => null);
       if (probe.current !== controller) return;
-      const reply = redact(res.ok ? payload?.choices?.[0]?.message?.content ?? "(empty response)" : payload?.error?.message ?? res.statusText);
+      const reply = redact(res.ok ? payload?.choices?.[0]?.message?.content ?? tr("(empty response)") : payload?.error?.message ?? res.statusText);
       setProbeResult({ ok: res.ok, status: res.status, latencyMs: Math.round(performance.now() - started), reply });
     } catch {
       if (probe.current === controller) setProbeResult({ ok: false, status: 0, latencyMs: Math.round(performance.now() - started), reply: tr("Request failed; outcome unknown. No automatic retry.") });
@@ -597,7 +604,7 @@ export function Tools() {
 
           <div className="tools-field">
             <ModelPicker
-              label={defaultModel ? tr("Target model (default: {0})", {0: defaultModel}) : tr("Target model")}
+              label={defaultModel ? tr("Target model (default: {0})", {0: describe(defaultModel)}) : tr("Target model")}
               value={model}
               onChange={setModel}
               catalog={catalog}
@@ -621,7 +628,7 @@ export function Tools() {
               <code className="provider-id">
                 {probeResult.status ? `HTTP ${probeResult.status}` : "NETWORK"} · {probeResult.latencyMs}ms
               </code>
-              <code className="provider-id">{shownModel}</code>
+              <ModelName id={shownModel} name={lookup(shownModel)} />
             </div>
             <button type="button" className="btn-ghost" onClick={() => setProbeResult(null)}>{tr("Dismiss")}</button>
           </div>
@@ -697,7 +704,7 @@ export function Tools() {
                 </span>
               </div>
             )}
-            {snippetError && <p className="bad" role="alert">{snippetError}</p>}
+            {snippetError && <p className="bad" role="alert">{tr(snippetError)}</p>}
             {snippets.map((s, i) => (
               <SnippetCard key={`${tool}-${i}`} title={s.title} file={s.file} body={s.body} secretBody={secretSnippets[i]?.body} />
             ))}
@@ -775,7 +782,7 @@ export function Tools() {
                   onClick={() => {
                     const nextBase = activeTunnel.recommendedBase(localPort.trim() || "20128", publicHost || "styx.yourdomain.com");
                     setBase(nextBase);
-                    toast.success(`Base URL updated to ${nextBase}`);
+                    toast.success(tr("Base URL updated to {0}", { 0: nextBase }));
                   }}
                 >
                   <span>
@@ -785,7 +792,7 @@ export function Tools() {
               </div>
             </section>
 
-            {tunnelError && <p className="bad" role="alert">{tunnelError}</p>}
+            {tunnelError && <p className="bad" role="alert">{tr(tunnelError)}</p>}
             {tunnelSnippets.map((s, i) => (
               <SnippetCard key={`${tunnelMode}-${i}`} title={s.title} file={s.file} body={s.body} />
             ))}
@@ -814,27 +821,27 @@ export function Tools() {
                 </tr>
                 <tr>
                   <td><code>{shownBase}/v1/messages</code></td>
-                  <td>Anthropic Messages API (with Thinking blocks)</td>
-                  <td><code>x-api-key: &lt;key&gt;</code> or <code>Bearer</code></td>
+                  <td>{tr("Anthropic Messages API (with Thinking blocks)")}</td>
+                  <td><code>x-api-key: &lt;key&gt;</code> {tr("or")} <code>Bearer</code></td>
                   <td>Claude Code CLI, Anthropic Python/TS SDK</td>
                 </tr>
                 <tr>
                   <td><code>{shownBase}/v1/responses</code></td>
-                  <td>OpenAI Responses API (Stateful & Reasoning)</td>
+                  <td>{tr("OpenAI Responses API (Stateful & Reasoning)")}</td>
                   <td><code>Authorization: Bearer &lt;key&gt;</code></td>
                   <td>OpenAI Codex CLI (<code>wire_api = "responses"</code>), OpenAI SDK</td>
                 </tr>
                 <tr>
                   <td><code>{shownBase}/v1/models</code></td>
-                  <td>Model Discovery Catalog</td>
+                  <td>{tr("Model Discovery Catalog")}</td>
                   <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>All IDEs and CLIs for dynamic model dropdown population</td>
+                  <td>{tr("All IDEs and CLIs for dynamic model dropdown population")}</td>
                 </tr>
                 <tr>
                   <td><code>{shownBase}/v1/embeddings</code></td>
-                  <td>OpenAI Embeddings Wire</td>
+                  <td>{tr("OpenAI Embeddings Wire")}</td>
                   <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>Codebase indexers (Continue, Roo Code, RAG pipelines)</td>
+                  <td>{tr("Codebase indexers (Continue, Roo Code, RAG pipelines)")}</td>
                 </tr>
               </tbody>
             </table>
@@ -881,7 +888,7 @@ export function SnippetCard({ title, file, body, secretBody }: { title: string; 
             navigator.clipboard?.writeText(body).then(
               () => {
                 setCopied(true);
-                toast.success(`Copied ${file} snippet`);
+                toast.success(tr("Copied {0} snippet", { 0: file }));
                 setTimeout(() => setCopied(false), 2000);
               },
               () => setCopied(false),

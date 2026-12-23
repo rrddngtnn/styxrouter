@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { InferenceSummary } from '../src/components/InferenceSummary.tsx';
+import { diagnosticText, errorTitle, InferenceSummary } from '../src/components/InferenceSummary.tsx';
 const render = (result: any, language: 'en' | 'id' = 'en') => renderToStaticMarkup(<InferenceSummary result={result} language={language} locale={language === 'id' ? 'id-ID' : 'en-US'} onDetails={() => {}} />);
 test('last model test separates truthful status and calendar time, never credential health', () => {
  const html=render({status:'failed',observedAt:'2026-11-12T12:29:20Z'});
@@ -23,4 +23,11 @@ test('safe reasons never repeat raw error; 403 is not expiry', () => {
 test('Indonesian preference controls labels and full zone remains accessible', () => {
  const html=render({status:'failed',observedAt:'2026-11-12T12:29:20Z',error:'timeout'},'id');
  for (const text of ['Tes model terakhir','Gagal','Permintaan kehabisan waktu','Buka detail tes','aria-label=','2026-11-12T12:29:20.000Z']) expect(html).toContain(text);
+});
+
+test('account and model errors decode status-only failures and protect diagnostics', () => {
+ expect(errorTitle('[429]: provider details', 'openai', 'en')).toContain('quota');
+ expect(render({status:'failed', httpStatus:429}, 'id')).toContain('Kuota habis');
+ expect(diagnosticText('Authorization: Bearer fake-key', 'en')).toBe('Sensitive details hidden');
+ expect(diagnosticText('HTTP 403: permission denied', 'en')).toBe('HTTP 403: permission denied');
 });

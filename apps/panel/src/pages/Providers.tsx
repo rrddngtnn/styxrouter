@@ -1,3 +1,5 @@
+import { DropdownMenu } from "@radix-ui/themes";
+import { diagnosticText, errorTitle } from "../components/InferenceSummary.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { ReadFreshness } from "../components/OperationalUI";
@@ -54,7 +56,8 @@ interface ProvidersResponse {
 
 // Expiry alone is not evidence of refresh capability or a scheduled refresh.
 export function CredentialExpiryHint({ expiresAt }: { expiresAt?: string | null }) {
-  const hint = formatCredentialExpiryHint(expiresAt);
+  const tr = useTranslator();
+  const hint = formatCredentialExpiryHint(expiresAt, Date.now(), tr);
   return hint ? <> · {hint}</> : null;
 }
 
@@ -184,7 +187,7 @@ function ProviderCatalog() {
       <p className="muted">{tr("Select any provider card to open its dedicated page — connect OAuth accounts, add or bulk-import API keys, and run bulk actions on that provider’s accounts.")}</p>
 
       {state.status === "loading" && <LoadingState label={tr("Loading providers")} />}
-      {state.status === "error" && <p className="bad">{state.error.message}</p>}
+      {state.status === "error" && <p className="bad">{tr(state.error.message)}</p>}
 
       {state.status === "ok" && (
         <>
@@ -256,7 +259,7 @@ function ProviderCatalog() {
               ))}
               {list.length === 0 && <EmptyState title={search.trim() ? tr("No matching providers") : tr("No providers in this category")}
                 description={search.trim() ? tr("Try another ID, name or vendor.") : tr("Select another authentication category.")}
-                action={search.trim() ? <button type="button" className="btn-ghost" onClick={() => setSearch("")}>Clear search</button> : undefined} />}
+                action={search.trim() ? <button type="button" className="btn-ghost" onClick={() => setSearch("")}>{tr("Clear search")}</button> : undefined} />}
             </div>
           ) : (
             <section>
@@ -298,12 +301,12 @@ function ProviderCatalog() {
                   />
                 ))}
                 {nodesState.status === "loading" && <LoadingState label={tr("Loading custom providers")} />}
-                {nodesState.status === "error" && <p className="bad" role="alert">{nodesState.error.message}</p>}
+                {nodesState.status === "error" && <p className="bad" role="alert">{tr(nodesState.error.message)}</p>}
                 {nodesState.status === "ok" && filteredNodes.length === 0 && editingNode === null && <EmptyState
                   title={search.trim() ? tr("No matching custom providers") : tr("No custom providers")}
                   description={search.trim() ? tr("Try another name, ID or prefix.") : tr("Add an OpenAI- or Anthropic-compatible endpoint to route models through your own prefix.")}
-                  action={search.trim() ? <button type="button" className="btn-ghost" onClick={() => setSearch("")}>Clear search</button>
-                    : <button type="button" className="btn-add" onClick={() => setEditingNode("new")}>New custom provider</button>} />}
+                  action={search.trim() ? <button type="button" className="btn-ghost" onClick={() => setSearch("")}>{tr("Clear search")}</button>
+                    : <button type="button" className="btn-add" onClick={() => setEditingNode("new")}>{tr("New custom provider")}</button>} />}
               </div>
             </section>
           )}
@@ -389,7 +392,7 @@ export function CustomNodeCard({ node, view, accounts, activeAccounts }: {
         <div className="muted provider-endpoint">{node.baseUrl ?? DASH}</div>
       </div>
     </Link>
-    <footer><Link to={href} state={accounts === 0 ? { createdNode: { ...node, customHeaders: null }, addKeyFor: node.id } : undefined} className="btn-add provider-card-action custom-credential-action" aria-label={`${accounts === 0 ? tr("Add API key") : tr("Manage")} ${node.name}`}>
+    <footer><Link to={href} state={accounts === 0 ? { createdNode: { ...node, customHeaders: null }, addKeyFor: node.id } : undefined} className="btn-add provider-card-action" aria-label={`${accounts === 0 ? tr("Add API key") : tr("Manage")} ${node.name}`}>
       {accounts !== null && accounts > 0 ? tr("Manage ({0})", {0: String(accounts)}) : accounts === 0 ? tr("Add API key") : tr("Manage")}
     </Link></footer>
   </article>;
@@ -455,7 +458,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingCh
         // Transport failures, malformed success bodies and server errors remain
         // unknown writes: never invite a duplicate create after those failures.
         const rejected = error instanceof ApiError && [400, 403, 404, 409, 422, 429].includes(error.status);
-        setError(rejected ? error.message : tr(editing ? "Endpoint could not be saved." : "Creation was not confirmed. Close and reload the provider list before creating again."));
+        setError(rejected ? tr(error.message) : tr(editing ? "Endpoint could not be saved." : "Creation was not confirmed. Close and reload the provider list before creating again."));
         if (!editing && !rejected) setUncertain(true);
       }
     } finally { submitting.current = false; onSubmittingChange?.(false); if (alive.current) setBusy(false); }
@@ -488,7 +491,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingCh
       <label>{tr("Models path override")}<input value={form.modelsPath} onChange={set("modelsPath")} placeholder="/models" />
       </label>
       {!editing && <p className="muted">{tr("Credentials belong to accounts, not this endpoint. Create without key saves the endpoint for later; it is not a no-auth mode.")}</p>}
-      {error && <div className="bad" role="alert">{error}</div>}
+      {error && <div className="bad" role="alert">{tr(error)}</div>}
       <div className="row-actions">
         <button type="submit" className="btn-add" disabled={busy || uncertain || !form.name.trim() || !form.baseUrl.trim()}>
           {busy ? "…" : editing ? tr("Save") : tr("Create & add API key")}
@@ -604,6 +607,7 @@ export function ProviderDetail() {
   const [batchError, setBatchError] = useState("");
   const batchTrigger = useRef<HTMLButtonElement | null>(null);
   const restoreBatchFocus = useRef(false);
+  const { language } = usePreferences();
   const [results, setResults] = useState<Record<string, string>>({});
   const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [newKey, setNewKey] = useState("");
@@ -654,7 +658,7 @@ export function ProviderDetail() {
       setApiKey("");
       setLabel("");
       setAddingKey(false);
-      toast.success(`Added API key to ${target?.label ?? providerId}`);
+      toast.success(tr("Added API key to {0}", { 0: target?.label ?? providerId }));
     }
   }
 
@@ -673,7 +677,7 @@ export function ProviderDetail() {
       },
     );
     if (out) {
-      toast.success(`Deleted custom provider "${target.label}"`);
+      toast.success(tr("Deleted custom provider \"{0}\"", { 0: target.label }));
       navigate("/providers?tab=custom");
     }
   }
@@ -704,8 +708,8 @@ export function ProviderDetail() {
       setResults(Object.fromEntries(out.map((r) => [r.id, r.message])));
       const okCount = out.filter((r) => r.ok).length;
       const failCount = out.length - okCount;
-      if (failCount === 0) toast.success(`Bulk ${action}: ${okCount}/${out.length} succeeded`);
-      else toast.warning(`Bulk ${action}: ${okCount} succeeded, ${failCount} failed`);
+      if (failCount === 0) toast.success(tr("Bulk {0}: {1}/{2} succeeded", { 0: tr(action), 1: okCount, 2: out.length }));
+      else toast.warning(tr("Bulk {0}: {1} succeeded, {2} failed", { 0: tr(action), 1: okCount, 2: failCount }));
       if (action === "delete") {
         setSelected((s) => new Set([...s].filter((id) => !out.some((r) => r.id === id && r.ok))));
       }
@@ -719,9 +723,9 @@ export function ProviderDetail() {
   async function submitBatch() {
     const ids = selectedAccounts(visibleAccounts, selected);
     if (!batchDialog || locked || bulkLock.current || !ids.length) return;
-    if ((batchDialog === "rename" || batchDialog === "add" || batchDialog === "remove") && !batchValue.trim()) { setBatchError("Enter a value."); return; }
+    if ((batchDialog === "rename" || batchDialog === "add" || batchDialog === "remove") && !batchValue.trim()) { setBatchError(tr("Enter a value.")); return; }
     if (batchDialog === "delete" || batchDialog === "disable") { const action = batchDialog; setBatchDialog(null); await bulk(action); return; }
-    if (ids.length > 100) { setBatchError("Select at most 100 accounts."); return; }
+    if (ids.length > 100) { setBatchError(tr("Select at most 100 accounts.")); return; }
     const action = batchDialog;
     const value = batchValue.trim();
     bulkLock.current = true;
@@ -733,7 +737,7 @@ export function ProviderDetail() {
       const byId = new Map(out.results.map(r => [r.id, r]));
       const results = ids.map(id => { const r = byId.get(id); return { id, ok: r?.success === true, message: r?.success ? "Success" : r?.error ?? "No result returned" }; });
       setBulkResults(results); setResults(Object.fromEntries(results.map(r => [r.id, r.message]))); setBatchDialog(null);
-    } catch (e) { setBatchError(e instanceof Error ? e.message : "Request failed"); }
+    } catch (e) { setBatchError(tr(e instanceof Error ? e.message : "Request failed")); }
     finally { bulkLock.current = false; setBulkBusy(false); refresh(); }
   }
 
@@ -741,8 +745,8 @@ export function ProviderDetail() {
     const out = await run(`test-${id}`, () => api.post<{ ok: boolean; error: string | null }>(`/api/connections/${id}/test`));
     if (out) {
       setResults((r) => ({ ...r, [id]: out.ok ? "key works ✓" : `failed: ${out.error ?? "rejected"}` }));
-      if (out.ok) toast.success("Account test passed");
-      else toast.error(out.error ?? "Account test failed");
+      if (out.ok) toast.success(tr("Account test passed"));
+      else toast.error(errorTitle(out.error ?? undefined, undefined, language) || tr("Account test failed"));
     }
   }
 
@@ -752,7 +756,7 @@ export function ProviderDetail() {
     );
     if (out && out.ok) {
       setResults((r) => ({ ...r, [id]: "token refreshed ✓" }));
-      toast.success("OAuth token refreshed and rotated");
+      toast.success(tr("OAuth token refreshed and rotated"));
     }
   }
 
@@ -763,7 +767,7 @@ export function ProviderDetail() {
       setRotatingId(null);
       setNewKey("");
       setResults((r) => ({ ...r, [id]: "key rotated ✓" }));
-      toast.success("API key rotated");
+      toast.success(tr("API key rotated"));
     }
   }
 
@@ -808,7 +812,7 @@ export function ProviderDetail() {
             <span className="vendor-badge">{target.badge}</span>
           </h1>
           <div className="provider-meta" style={{ fontSize: 14 }}>
-            <span className={`health ${status}`}>{status === "disabled" ? tr("no accounts") : status}</span>
+            <span className={`health ${status}`}>{status === "disabled" ? tr("no accounts") : tr(status)}</span>
             <span>
               {providerAccounts.length > 0
                 ? tr("{0}/{1} active accounts", {0: String(activeCount),1: String(providerAccounts.length)})
@@ -829,7 +833,7 @@ export function ProviderDetail() {
           )}
           {(backTab === "apikey" || backTab === "custom") && target.canApiKey && (
             <>
-              <button type="button" className="btn-add custom-credential-action" ref={addKeyTrigger} onClick={() => setAddingKey(true)}>
+              <button type="button" className="btn-add" ref={addKeyTrigger} onClick={() => setAddingKey(true)}>
                 <KeyRound size={14} />
                 <span>{tr("Add API key")}</span>
               </button>
@@ -874,7 +878,7 @@ export function ProviderDetail() {
             redirectUri={flow.redirectUri}
             onDone={() => {
               setConnecting(false);
-              toast.success(`Connected ${target.label} OAuth account`);
+              toast.success(tr("Connected {0} OAuth account", { 0: target.label }));
               refresh();
             }}
             onClose={() => setConnecting(false)}
@@ -896,13 +900,13 @@ export function ProviderDetail() {
         <form className="stack-form custom-credential-form" onSubmit={addSingleKey}>
           <label>{tr("Account label (optional)")}<input
               type="text"
-              placeholder={`${target.label} account`}
+              placeholder={tr("{0} account", { 0: target.label })}
               value={label}
               maxLength={200}
               onChange={(e) => setLabel(e.target.value)}
             />
           </label>
-          {providerId === 'augment-api' && <label>Tenant API URL<input type="url" required value={augmentApiUrl} onChange={e=>setAugmentApiUrl(e.target.value)} placeholder="https://your-tenant.api.augmentcode.com"/><span className="muted">Native API; token budgets and sampling options are unsupported and rejected. Use canonical tenant model IDs; not CLI aliases.</span></label>}
+          {providerId === 'augment-api' && <label>{tr("Tenant API URL")}<input type="url" required value={augmentApiUrl} onChange={e=>setAugmentApiUrl(e.target.value)} placeholder="https://your-tenant.api.augmentcode.com"/><span className="muted">{tr("Native API; token budgets and sampling options are unsupported and rejected. Use canonical tenant model IDs; not CLI aliases.")}</span></label>}
           <label>{tr("API key / token")}<input
               type="password"
               placeholder={tr("API key (min 8 chars)")}
@@ -960,7 +964,7 @@ export function ProviderDetail() {
             onCancel={() => setEditingNode(false)}
             onDone={() => {
               setEditingNode(false);
-              toast.success(`Updated ${target.label}`);
+              toast.success(tr("Updated {0}", { 0: target.label }));
               refresh();
             }}
           />
@@ -1035,7 +1039,7 @@ export function ProviderDetail() {
                 api.patch(`/api/connections/${editingRulesAccount.id}`, { excludedModels: list }),
               );
               if (out) {
-                toast.success("Account model rules updated");
+                toast.success(tr("Account model rules updated"));
                 setEditingRulesAccount(null);
                 setExcludedModelsText("");
               }
@@ -1157,13 +1161,13 @@ export function ProviderDetail() {
         {tagFilter && tagReady && tagResult?.error && <p role="alert">{tr("Could not load tag filter.")} <button type="button" className="btn-ghost" onClick={() => setTagRevision(r => r + 1)}>{tr("Retry")}</button></p>}
         {providerAccounts.length > 0 && <p className="muted provider-account-search-hint">{tr("Changing the search clears the selection. Bulk actions apply only to selected visible accounts.")}</p>}
 
-        {bulkBusy && <p role="status">Processing {ids.length} selected account(s) sequentially…</p>}
+        {bulkBusy && <p role="status">{tr("Processing {0} selected account(s) sequentially…", {0: ids.length})}</p>}
         {bulkResults.length > 0 && (
           <div role="status" style={{ marginBottom: 12 }}>
             <p>
-              Bulk result: <span className="ok">{bulkResults.filter((r) => r.ok).length} succeeded</span>,{" "}
+              {tr("Bulk result:")} <span className="ok">{tr("{0} succeeded", {0: bulkResults.filter((r) => r.ok).length})}</span>,{" "}
               <span className={bulkResults.some((r) => !r.ok) ? "bad" : "muted"}>
-                {bulkResults.filter((r) => !r.ok).length} failed
+                {tr("{0} failed", {0: bulkResults.filter((r) => !r.ok).length})}
               </span>
               .
             </p>
@@ -1186,7 +1190,7 @@ export function ProviderDetail() {
                 <th>{tr("Auth")}</th>
                 <th>{tr("Status")}</th>
                 <th>{tr("Last result / error")}</th>
-                <th />
+                <th>{tr("Actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -1235,78 +1239,89 @@ export function ProviderDetail() {
                       <span className="auth-type">{isApiKey ? "apikey" : a.authType ?? "oauth"}</span>
                     </td>
                     <td className={!a.isActive ? "muted" : failing ? "bad" : "ok"}>
-                      {!a.isActive ? tr("disabled") : a.testStatus ?? tr("unchecked")}
-                      {a.backoffLevel > 0 ? ` · backoff ${a.backoffLevel}` : ""}
+                      {!a.isActive ? tr("disabled") : tr(a.testStatus ?? "unchecked")}
+                      {a.backoffLevel > 0 ? tr(" · backoff {0}", {0: a.backoffLevel}) : ""}
                       <CredentialExpiryHint expiresAt={a.tokenExpiresAt} />
                     </td>
-                    <td className="cell-error" title={a.lastError ?? undefined}>
-                      {results[a.id] ?? (a.lastError ? a.lastError.replace(/\s+/g, " ").slice(0, 80) : "")}
-                    </td>
-                    <td className="row-actions">
-                      <button type="button" className="btn-ghost" disabled={locked} onClick={() => test(a.id)} title="Credential check, not model inference">{tr("Test")}</button>
-                      <AccountModelTest account={a} disabled={locked} />
-                      {!isApiKey && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={locked}
-                          title={tr("Force an immediate OAuth refresh_token exchange and extend access_token expiry")}
-                          onClick={() => refreshToken(a.id)}
-                        >
-                          {busy === `refresh-tok-${a.id}` ? "…" : tr("Refresh token")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        disabled={locked}
-                        onClick={() => {
-                          setEditingRulesAccount(a);
-                          setExcludedModelsText((a.excludedModels ?? []).join("\n"));
-                        }}
-                      >
-                        {tr("Model rules")}
-                      </button>
-                      {isApiKey && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={locked}
-                          onClick={() => {
-                            setRotatingId(a.id);
-                            setNewKey("");
-                          }}
-                        >{tr("Rotate key")}</button>
-                      )}
-                      {(failing || a.backoffLevel > 0) && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={locked}
-                          onClick={() => run(`cool-${a.id}`, () => api.post(`/api/connections/${a.id}/release-cooldown`))}
-                        >{tr("Clear error")}</button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        disabled={locked}
-                        onClick={() => run(`toggle-${a.id}`, () => api.patch(`/api/connections/${a.id}`, { isActive: !a.isActive }))}
-                      >
-                        {a.isActive ? tr("Disable") : tr("Enable")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-danger"
-                        disabled={locked}
-                        onClick={() =>
-                          run(
-                            `del-${a.id}`,
-                            () => api.delete(`/api/connections/${a.id}`),
-                            {title:tr("Delete provider account?"),description:tr("Its stored credentials are removed."),resource:`${target?.label ?? a.provider} / ${labelText} / ${a.id}`,action:tr("Delete"),danger:true},
-                          )
-                        }
-                      >{tr("Delete")}</button>
-                    </td>
+                    <AccountModelTest account={a} disabled={locked}>
+                      {(summary, trigger) => <>
+                        <td className="account-results">
+                          <div className="account-result-stack">
+                            {results[a.id] && <AccountResult message={results[a.id]} provider={a.provider} />}
+                            {a.lastError && <AccountResult message={a.lastError} provider={a.provider} error />}
+                            {summary}
+                            {(failing || a.backoffLevel > 0) && (
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                disabled={locked}
+                                onClick={() => run(`cool-${a.id}`, () => api.post(`/api/connections/${a.id}/release-cooldown`))}
+                              >{tr("Clear error")}</button>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="row-actions account-actions">
+                            <button type="button" className="btn-ghost" disabled={locked} onClick={() => test(a.id)} title={tr("Credential check, not model inference")}>{tr("Test")}</button>
+                            {trigger}
+                            <DropdownMenu.Root>
+                              <DropdownMenu.Trigger disabled={locked}>
+                                <button type="button" className="btn-ghost" disabled={locked} aria-label={tr("More actions for {account}", { account: labelText })}>⋯</button>
+                              </DropdownMenu.Trigger>
+                              <DropdownMenu.Content align="end" collisionPadding={8} className="account-menu">
+                                {isApiKey ? (
+                                  <DropdownMenu.Item
+                                    className="btn-ghost"
+                                    disabled={locked}
+                                    onSelect={() => {
+                                      setRotatingId(a.id);
+                                      setNewKey("");
+                                    }}
+                                  >{tr("Rotate key")}</DropdownMenu.Item>
+                              ) : (
+                                  <DropdownMenu.Item
+                                    className="btn-ghost"
+                                    disabled={locked}
+                                    title={tr("Force an immediate OAuth refresh_token exchange and extend access_token expiry")}
+                                    onSelect={() => refreshToken(a.id)}
+                                  >
+                                    {busy === `refresh-tok-${a.id}` ? "…" : tr("Refresh token")}
+                                  </DropdownMenu.Item>
+                              )}
+                                <DropdownMenu.Item
+                                  className="btn-ghost"
+                                  disabled={locked}
+                                  onSelect={() => {
+                                    setEditingRulesAccount(a);
+                                    setExcludedModelsText((a.excludedModels ?? []).join("\n"));
+                                  }}
+                                >
+                                  {tr("Model rules")}
+                                </DropdownMenu.Item>
+                                <DropdownMenu.Item
+                                  className="btn-ghost"
+                                  disabled={locked}
+                                  onSelect={() => run(`toggle-${a.id}`, () => api.patch(`/api/connections/${a.id}`, { isActive: !a.isActive }))}
+                                >
+                                  {a.isActive ? tr("Disable") : tr("Enable")}
+                                </DropdownMenu.Item>
+                                <DropdownMenu.Item
+                                  className="btn-danger"
+                                  disabled={locked}
+                                  onSelect={() =>
+                                    run(
+                                      `del-${a.id}`,
+                                      () => api.delete(`/api/connections/${a.id}`),
+                                      {title:tr("Delete provider account?"),description:tr("Its stored credentials are removed."),resource:`${target?.label ?? a.provider} / ${labelText} / ${a.id}`,action:tr("Delete"),danger:true},
+                                    )
+                                  }
+                                >{tr("Delete")}</DropdownMenu.Item>
+                              </DropdownMenu.Content>
+                            </DropdownMenu.Root>
+                          </div>
+                        </td>
+                      </>}
+                    </AccountModelTest>
                   </tr>
                 );
               })}
@@ -1357,7 +1372,7 @@ function BulkAddForProvider({
     if (out) {
       setResult(out);
       setText("");
-      toast.success(`Imported ${out.created.length} key(s)`);
+      toast.success(tr("Imported {0} key(s)", { 0: out.created.length }));
     }
   }
 
@@ -1371,11 +1386,11 @@ function BulkAddForProvider({
           required
         />
       </label>
-      {error && <div className="bad">{error}</div>}
+      {error && <div className="bad">{tr(error)}</div>}
       {result && (
         <div className="ok">
-          Added {result.created.length} account{result.created.length === 1 ? "" : "s"}
-          {result.skipped.length > 0 ? `, skipped ${result.skipped.length} (first: ${result.skipped[0].reason})` : ""}.
+          {tr(result.created.length === 1 ? "Added {0} account" : "Added {0} accounts", {0: result.created.length})}
+          {result.skipped.length > 0 ? tr(", skipped {0} (first: {1})", {0: result.skipped.length, 1: tr(result.skipped[0].reason)}) : ""}.
         </div>
       )}
       <div className="row-actions">
@@ -1386,4 +1401,16 @@ function BulkAddForProvider({
       </div>
     </form>
   );
+}
+
+const actionMessages = new Set(["key works ✓", "token refreshed ✓", "key rotated ✓", "Success", "Succeeded", "Test rejected", "Request failed; retry this account", "No result returned"]);
+
+function AccountResult({ message, provider, error }: { message: string; provider: string; error?: boolean }) {
+  const { t, language } = usePreferences();
+  if (!error && actionMessages.has(message)) return <span>{t(message)}</span>;
+  const detail = message.replace(/^failed: /, "");
+  // Short title first, then the (secret-masked) reason: the title alone drops what the operator needs to act on.
+  const title = errorTitle(detail, provider, language) || t("Account test failed");
+  const reason = diagnosticText(detail, language)?.replace(/\s+/g, " ").slice(0, 160);
+  return <span className="bad account-result" title={diagnosticText(detail, language)}>{title}{reason && reason !== title && <small className="muted">{reason}</small>}</span>;
 }

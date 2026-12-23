@@ -230,7 +230,7 @@ export function RoutingPoliciesForm({
               <label>
                 {t("Combo expansion strategy")}
                 <select value={comboStrategy} onChange={(e) => setComboStrategy(e.target.value)}>
-                  <option value="fallback">fallback (in order)</option>
+                  <option value="fallback">{tr("fallback (in order)")}</option>
                   <option value="round-robin">round-robin</option>
                 </select>
               </label>
@@ -277,11 +277,11 @@ export function RoutingPoliciesForm({
                 <span>{tr("Auto-refresh provider quota in background")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={false} disabled title="Excluded from publication candidate" />
+                <input type="checkbox" checked={false} disabled title={tr("Excluded from publication candidate")} />
                 <span>{tr("Enable stream recovery (transparent early retry)")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={false} disabled title="Excluded from publication candidate" />
+                <input type="checkbox" checked={false} disabled title={tr("Excluded from publication candidate")} />
                 <span>{tr("Continue mid-stream after unexpected disconnect")}</span>
               </label>
               <label className="check">
@@ -319,7 +319,7 @@ export function RoutingPoliciesForm({
                       type="button"
                       aria-label={tr("Remove alias {0}", { 0: String(a.pattern) })}
                       onClick={() => removeAliasRule(idx)}
-                      style={{ background: "transparent", border: "none", color: "var(--muted)", padding: 0, cursor: "pointer", display: "inline-flex" }}
+                      className="btn-danger btn-compact-icon"
                     >
                       <Trash2 size={12} />
                     </button>
@@ -401,7 +401,7 @@ export function RoutingDecisionTracePanel() {
     setBusy(true);
     try {
       const res = await api.post<{ cleared: number }>("/api/process-health/clear-model-locks");
-      toast.success(`Cleared ${res.cleared} in-memory model lock(s)`);
+      toast.success(tr("Cleared {0} in-memory model lock(s)", { 0: res.cleared }));
       trace.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -576,10 +576,10 @@ export function ModelDefaultsPanel() {
               <label>
                 {tr("Thinking mode")}
                 <select value={thinkingMode} onChange={(e) => setThinkingMode(e.target.value)}>
-                  <option value="passthrough">passthrough</option>
-                  <option value="auto">auto (strip)</option>
-                  <option value="custom">custom budget</option>
-                  <option value="adaptive">adaptive effort</option>
+                  <option value="passthrough">{tr("passthrough")}</option>
+                  <option value="auto">{tr("auto (strip)")}</option>
+                  <option value="custom">{tr("custom budget")}</option>
+                  <option value="adaptive">{tr("adaptive effort")}</option>
                 </select>
               </label>
               <label>
@@ -726,7 +726,7 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
 
   async function saveRules(e: React.FormEvent) {
     e.preventDefault();
-    const parsed = parseProviderErrorRulesText(errorRulesText);
+    const parsed = parseProviderErrorRulesText(errorRulesText, tr);
     if (parsed.ok === false) {
       toast.error(parsed.error);
       return;
@@ -765,14 +765,14 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
             </label>
             <label>
               {tr("Body substring")}
-              <input type="text" placeholder="code 6000" value={ruleMatch} onChange={(e) => setRuleMatch(e.target.value)} />
+              <input type="text" placeholder={tr("code 6000")} value={ruleMatch} onChange={(e) => setRuleMatch(e.target.value)} />
             </label>
             <label>
               {tr("Lock scope")}
               <select value={ruleScope} onChange={(e) => setRuleScope(e.target.value as "model" | "provider" | "connection")}>
                 <option value="model">model</option>
-                <option value="connection">connection</option>
-                <option value="provider">provider</option>
+                <option value="connection">{tr("connection")}</option>
+                <option value="provider">{tr("provider")}</option>
               </select>
             </label>
             <label>

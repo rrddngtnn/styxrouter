@@ -32,9 +32,9 @@ for(const width of [320,390]) for(const theme of ['light','dark']) test(`provide
   return route.continue();
  });
  await page.goto(`${origin}/panel/providers/openai?auth=apikey`);
- await page.getByRole('button',{name:account.name,exact:true}).click();
- const row=page.locator('.account-inspect');await row.waitFor();
- assert.equal(await row.locator('.row-actions button').count(),6,'retain every API-key account action');
+ const row=page.getByRole('row').filter({hasText:account.name});await row.waitFor();
+ const more=row.getByRole('button',{name:`More actions for ${account.name}`});
+ assert.equal(await row.locator('.row-actions button').count(),3);
  assert.equal(writes.length,0);
  try {await row.getByRole('button',{name:'Test Model',exact:true}).click();}
  catch(error){
@@ -46,10 +46,16 @@ for(const width of [320,390]) for(const theme of ['light','dark']) test(`provide
  await dialog.getByRole('button',{name:'Run inference',exact:true}).click();await dialog.getByText('Synthetic pointer completion',{exact:true}).waitFor();
  assert.equal(writes.length,1);await page.keyboard.press('Escape');
  await row.getByRole('button',{name:'Test',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('.account-inspect')?.textContent.includes('key works ✓'));
+ await row.locator('.account-results').getByText('key works ✓').waitFor();
+ await row.locator('.account-results').getByRole('button',{name:'Open test details'}).waitFor();
+ assert.equal(await row.locator('.row-actions button').evaluateAll(bs=>new Set(bs.map(b=>b.offsetTop)).size),1);
+ await more.focus();await page.keyboard.press('ArrowDown');await page.getByRole('menu').waitFor();
+ assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['Rotate key','Model rules','Disable','Delete']);
+ await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});
+ assert.ok(await more.evaluate(b=>b===document.activeElement));
  assert.equal(writes.length,2);assert.equal(writes[1].path,`/api/connections/${account.id}/test`);
- await row.getByRole('button',{name:'Model rules',exact:true}).click();await page.getByRole('dialog').waitFor();await page.keyboard.press('Escape');
- await row.getByRole('button',{name:'Rotate key',exact:true}).click();await page.getByRole('dialog').waitFor();await page.keyboard.press('Escape');
+ await more.click();await page.getByRole('menuitem',{name:'Model rules',exact:true}).click();await page.getByRole('dialog').waitFor();await page.keyboard.press('Escape');
+ await more.click();await page.getByRole('menuitem',{name:'Rotate key',exact:true}).click();await page.getByRole('dialog').waitFor();await page.keyboard.press('Escape');
  assert.equal(writes.length,2,'cancel-only forms must not mutate');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
  for(const button of await row.getByRole('button').all()) {

@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import {useConfirmation} from '../components/ConfirmationDialog';
 import {canRedeemCredit,redemptionOutcome} from '../lib/banked-reset';
 import {creditIdentity,beginCreditAttempt,readCreditAttempts,settleCreditAttempt} from '../lib/banked-reset-ledger';
@@ -125,6 +127,7 @@ export function Quota() {
   const state = useFetch<{ providers?: QuotaRow[] }>(`/api/usage/quota${tag ? `?tag=${encodeURIComponent(tag)}` : ""}`);
   const provs = useFetch<{ providers?: ProviderInfo[] }>("/api/providers");
   const nodes = useFetch<{ nodes?: NodeInfo[] }>("/api/provider-nodes");
+  const lookup = modelLookup(useModelNames(), nodes.data?.nodes);
   const [live, setLive] = useState<Record<string, Live>>({});
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncSummary, setSyncSummary] = useState<string | null>(null);
@@ -174,7 +177,7 @@ export function Quota() {
         }>;
       }>(`/api/usage/codex-reset-credit?connectionId=${encodeURIComponent(row.connectionId)}`);
       if (request !== resetRequest.current) return;
-      if (!res.ok || !Array.isArray(res.credits)) throw new Error("Invalid reset-credit inventory response.");
+      if (!res.ok || !Array.isArray(res.credits)) throw new Error(tr("Invalid reset-credit inventory response."));
       const identity = await creditIdentity(row.connectionId, "");
       if (request !== resetRequest.current) return;
       const attempts = readCreditAttempts(sessionStorage, identity.account);
@@ -241,7 +244,7 @@ export function Quota() {
       const res = await api.post<{ ok: boolean; outcome: string; usage?: unknown; quotaRefreshed?: boolean }>("/api/usage/codex-reset-credit", {
         connectionId: target.connectionId, idempotencyKey, creditId: selected,
       });
-      if (redemptionOutcome(res) === "unknown") throw new Error("Unconfirmed redemption response.");
+      if (redemptionOutcome(res) === "unknown") throw new Error(tr("Unconfirmed redemption response."));
       settleCreditAttempt(sessionStorage, identity, attemptId, 'committed');
       if (request !== resetRequest.current) return;
       try { await api.get(`/api/usage/codex-reset-credit?connectionId=${encodeURIComponent(target.connectionId)}`); } catch { toast.error(tr("Credit redeemed; inventory read-back unavailable. Reload inventory before another review.")); }
@@ -301,8 +304,8 @@ export function Quota() {
       state.reload();
       const response = asRecord(data);
       if (response?._stale === true || typeof response?.message === "string") {
-        toast.error(String(response._staleReason ?? response.message ?? "Quota data is stale"));
-      } else toast.success("Account quota refreshed");
+        toast.error(String(response._staleReason ?? response.message ?? tr("Quota data is stale")));
+      } else toast.success(tr("Account quota refreshed"));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setLive((l) => ({ ...l, [id]: { ...l[id], busy: false, error: msg } }));
@@ -321,12 +324,12 @@ export function Quota() {
     setSyncSummary(null);
     try {
       const res = await api.post<{ succeeded?: number; total?: number; failed?: number }>("/api/usage/provider-limits");
-      const msg = `Synced ${res?.succeeded ?? 0}/${res?.total ?? 0} accounts${res?.failed ? ` (${res.failed} failed)` : ""}.`;
+      const msg = tr(res?.failed ? "Synced {0}/{1} accounts ({2} failed)." : "Synced {0}/{1} accounts.", {0: res?.succeeded ?? 0, 1: res?.total ?? 0, 2: res?.failed ?? 0});
       setSyncSummary(msg);
       toast.success(msg);
       state.reload();
     } catch (e) {
-      const msg = `Sync failed: ${e instanceof Error ? e.message : String(e)}`;
+      const msg = tr("Sync failed: {0}", { 0: e instanceof Error ? e.message : String(e) });
       setSyncSummary(msg);
       toast.error(msg);
     } finally {
@@ -357,7 +360,7 @@ export function Quota() {
       {state.status === "loading" && <p>{tr("Loading...")}</p>}
       {state.status === "error" && <p className="bad">{state.error.message}</p>}
       {state.status === "ok" && !state.data.providers?.length && <p className="muted">{tag ? tr("No matching accounts.") : tr("No accounts connected.")}</p>}
-      {state.status === "ok" && <QuotaBrowser rows={state.data.providers ?? []} names={names} live={live} syncingAll={syncingAll} onRefresh={refresh} onCheckGroup={checkGroup} selectedProvider={selectedProvider} onSelectProvider={setSelectedProvider} onOpenResetCredits={openResetCredits} />}
+      {state.status === "ok" && <QuotaBrowser lookup={lookup} rows={state.data.providers ?? []} names={names} live={live} syncingAll={syncingAll} onRefresh={refresh} onCheckGroup={checkGroup} selectedProvider={selectedProvider} onSelectProvider={setSelectedProvider} onOpenResetCredits={openResetCredits} />}
       </section>
       <section id="quota-panel-pools" role="tabpanel" aria-labelledby="quota-tab-pools" hidden={view !== "pools"}>
         <QuotaPoolsSection active={view === "pools"} onCount={setPoolCountValue} onDirty={setPoolDirty} />
@@ -496,7 +499,7 @@ export function QuotaPoolsSection({ active, onCount, onDirty }: { active: boolea
       if (generation !== poolGeneration.current) return false;
       setSnapshot(result); return verify ? verify(result.pools) : true;
     } catch {
-      if (generation === poolGeneration.current) setError("Unable to load pools. Retry pools.");
+      if (generation === poolGeneration.current) setError(tr("Unable to load pools. Retry pools."));
       return false;
     } finally { if (generation === poolGeneration.current) setLoading(false); }
   }
@@ -505,7 +508,7 @@ export function QuotaPoolsSection({ active, onCount, onDirty }: { active: boolea
     setInventoryStatus("loading");
     try {
       const result = await api.get<{ connections?: PoolAccount[] }>("/api/connections");
-      if (!Array.isArray(result.connections)) throw new Error("Invalid account inventory");
+      if (!Array.isArray(result.connections)) throw new Error(tr("Invalid account inventory"));
       if (generation !== inventoryGeneration.current) return null;
       // Keep only the account identity fields needed by this form, never credentials.
       const inventory = result.connections.map(c => ({ id: c.id, name: c.name, provider: c.provider, isActive: c.isActive }));
@@ -618,9 +621,10 @@ export function quotaPage(rows: QuotaRow[], search: string, requestedPage: numbe
   return { rows: filtered.slice((page - 1) * size, page * size), total, pages, page };
 }
 
-export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
+export function QuotaBrowser({ lookup, rows, names, now = Date.now(), live, syncingAll, onRefresh, onCheckGroup, selectedProvider, onSelectProvider, onOpenResetCredits }: {
   rows: QuotaRow[]; names: Map<string, string>; now?: number; live: Record<string, Live>; syncingAll: boolean;
   onRefresh: (id: string) => void; onCheckGroup: (rows: QuotaRow[]) => void;
+  lookup?: ReturnType<typeof modelLookup>;
   selectedProvider?: string; onSelectProvider?: (provider: string) => void;
   onOpenResetCredits?: (row: QuotaRow) => void;
 }) {
@@ -650,7 +654,7 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
         {providers.filter(provider => `${provider} ${providerLabel(provider, names)}`.toLowerCase().includes(providerSearch.trim().toLowerCase())).map(provider => {
           const count = rows.filter(r => r.provider === provider).length;
           const label = providerLabel(provider, names);
-          return <button type="button" key={provider} className="quota-provider" aria-pressed={provider === current} onClick={() => { setSelected(provider); setPage(1); }}>
+          return <button type="button" key={provider} className="btn-ghost quota-provider" aria-pressed={provider === current} onClick={() => { setSelected(provider); setPage(1); }}>
             <ProviderIcon providerId={provider} label={label} size={32} />
             <span className="quota-provider-label"><strong>{label}</strong><small>{count} {tr(count === 1 ? "account" : "accounts")}</small></span>
             {provider === current && <span className="quota-selected">{tr("Selected")}</span>}
@@ -668,6 +672,10 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
       {result.rows.map(row => {
         const status = live[row.connectionId];
         const response = asRecord(status?.data);
+        const renderModels = (ids: string[]) => ids.map((id, i) => {
+          const name = lookup?.(id, row.provider);
+          return <span key={i}>{i > 0 && ", "}{name ? <ModelName id={id} name={name} /> : id}</span>;
+        });
         const rawLive = status?.data !== undefined ? toWindows(row.provider, status.data) : [];
         const fresh: QuotaWindow[] = rawLive.map(w => ({ ...w, fetchedAt: response?._stale === true ? null : status?.checkedAt ?? null, stale: response?._stale === true }));
         const baseline = mergeWindows(status?.previousWindows ?? [], row.windows ?? []);
@@ -695,7 +703,7 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
             <div className="quota-window-head"><span>{w.used != null && w.total != null ? tr("{0} used", {0: fmtUsedLimit(w)}) : fmtUsedLimit(w)}</span><span>{tr("Reset")}: {reset.kind === "unknown" ? tr(reset.label) : reset.label}</span></div>
             <small className="muted">{stale || w.stale || (!cachedNewer && fresh.length > 0 && !isFresh) ? tr("Stale") : isFresh ? tr("Fresh") : tr("Cached")} · {w.fetchedAt ? `${tr("Updated")}: ${when(w.fetchedAt)}` : tr("Time unknown")}</small>
             {reset.kind === "past" && <small className="muted">{tr("Reset time elapsed; check provider to verify allowance.")}</small>}
-            {!!w.models?.length && <details><summary>{tr("Models (")}{w.models.length})</summary>{w.models.join(", ")}</details>}
+            {!!w.models?.length && <details><summary>{tr("Models (")}{w.models.length})</summary>{renderModels(w.models)}</details>}
           </section>;
         };
         return <article className="quota-account" key={row.connectionId}>
@@ -722,13 +730,13 @@ export function QuotaBrowser({ rows, names, now = Date.now(), live, syncingAll, 
           {row.provider === "codebuddy-cn" && <>
             <div>{tr("Credit")}: {tr(row.creditStatus === "observed" ? (stale ? "Stale" : "Observed") : row.creditStatus === "stale" ? "Stale" : "Unknown")}</div>
             {row.accountCooldownUntil && <div>{tr("Account cooldown")}: {when(row.accountCooldownUntil)}</div>}
-            {!!row.modelCooldowns?.length && <details className="quota-more quota-cooldowns"><summary>{tr("Model cooldowns (this process only)")} ({row.modelCooldowns.length})</summary>{row.modelCooldowns.map((lock, i) => <div key={`${lock.model}:${i}`}>{lock.model} · {lock.reason} · {when(lock.until)}</div>)}</details>}
+            {!!row.modelCooldowns?.length && <details className="quota-more quota-cooldowns"><summary>{tr("Model cooldowns (this process only)")} ({row.modelCooldowns.length})</summary>{row.modelCooldowns.map((lock, i) => <div key={`${lock.model}:${i}`}>{renderModels([lock.model])} · {lock.reason} · {when(lock.until)}</div>)}</details>}
           </>}
           <p className="quota-fetched muted">{stale ? tr("Stale") : fresh.length && !cachedNewer ? tr("Freshly checked") : tr("Cached")} · {fetched ? `${tr("Updated")}: ${when(fetched)}` : tr("Never synced")}</p>
           {warning && <p className="bad" role="status">{warning}</p>}
           {!!unreported.length && <>
-            <p className="muted">{tr("Quota not provided")}: {unreported.slice(0, 4).join(", ")} · {tr("Catalog only; not proof of availability")}</p>
-            {unreported.length > 4 && <details className="quota-more"><summary>{tr("Quota not provided")} ({unreported.length - 4})</summary><p className="muted">{unreported.slice(4).join(", ")}</p></details>}
+            <p className="muted">{tr("Quota not provided")}: {renderModels(unreported.slice(0, 4))} · {tr("Catalog only; not proof of availability")}</p>
+            {unreported.length > 4 && <details className="quota-more"><summary>{tr("Quota not provided")} ({unreported.length - 4})</summary><p className="muted">{renderModels(unreported.slice(4))}</p></details>}
           </>}
           {row.quotaSupported === false ? <p className="muted">{tr("Upstream quota API unavailable")}</p> : windows.length === 0 ? <p className="muted">{row.fetchedAt ? tr("Quota unavailable") : tr("Not synced yet")}</p> : <>
             {windows.slice(0, 3).map(renderWindow)}

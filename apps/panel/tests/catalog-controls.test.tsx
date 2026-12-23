@@ -32,7 +32,12 @@ test("provider detail rotation does not introduce a hook after conditional loadi
 });
 
 test("model picker offers canonical catalog IDs while preserving unknown manual values", () => {
-  const html = renderToStaticMarkup(<ModelPicker label="Add model" value="private/unlisted" onChange={() => {}} catalog={[{ id: "codex/gpt-5", owned_by: "openai" }]} />);
+  const html = renderToStaticMarkup(<ModelPicker label="Add model" value="private/unlisted" onChange={() => {}} catalog={[
+    { id: "codex/gpt-5-high", capabilities: { fixed_effort: "high" } },
+    { id: "codex/gpt-5", name: "GPT-5 (Codex)", owned_by: "openai" },
+  ]} />);
+  expect(html).toContain('label="GPT-5 (Codex)"');
+  expect(html.indexOf('value="codex/gpt-5"')).toBeLessThan(html.indexOf('value="codex/gpt-5-high"'));
   expect(html).toContain('value="private/unlisted"');
   expect(html).toContain('value="codex/gpt-5"');
   expect(html).toContain("list=");

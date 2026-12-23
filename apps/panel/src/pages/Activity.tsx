@@ -1,3 +1,5 @@
+import { modelLookup } from "./Usage.tsx";
+import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Play, Radio, RefreshCw, Terminal } from "lucide-react";
@@ -74,6 +76,10 @@ export function Activity() {
   const [dryRunNote, setDryRunNote] = useState<string | null>(null);
   const [dryRunBusy, setDryRunBusy] = useState(false);
 
+  const describe = (id: string) => {
+    const name = lookup(id);
+    return name && name !== id ? `${name} (${id})` : id;
+  };
   const toggleErrors = (checked: boolean) => {
     setPage(1);
     query.commit({ errors: String(checked) }, true);
@@ -89,6 +95,8 @@ export function Activity() {
   }, [liveTail, workspaceTab, state.pending, state.reload]);
   const provs = useFetch<{ providers?: { id: string; name?: string }[] }>("/api/providers");
   const nodes = useFetch<{ nodes?: { id: string; name: string; prefix: string | null }[] }>("/api/provider-nodes");
+  const modelNames = useModelNames();
+  const lookup = useMemo(() => modelLookup(modelNames, nodes.data?.nodes), [modelNames, nodes.data]);
   const providerNames = useMemo(() => {
     const map = new Map((provs.data?.providers ?? []).map((p) => [p.id, p.name ?? p.id]));
     for (const n of nodes.data?.nodes ?? []) {
@@ -109,11 +117,11 @@ export function Activity() {
     return all.filter((r) => {
       if (onlyErrors && !(r.status && r.status >= 400)) return false;
       if (!needle) return true;
-      return [r.model, resolveProvider(r), r.provider, r.account, r.apiKeyName, r.path, r.error].some((v) =>
+      return [r.model, lookup(r.model ?? "", r.provider), resolveProvider(r), r.provider, r.account, r.apiKeyName, r.path, r.error].some((v) =>
         v?.toLowerCase().includes(needle),
       );
     });
-  }, [state, onlyErrors, q, providerNames]);
+  }, [state, onlyErrors, q, providerNames, lookup]);
 
   const pg = paginationState(rows.length, pageSize, page);
   const pageRows = rows.slice(Math.max(0, pg.start - 1), pg.end);
@@ -223,7 +231,7 @@ export function Activity() {
                   toggleErrors(false);
                 }}
               >
-                Clear filters
+                {tr("Clear filters")}
               </button>
             ) : undefined
           }
@@ -258,14 +266,14 @@ export function Activity() {
                       onClick={() => setSelected(r)}
                       title={tr("Click to inspect request details")}
                     >
-                      <td className="nowrap"><button type="button" className="table-detail-button" aria-label={tr("Inspect request details")} onClick={(event) => { event.stopPropagation(); setSelected(r); }}>{when(r.timestamp)}</button></td>
+                      <td className="nowrap"><button type="button" className="btn-ghost table-detail-button" aria-label={tr("Inspect request details")} onClick={(event) => { event.stopPropagation(); setSelected(r); }}>{when(r.timestamp)}</button></td>
                       <td>{r.apiKeyName ?? DASH}</td>
                       <td>{resolveProvider(r)}</td>
                       <td>{r.account ?? DASH}</td>
                       <td>
                         <div>
-                          <code>{r.model ?? DASH}</code>
-                          {r.comboName ? <span className="muted"> via {r.comboName}</span> : null}
+                          <ModelName id={r.model ?? DASH} name={lookup(r.model ?? "", r.provider)} />
+                          {r.comboName ? <span className="muted"> {tr("via")} {r.comboName}</span> : null}
                         </div>
                         {r.error && (
                           <div
@@ -324,7 +332,7 @@ export function Activity() {
               <div>
                 <small className="muted">{tr("Model")}</small>
                 <div>
-                  <code>{selected.model ?? DASH}</code>
+                  <ModelName id={selected.model ?? DASH} name={lookup(selected.model ?? "", selected.provider)} />
                 </div>
               </div>
               <div>
@@ -374,7 +382,7 @@ export function Activity() {
                         type="button"
                         className="btn-ghost"
                         onClick={() =>
-                          navigator.clipboard?.writeText(selected.error ?? "").then(() => toast.success("Copied error message"))
+                          navigator.clipboard?.writeText(selected.error ?? "").then(() => toast.success(tr("Copied error message")))
                         }
                       >
                         <Copy size={13} />
@@ -414,7 +422,7 @@ export function Activity() {
                 onClick={() => {
                   const origin = typeof location !== "undefined" ? location.origin : "http://127.0.0.1:20128";
                   const cmd = buildActivityReplayCurl(selected, origin);
-                  navigator.clipboard?.writeText(cmd).then(() => toast.success("Copied cURL command"));
+                  navigator.clipboard?.writeText(cmd).then(() => toast.success(tr("Copied cURL command")));
                 }}
               >
                 <Terminal size={13} />
@@ -440,13 +448,13 @@ export function Activity() {
                     }>("/api/routing/dry-run", { target });
                     if (res.winner) {
                       setDryRunNote(
-                        `Dry-run winner for ${target}: ${res.winner.provider}/${res.winner.model} → ${res.winner.accountName ?? res.winner.accountId.slice(0, 8)}`,
+                        tr("Dry-run winner for {0}: {1} → {2}", { 0: describe(target), 1: describe(`${res.winner.provider}/${res.winner.model}`), 2: res.winner.accountName ?? res.winner.accountId.slice(0, 8) }),
                       );
                     } else {
-                      setDryRunNote(`Dry-run for ${target}: 0 eligible accounts currently available.`);
+                      setDryRunNote(tr("Dry-run for {0}: 0 eligible accounts currently available.", { 0: describe(target) }));
                     }
                   } catch (e) {
-                    setDryRunNote(`Dry-run error: ${e instanceof Error ? e.message : String(e)}`);
+                    setDryRunNote(tr("Dry-run error: {0}", { 0: e instanceof Error ? e.message : String(e) }));
                   } finally {
                     setDryRunBusy(false);
                   }

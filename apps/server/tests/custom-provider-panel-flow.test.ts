@@ -33,7 +33,7 @@ test('real panel create, canonical key handoff, models validation and authoritat
   const connections=await page.evaluate(async()=>await (await fetch('/api/connections')).json());expect(connections.connections).toHaveLength(1);expect(connections.connections[0].provider).toBe(providerId);expect(JSON.stringify(connections)).not.toContain('synthetic-browser-key-only');
   const testKey=page.getByRole('button',{name:'Test',exact:true});await testKey.click();await page.getByText('key works ✓',{exact:true}).waitFor();
   expect(calls).toEqual([{path:'/v1/models',method:'GET',auth:'Bearer synthetic-browser-key-only'}]);
-  upstreamStatus=403;await testKey.click();await page.getByText('failed: Models endpoint refused credential validation (HTTP 403)',{exact:true}).waitFor();expect(calls).toHaveLength(2);
+  upstreamStatus=403;await testKey.click();await page.getByText('Models endpoint refused credential validation (HTTP 403)',{exact:true}).waitFor();expect(calls).toHaveLength(2);
   await page.goto(origin+'/panel/providers?tab=custom');await create('Duplicate fixture');
   await page.getByRole('alert').getByText('Provider node prefix already exists',{exact:true}).waitFor();
   expect(await page.getByRole('button',{name:'Create & add API key',exact:true}).isEnabled()).toBe(true);
