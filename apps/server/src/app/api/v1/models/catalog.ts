@@ -120,6 +120,10 @@ import {
   isCcDiscoveryModelCatalogClient,
 } from "./catalogRequest";
 import { attachCodexBaseEffortTiers } from "./codexEffortTiers";
+import {
+  CATALOG_SYNTHESIZED_CODEX_ALIAS,
+  codexEffortAliasIds,
+} from "@styxrouter/open-sse/services/catalogEffortContract.ts";
 import { applyDeclaredEffortFamilies } from "./antigravityEffortCatalog";
 import {
   antigravityEffortWireAclId,
@@ -1278,6 +1282,21 @@ async function buildUnifiedModelsResponseCore(
             }
           }
 
+          if (canonicalProviderId === "codex" && !modelType) {
+            const bases = models.filter((m) => m.owned_by === "codex" && m.root === sm.id);
+            for (const localId of codexEffortAliasIds(sm.id, sm.supportedThinkingEfforts)) {
+              if (isModelHiddenBulk(providerId, localId, canonicalProviderId)) continue;
+              if (isExcludedByProviderConnections(canonicalProviderId, localId)) continue;
+              for (const base of bases) {
+                const id = `${base.id}${localId.slice(sm.id.length)}`;
+                if (models.some((model) => model.id === id)) continue;
+                const alias = { ...base, id, root: localId, parent: base.id };
+                Reflect.set(alias, CATALOG_SYNTHESIZED_CODEX_ALIAS, true);
+                models.push(alias);
+              }
+            }
+          }
+
           // #9147: synced-model union is usually the largest walk — yield periodically.
           await maybeYieldCatalogBuild();
         }
@@ -1417,6 +1436,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: embModel.provider,
+        ...(embModel.name ? { name: embModel.name } : {}),
         root: rawModelId,
         type: "embedding",
         dimensions: embModel.dimensions,
@@ -1442,6 +1462,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: imgModel.provider,
+        ...(imgModel.name ? { name: imgModel.name } : {}),
         root: rawModelId,
         type: "image",
         supported_sizes: imgModel.supportedSizes,
@@ -1466,6 +1487,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: rerankModel.provider,
+        ...(rerankModel.name ? { name: rerankModel.name } : {}),
         root: rawModelId,
         type: "rerank",
       });
@@ -1482,6 +1504,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: audioModel.provider,
+        ...(audioModel.name ? { name: audioModel.name } : {}),
         type: "audio",
         subtype: audioModel.subtype,
       });
@@ -1498,6 +1521,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: modModel.provider,
+        ...(modModel.name ? { name: modModel.name } : {}),
         type: "moderation",
       });
     }
@@ -1505,6 +1529,8 @@ async function buildUnifiedModelsResponseCore(
     // Add video models (filtered by active providers)
     for (const videoModel of getAllVideoModels()) {
       if (!isProviderActive(videoModel.provider)) continue;
+      // The registry lists each model under its provider ID and again under the alias prefix.
+      if (!includeAlias && !videoModel.id.startsWith(`${videoModel.provider}/`)) continue;
       const rawModelId = getSpecialtyModelRelativeId(videoModel.id, videoModel.provider);
       if (!providerSupportsModel(videoModel.provider, rawModelId)) continue;
       if (isModelHiddenBulk(videoModel.provider, rawModelId)) continue;
@@ -1513,6 +1539,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: videoModel.provider,
+        ...(videoModel.name ? { name: videoModel.name } : {}),
         type: "video",
         supported_sizes: videoModel.supportedSizes,
         input_modalities: ["text"],
@@ -1534,6 +1561,7 @@ async function buildUnifiedModelsResponseCore(
         object: "model",
         created: timestamp,
         owned_by: musicModel.provider,
+        ...(musicModel.name ? { name: musicModel.name } : {}),
         type: "music",
       });
     }

@@ -5,7 +5,7 @@
  * Canonical format:
  * - Compact / base model: `<Base Name> (<Provider>)`
  * - Expanded fixed-effort variant: `<Base Name> <Tier> (<Provider>)`
- *   with canonical tier labels: `None`, `Low`, `Medium`, `High`, `XHigh`, `Max`, `Ultra`.
+ *   with canonical tier labels: `None`, `Low`, `Medium`, `High`, `XHigh`, `Max`, `Ultra`, `Persistent`.
  * - Virtual combo (`owned_by === "combo"`): `<Combo Name>` (no upstream provider suffix).
  *
  * Parentheses are reserved exclusively for `(<Provider>)` at the end — qualifiers such as
@@ -16,12 +16,14 @@
 
 const CANONICAL_EFFORT_LABELS: Readonly<Record<string, string>> = {
   none: "None",
+  minimal: "Minimal",
   low: "Low",
   medium: "Medium",
   high: "High",
   xhigh: "XHigh",
   max: "Max",
   ultra: "Ultra",
+  persistent: "Persistent",
 };
 
 const KNOWN_BRAND_TOKENS: Readonly<Record<string, string>> = {
@@ -97,7 +99,7 @@ const KNOWN_BRAND_TOKENS: Readonly<Record<string, string>> = {
 
 const PROVIDER_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   antigravity: "Antigravity",
-  agy: "Antigravity",
+  agy: "Antigravity CLI",
   ag: "Antigravity",
   codex: "Codex",
   cx: "Codex",
@@ -129,10 +131,14 @@ const PROVIDER_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   groq: "Groq",
   cerebras: "Cerebras",
   nvidia: "NVIDIA",
-  kimi: "Kimi",
-  "kimi-coding": "Kimi",
-  "kimi-coding-apikey": "Kimi",
+  kimi: "Kimi Legacy",
+  moonshot: "Kimi",
+  "kimi-coding": "Kimi Code",
+  "kimi-coding-apikey": "Kimi Code API",
   minimax: "MiniMax",
+  "minimax-cn": "MiniMax CN",
+  "chatgpt-web-codex": "ChatGPT Web Codex",
+  "gitlawb-gmi": "Gitlawb Opengateway GMI",
   zai: "Z.ai",
   zcode: "ZCode",
   mistral: "Mistral",
@@ -154,7 +160,7 @@ const PROVIDER_PREFIX_LABELS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const TRAILING_EFFORT_PAREN_RE =
-  /\s*\((?:none|low|medium|high|xhigh|max|ultra|no\s+thinking)\)\s*$/i;
+  /\s*\((?:none|minimal|low|medium|high|xhigh|max|ultra|persistent|no\s+thinking)(?:\s+effort)?\)\s*$/i;
 
 const BILLING_BADGE_RE = /\s*\(\s*\d+(?:\.\d+)?x\s+credits?\s*\)/gi;
 
@@ -263,13 +269,16 @@ function stripUpstreamNoise(
   // Strip any existing trailing `(<Provider>)` so re-normalizing is idempotent.
   if (providerLabel) {
     result = result
-      .replace(new RegExp(`\\s*\\(\\s*${escapeRegExp(providerLabel)}\\s*\\)\\s*$`, "i"), "")
+      .replace(new RegExp(`\\s*\\(\\s*${escapeRegExp(providerLabel)}(?:\\s+image)?\\s*\\)\\s*$`, "i"), "")
       .trim();
   }
   // Remove billing / credit multiplier annotations (e.g. "(2.0x credit)", "(0.4x credits)").
   result = result.replace(BILLING_BADGE_RE, "");
   // Remove redundant "(Vision)" badge — vision is exposed in structured capabilities.
   result = result.replace(/\s*\(\s*vision\s*\)/gi, "");
+
+  // The provider label already says "Web" for web-session providers.
+  if (/-web$/i.test(provider ?? "")) result = result.replace(/\s*\(\s*web\s*\)/gi, "");
 
   const loweredId = modelId.toLowerCase();
   if (!/(?:^|[-_/])thinking(?:$|[-_/])/.test(loweredId)) {
@@ -415,7 +424,7 @@ function normalizeCanonicalPhrases(text: string): string {
 
   // Claude <Family> <major> <minor> -> Claude <Family> <major>.<minor>,
   // and Claude <major> <minor> <Family> -> Claude <major>.<minor> <Family>.
-  out = out.replace(/\b(Claude (?:Opus|Sonnet|Haiku)) (\d) (\d)\b/g, "$1 $2.$3");
+  out = out.replace(/\b(Claude (?:Opus|Sonnet|Haiku|Fable)) (\d) (\d)\b/g, "$1 $2.$3");
   out = out.replace(/\bClaude (\d) (\d)\b/g, "Claude $1.$2");
 
   // DeepSeek version normalization:
@@ -482,7 +491,11 @@ export function normalizeCatalogDisplayName(
   if (candidate) {
     candidate = stripUpstreamNoise(candidate, opts.provider, cleanModelId, providerLabel);
     if (opts.fixedEffort && opts.appendEffortLabel) {
-      candidate = stripSpecificTrailingEffort(candidate, opts.fixedEffort);
+      // `qwen3.7-max-max` is effort Max on the model "Qwen3.7 Max": keep the model's own word.
+      const ownsEffortWord = cleanModelId.toLowerCase().endsWith(`-${opts.fixedEffort.toLowerCase()}`);
+      candidate = ownsEffortWord
+        ? stripTrailingEffortLabel(candidate)
+        : stripSpecificTrailingEffort(candidate, opts.fixedEffort);
     } else if (opts.stripEffortLabel) {
       const stripped = stripTrailingEffortLabel(candidate);
       if (stripped) candidate = stripped;
@@ -496,6 +509,15 @@ export function normalizeCatalogDisplayName(
       : cleanModelId || candidate || modelId;
 
   let normalizedBase = formatTokenSequence(source) || modelId || "Model";
+
+  // Claude word order follows the model ID: `claude-sonnet-4-5` is "Claude Sonnet 4.5",
+  // `claude-3-5-sonnet` stays "Claude 3.5 Sonnet".
+  if (/(?:^|\/)claude-[a-z]+-\d/i.test(cleanModelId)) {
+    normalizedBase = normalizedBase.replace(
+      /\bClaude (\d+(?:\.\d+)?) (Opus|Sonnet|Haiku|Fable)\b/,
+      "Claude $2 $1"
+    );
+  }
 
   // Preserve distinguishing "-tiered" identity when upstream displayName omits it
   // (e.g. a separate `*-tiered` wire family whose displayName matches the non-tiered sibling).

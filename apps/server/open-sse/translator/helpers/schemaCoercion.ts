@@ -622,13 +622,120 @@ export function stripInvalidSchemaConstructs(schema: unknown): unknown {
   return result;
 }
 
+const SCHEMA_COMBINATORS = ["oneOf", "anyOf", "allOf"] as const;
+
+function hasTopLevelCombinator(schema: JsonRecord): boolean {
+  return SCHEMA_COMBINATORS.some((key) => Array.isArray(schema[key]));
+}
+
+function resolveLocalRef(schema: unknown, root: JsonRecord, seen: string[] = []): JsonRecord {
+  if (!isPlainObject(schema)) return {};
+  const ref = schema.$ref;
+  if (typeof ref !== "string") return schema;
+  if (!ref.startsWith("#/") || seen.includes(ref)) return {};
+  let target: unknown = root;
+  for (const part of ref.slice(2).split("/")) {
+    const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+    target =
+      (isPlainObject(target) || Array.isArray(target)) && Object.hasOwn(target, key)
+        ? (target as JsonRecord)[key]
+        : undefined;
+  }
+  const { $ref: _ref, ...siblings } = schema;
+  return { ...resolveLocalRef(target, root, [...seen, ref]), ...siblings };
+}
+
+function unionPropertySchemas(schemas: unknown[]): unknown {
+  const unique = [...new Map(schemas.map((entry) => [JSON.stringify(entry), entry])).values()];
+  if (unique.length === 1) return unique[0];
+  // Discriminators (`mode: {const: "create"}` / `{const: "update"}`) read best as one enum.
+  const literals = unique.map((entry) => {
+    if (!isPlainObject(entry)) return null;
+    if (Object.keys(entry).some((key) => !["const", "enum", "type", "description"].includes(key))) {
+      return null;
+    }
+    return Object.hasOwn(entry, "const") ? [entry.const] : Array.isArray(entry.enum) ? entry.enum : null;
+  });
+  if (literals.every((values) => values !== null)) {
+    const types = new Set(unique.map((entry) => (entry as JsonRecord).type));
+    const type = types.size === 1 ? [...types][0] : undefined;
+    return { ...(type === undefined ? {} : { type }), enum: [...new Set(literals.flat())] };
+  }
+  return { anyOf: unique };
+}
+
+/**
+ * Anthropic rejects `oneOf` / `anyOf` / `allOf` at the top level of `input_schema`.
+ * Fold them into one object schema: every property survives, and a field stays required
+ * only when every accepted shape requires it. The result is looser than the original
+ * ("pick one shape" is lost), so it never forbids a call the tool would accept.
+ */
+export function flattenTopLevelCombinators(schema: unknown): unknown {
+  if (!isPlainObject(schema)) return schema;
+  const root = schema;
+
+  const fold = (input: unknown, depth: number): JsonRecord => {
+    const node = resolveLocalRef(input, root);
+    if (depth > 8 || !hasTopLevelCombinator(node)) return node;
+    const { oneOf, anyOf, allOf, ...rest } = node;
+    const own = isPlainObject(rest.properties) ? rest.properties : {};
+    const properties: JsonRecord = { ...own };
+    const required = new Set<unknown>(Array.isArray(rest.required) ? rest.required : []);
+    const branchesOf = (value: unknown) =>
+      (Array.isArray(value) ? value : []).map((branch) => {
+        const folded = fold(branch, depth + 1);
+        return {
+          properties: isPlainObject(folded.properties) ? folded.properties : {},
+          required: Array.isArray(folded.required) ? folded.required : [],
+        };
+      });
+
+    for (const branch of branchesOf(allOf)) {
+      for (const [name, value] of Object.entries(branch.properties)) {
+        properties[name] =
+          Object.hasOwn(properties, name) && JSON.stringify(properties[name]) !== JSON.stringify(value)
+            ? { allOf: [properties[name], value] }
+            : value;
+      }
+      for (const name of branch.required) required.add(name);
+    }
+    for (const branches of [branchesOf(oneOf), branchesOf(anyOf)]) {
+      if (branches.length === 0) continue;
+      for (const name of new Set(branches.flatMap((branch) => Object.keys(branch.properties)))) {
+        const variants = branches
+          .filter((branch) => Object.hasOwn(branch.properties, name))
+          .map((branch) => branch.properties[name]);
+        const existing = properties[name];
+        if (existing === undefined) {
+          properties[name] = unionPropertySchemas(variants);
+        } else if (variants.length === branches.length && isPlainObject(existing)) {
+          const union = unionPropertySchemas(variants);
+          if (isPlainObject(union)) properties[name] = { ...union, ...existing };
+        }
+      }
+      for (const name of branches[0].required) {
+        if (branches.every((branch) => branch.required.includes(name))) required.add(name);
+      }
+    }
+    const { required: _required, ...base } = rest;
+    return {
+      ...base,
+      type: "object",
+      properties,
+      ...(required.size > 0 ? { required: [...required] } : {}),
+    };
+  };
+
+  return hasTopLevelCombinator(resolveLocalRef(root, root)) ? fold(root, 0) : schema;
+}
+
 export function sanitizeClaudeToolSchema(schema: unknown): unknown {
   // stripInvalidSchemaConstructs now also coerces numeric-string constraints, so
   // it is the single pass for the Claude path. We deliberately do NOT compose
   // coerceSchemaNumericFields: it strips the valid `default` keyword (Fix #1782,
   // a translator concern) which on the native / passthrough surface would
   // silently alter tool schemas that were previously forwarded verbatim.
-  return stripInvalidSchemaConstructs(schema);
+  return flattenTopLevelCombinators(stripInvalidSchemaConstructs(schema));
 }
 
 export function sanitizeClaudeToolSchemas(tools: unknown): unknown {

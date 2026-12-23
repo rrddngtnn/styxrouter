@@ -355,9 +355,9 @@ test("cross-provider effort contract: identical base tiers across compact/expand
   expect(expCodexLiteral).toBeDefined();
   expect(expCodexLiteral?.capabilities?.fixed_effort).toBeUndefined();
 
-  // Unrelated -max model ID must not split
-  expect(splitCodexReasoningSuffix("gpt-6.1-sol-max")).toEqual({
-    baseModel: "gpt-6.1-sol-max",
+  // A real model name ending in -max must not split
+  expect(splitCodexReasoningSuffix("gpt-5.1-codex-max")).toEqual({
+    baseModel: "gpt-5.1-codex-max",
     effort: null,
   });
 

@@ -4,6 +4,8 @@ import { SPECIALTY_PROVIDERS } from "./specialty.ts";
 const managementRegistry = () => ({ ...SPECIALTY_PROVIDERS, ...REGISTRY });
 import { z } from "zod";
 import { REGISTRY } from "../open-sse/config/providers/index.ts";
+import { AI_PROVIDERS } from "../src/shared/constants/providers.ts";
+import { getCodexDefaultEffortTiers, isCodexReasoningBaseModel } from "../open-sse/executors/codex/reasoningSuffix.ts";
 import { FORMATS } from "../open-sse/translator/formats.ts";
 import { getProviderConnectionById, getProviderNodeById, getProviderNodes } from "../src/lib/db/providers.ts";
 import { addCustomModel, getCustomModels, getSyncedAvailableModelsByConnection, removeCustomModel, updateCustomModel, SYNCED_AVAILABLE_MODELS_MALFORMED, ProviderModelConflict } from "../src/lib/db/models.ts";
@@ -12,7 +14,7 @@ import { logAuditEvent } from "../src/lib/compliance/index.ts";
 import { getModelAliases } from "../src/lib/db/models/aliases.ts";
 import { appendClaudeEffortVariants } from "../open-sse/utils/claudeEffortVariants.ts";
 import { appendSyncedEffortVariants } from "../open-sse/utils/syncedEffortVariants.ts";
-import { resolveStaticCatalogEffortAlias } from "../open-sse/services/catalogEffortContract.ts";
+import { codexEffortAliasIds, resolveStaticCatalogEffortAlias } from "../open-sse/services/catalogEffortContract.ts";
 import { normalizeCatalogDisplayName } from "../src/lib/catalogDisplayName.ts";
 import { EMBEDDING_PROVIDERS } from "../open-sse/config/embeddingRegistry.ts";
 import { getAllImageModels } from "../open-sse/config/imageRegistry.ts";
@@ -38,19 +40,24 @@ const patchSchema = z.object({ ...fields, inputTokenLimit: tokenLimit.nullable()
 type Model = Record<string, any> & { id: string };
 
 type ScopedInventory = { providerId: string; nodeId: string | null; prefix: string; providerLabel?: string | null; models: Model[] };
+// The served name: an operator's own label wins, then the shared /v1/models normalization.
+function inventoryDisplayName(model: Model, { providerId, nodeId, prefix, providerLabel }: Omit<ScopedInventory, "models">) {
+  const fixedEffort = typeof model.fixedEffort === "string" ? model.fixedEffort : null;
+  const name = model.manualOverlay?.name ?? model.name;
+  return normalizeCatalogDisplayName(typeof name === "string" ? name : null, {
+    modelId: model.id,
+    provider: nodeId ? prefix : providerId,
+    providerLabel: providerLabel ?? null,
+    fixedEffort,
+    appendEffortLabel: Boolean(fixedEffort && typeof model.baseLocalId === "string" && model.baseLocalId !== model.id),
+  });
+}
 export function buildScopedInventoryRows(inventories: ScopedInventory[]) {
-  return inventories.flatMap(({ providerId, nodeId, prefix, providerLabel, models }) => models
+  return inventories.flatMap(({ models, ...scope }) => models
     .filter(model => model && typeof model.id === "string" && model.id.length > 0)
     .map(model => {
-      const fixedEffort = typeof model.fixedEffort === "string" ? model.fixedEffort : null;
-      const isFixedAlias = Boolean(fixedEffort && typeof model.baseLocalId === "string" && model.baseLocalId !== model.id);
-      const name = normalizeCatalogDisplayName(typeof model.name === "string" ? model.name : null, {
-        modelId: model.id,
-        provider: nodeId ? prefix : providerId,
-        providerLabel: providerLabel ?? null,
-        fixedEffort,
-        appendEffortLabel: isFixedAlias,
-      });
+      const { providerId, nodeId, prefix } = scope;
+      const name = inventoryDisplayName(model, scope);
       return { ...model, name, id: `${prefix}/${model.id}`, providerId, nodeId, localId: model.id };
     }));
 }
@@ -59,9 +66,11 @@ export function expandEmbeddingInventory(inventories: ScopedInventory[]) {
     if (inventory.nodeId !== null || !Object.hasOwn(EMBEDDING_PROVIDERS, inventory.providerId)) continue;
     const existing = new Set(inventory.models.map(model => model.id));
     for (const model of EMBEDDING_PROVIDERS[inventory.providerId].models) {
-      if (existing.has(model.id)) continue;
-      existing.add(model.id);
-      inventory.models.push({ ...model, origin: "embedding-registry", type: "embedding" });
+      // Some registry IDs already carry the provider prefix; /v1/models lists it once.
+      const id = model.id.startsWith(`${inventory.providerId}/`) ? model.id.slice(inventory.providerId.length + 1) : model.id;
+      if (existing.has(id)) continue;
+      existing.add(id);
+      inventory.models.push({ ...model, id, origin: "embedding-registry", type: "embedding" });
     }
   }
 }
@@ -108,9 +117,19 @@ export function expandAdminInventories(inventories: ScopedInventory[], aliases: 
       model.baseLocalId = staticAlias.baseModel;
       model.supportsThinking = !staticAlias.disablesThinking;
     }
+    if (inventory.providerId === "codex") for (const model of [...inventory.models]) {
+      if (model.origin !== "synced" && model.origin !== "built-in" || model.baseLocalId) continue;
+      for (const id of codexEffortAliasIds(model.id, model.supportedThinkingEfforts ?? (isCodexReasoningBaseModel(model.id) ? getCodexDefaultEffortTiers(model.id) : undefined))) {
+        if (existing.has(id)) continue;
+        existing.add(id);
+        const { supportedThinkingEfforts: _tiers, ...baseFields } = model;
+        const effort = id.slice(model.id.length + 1);
+        inventory.models.push({ ...baseFields, id, origin: "generated-effort", baseLocalId: model.id, effortConfigurable: false, fixedEffort: effort, supportsThinking: effort !== "none" });
+      }
+    }
     for (const model of [...inventory.models]) {
       const qualified = { ...model, name: model.name, id: `${inventory.prefix}/${model.id}`, root: model.id, owned_by: inventory.providerId,
-        capabilities: model.origin === "synced" && Array.isArray(model.supportedThinkingEfforts) ? { effort_tiers: model.supportedThinkingEfforts } : undefined };
+        capabilities: (model.origin === "synced" || model.origin === "built-in") && Array.isArray(model.supportedThinkingEfforts) ? { effort_tiers: model.supportedThinkingEfforts } : undefined };
       const variants = [...appendClaudeEffortVariants([qualified]).slice(1), ...appendSyncedEffortVariants([qualified]).slice(1)];
       for (const variant of variants) {
         const localId = variant.id.slice(inventory.prefix.length + 1);
@@ -139,11 +158,12 @@ export function expandAdminInventories(inventories: ScopedInventory[], aliases: 
 async function provider(id: string) {
   const registry = managementRegistry();
   const entry = Object.hasOwn(registry, id) ? registry[id] : undefined;
-  if (entry?.id === id) return { id, prefix: entry.alias || id, builtins: entry.models || [] };
+  if (entry?.id === id) return { id, prefix: entry.alias || id, builtins: entry.models || [], nodeId: null, providerLabel: (AI_PROVIDERS[id]?.name as string | undefined) ?? null };
   const node = await getProviderNodeById(id) as any;
-  return node ? { id, prefix: node.prefix || id, builtins: [] } : null;
+  return node ? { id, prefix: node.prefix || id, builtins: [], nodeId: id, providerLabel: typeof node.name === "string" ? node.name : null } : null;
 }
-async function inventory(p: NonNullable<Awaited<ReturnType<typeof provider>>>, allowMalformedSync = false) {
+type ProviderRef = { id: string; prefix: string; builtins: Model[]; nodeId?: string | null; providerLabel?: string | null };
+async function inventory(p: ProviderRef, allowMalformedSync = false) {
   const [manual, synced] = await Promise.all([getCustomModels(p.id), getSyncedAvailableModelsByConnection(p.id)]);
   const malformedSync = !!synced[SYNCED_AVAILABLE_MODELS_MALFORMED];
   if ((!allowMalformedSync && malformedSync) || !Array.isArray(manual)) throw new Error("Invalid model inventory");
@@ -233,12 +253,17 @@ export async function isExplicitProviderModel(model: string, allowMalformedSync 
   expandAdminInventories([scoped], {}, new Map());
   return scoped.models.some(row => row.id === localId);
 }
-function specialtyRows(p: NonNullable<Awaited<ReturnType<typeof provider>>>, models: Model[] = []) {
+function specialtyRows(p: ProviderRef, models: Model[] = []) {
   const scoped: ScopedInventory = { providerId: p.id, nodeId: Object.hasOwn(managementRegistry(), p.id) && managementRegistry()[p.id]?.id === p.id ? null : p.id, prefix: p.prefix, models };
   expandEmbeddingInventory([scoped]);
   expandSpecialtyInventory([scoped]);
   return scoped.models;
 }
+// `name` stays the stored value because the editor writes it back; `displayName` is what clients see.
+const withDisplayNames = (p: ProviderRef, models: Model[]) => {
+  const scope = { providerId: p.id, nodeId: p.nodeId ?? null, prefix: p.prefix, providerLabel: p.providerLabel };
+  return models.map(model => ({ ...model, displayName: inventoryDisplayName(model, scope) }));
+};
 async function hasProviderPrefix(id: string) {
   if (!id.includes("/")) return false;
   const prefix = id.split("/")[0];
@@ -258,7 +283,7 @@ export function createProviderModelsApi() {
   api.get("/admin/provider-catalog", async c => {
     const nodes = await getProviderNodes() as Model[];
     const providers = Object.entries(managementRegistry()).filter(([id, entry]) => entry.id === id)
-      .map(([id, entry]) => ({ id, prefix: id, builtins: entry.models || [], nodeId: null as string | null, providerLabel: null as string | null }));
+      .map(([id, entry]) => ({ id, prefix: id, builtins: entry.models || [], nodeId: null as string | null, providerLabel: (AI_PROVIDERS[id]?.name as string | undefined) ?? null }));
     for (const node of nodes) providers.push({ id: node.id, prefix: node.prefix || node.id, builtins: [], nodeId: node.id, providerLabel: typeof node.name === "string" ? node.name : null });
     const inventories = await Promise.all(providers.map(async p => {
       const loaded = await inventory(p, true);
@@ -283,14 +308,14 @@ export function createProviderModelsApi() {
       if (!/^[A-Za-z0-9-]{1,100}$/.test(connectionId)) return c.json({ error: "Invalid account" }, 400);
       const scoped = await accountInventory(p, connectionId);
       if (!scoped) return c.json({ error: "Account unavailable for this provider" }, 400);
-      return c.json({ providerId: p.id, prefix: p.prefix, connectionId, catalogStatus: scoped.catalogStatus, models: scoped.models });
+      return c.json({ providerId: p.id, prefix: p.prefix, connectionId, catalogStatus: scoped.catalogStatus, models: withDisplayNames(p, scoped.models) });
     }
     const { rows } = await inventory(p);
     return c.json({
       providerId: p.id,
       prefix: p.prefix,
       modelDiscovery: await resolveModelDiscoveryCapability(p.id),
-      models: specialtyRows(p, [...rows.values()]),
+      models: withDisplayNames(p, specialtyRows(p, [...rows.values()])),
     });
   });
   api.post("/providers/:providerId/models", async c => {

@@ -44,6 +44,7 @@ import {
   projectAntigravityFamilyMetadata,
 } from "./antigravityEffortCatalog";
 import {
+  CATALOG_SYNTHESIZED_CODEX_ALIAS,
   compactEffortAliases,
   markStaticEffortAliases,
   resolveStaticCatalogEffortAlias,
@@ -117,6 +118,13 @@ export async function applyCatalogPostFilters(
     };
   };
 
+  const namesById = new Map(finalModels.map((row) => [row.id, row.name]));
+  finalModels = finalModels.flatMap((row) => {
+    if (!Reflect.get(row, CATALOG_SYNTHESIZED_CODEX_ALIAS)) return [row];
+    const alias = resolveStaticAlias(row);
+    if (!alias || !namesById.has(alias.baseId)) return [];
+    return [row.custom ? row : { ...row, name: namesById.get(alias.baseId) }];
+  });
   if (compact) {
     finalModels = compactEffortAliases(finalModels, resolveStaticAlias);
   } else {
@@ -232,7 +240,11 @@ export async function applyCatalogPostFilters(
   // guards (e.g. `codex/gpt-5.5`, `veo-free/seedance` listed twice). Keyed by listing
   // identity (id, type, subtype) so the intentional same-id audio transcription/speech
   // pair survives. Independent of MODELS_CATALOG_PREFIX_MODE; runs as the final guard.
-  finalModels = dedupeExactCatalogIds(finalModels);
+  finalModels = dedupeExactCatalogIds(finalModels, (row) =>
+    Boolean(
+      REGISTRY[row.owned_by]?.models?.some((model) => model.id === row.root && model.toolCalling === true)
+    )
+  );
 
   return finalModels;
 }
