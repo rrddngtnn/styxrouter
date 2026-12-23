@@ -34,6 +34,8 @@ import {
   getRegistryThinkingEfforts,
   REGISTRY,
 } from "@styxrouter/open-sse/config/providerRegistry";
+import { providerUsesAuthoritativeLiveCatalog } from "@styxrouter/open-sse/config/providerRegistry";
+import { splitCodexReasoningSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 import { CODEX_NATIVE_UNPREFIXED_MODELS } from "@styxrouter/open-sse/services/model";
 import { isModelSelectable } from "@styxrouter/open-sse/services/modelLifecycle";
 import { resolveNestedComboTargets } from "@styxrouter/open-sse/services/combo";
@@ -1026,6 +1028,17 @@ async function buildUnifiedModelsResponseCore(
             (!isRegisteredEffortVariant(providerModels, model.id) && !hasDeclaredEffortTiers))
         )
           continue;
+        // Routing rejects what an authoritative account catalog does not serve, so do not list it.
+        if (
+          providerHasSynced &&
+          providerUsesAuthoritativeLiveCatalog(canonicalProviderId) &&
+          ![
+            model.id,
+            model.id.replace(/-(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/, ""),
+            ...((model as { liveCatalogIds?: readonly string[] }).liveCatalogIds ?? []),
+          ].some((id) => syncedForProvider.has(id))
+        )
+          continue;
         if (!isModelSelectable(canonicalProviderId, model.id)) continue;
         if (!providerSupportsModel(canonicalProviderId, model.id)) continue;
         const aliasId = `${alias}/${model.id}`;
@@ -1097,6 +1110,13 @@ async function buildUnifiedModelsResponseCore(
       // or via the `cx` alias — check all three so a hide from any of them
       // suppresses the bare model id here.
       if (isModelHiddenBulk("codex", modelId) || isModelHiddenBulk("openai", modelId)) continue;
+      const codexSynced = syncedModelIdsByCanonicalProvider.get("codex");
+      if (
+        codexSynced?.size &&
+        !codexSynced.has(modelId) &&
+        !codexSynced.has(splitCodexReasoningSuffix(modelId).baseModel)
+      )
+        continue;
 
       const alias = providerIdToAlias.codex || "cx";
       const aliasId = `${alias}/${modelId}`;

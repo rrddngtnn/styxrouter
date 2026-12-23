@@ -25,11 +25,15 @@
  * Levels come from the single source of truth (`supportsXHighEffort`): every
  * effort-capable Claude model advertises Low/Medium/High, and xHigh is added only
  * for models that support it (e.g. Fable 5, Opus 4.8, Sonnet 5 — not Opus 4.6/4.5
- * or Haiku). "none" is intentionally omitted: it is the base model id, already in
- * the catalog. Max/ultra are codex-only presets and are not synthesized here.
+ * or Haiku 4.5). Max is added for direct Claude providers. "none" is intentionally
+ * omitted: it is the base model id, already in the catalog. Ultra is Codex-only.
  */
 import { getModelSpec } from "@/shared/constants/modelSpecs";
-import { supportsXHighEffort } from "../config/providerModels.ts";
+import {
+  isDirectClaudeEffortProvider,
+  supportsClaudeMaxEffort,
+  supportsXHighEffort,
+} from "../config/providerModels.ts";
 import { applyFixedEffortAliasCapabilities } from "../services/catalogEffortContract.ts";
 
 /** Base reasoning-effort levels advertised for every effort-capable Claude model. */
@@ -38,10 +42,12 @@ export const CLAUDE_EFFORT_VARIANT_LEVELS = ["low", "medium", "high"] as const;
 export const CLAUDE_XHIGH_EFFORT_LEVEL = "xhigh";
 
 export type ClaudeEffortVariantLevel =
-  (typeof CLAUDE_EFFORT_VARIANT_LEVELS)[number] | typeof CLAUDE_XHIGH_EFFORT_LEVEL;
+  | (typeof CLAUDE_EFFORT_VARIANT_LEVELS)[number]
+  | typeof CLAUDE_XHIGH_EFFORT_LEVEL
+  | "max";
 
 // Ids that already carry a reasoning-effort suffix — never double-suffix them.
-const CLAUDE_EFFORT_SUFFIX_RE = /-(?:xhigh|high|medium|low)$/i;
+const CLAUDE_EFFORT_SUFFIX_RE = /-(?:max|xhigh|high|medium|low)$/i;
 const CLAUDE_NAME_RE = /claude/i;
 const NO_THINKING_PREFIX = "no-think/";
 
@@ -126,6 +132,9 @@ export function claudeEffortLevelsFor(providerId: string, modelId: string): stri
   const levels: string[] = [...CLAUDE_EFFORT_VARIANT_LEVELS];
   if (supportsXHighEffort(providerId, modelId)) {
     levels.push(CLAUDE_XHIGH_EFFORT_LEVEL);
+  }
+  if (isDirectClaudeEffortProvider(providerId) && supportsClaudeMaxEffort(modelId)) {
+    levels.push("max");
   }
   return levels;
 }

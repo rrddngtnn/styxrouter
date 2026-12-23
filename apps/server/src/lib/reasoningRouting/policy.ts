@@ -1,4 +1,5 @@
 import { getComboById } from "@/lib/db/combos";
+import { supportsClaudeMaxEffort } from "@styxrouter/open-sse/config/providerModels.ts";
 import {
   getReasoningRoutingRules,
   type ReasoningBudgetAction,
@@ -269,7 +270,9 @@ function capabilityFor(
       targetEffort === "ultra"
         ? /^gpt-5\.6-(?:sol|terra)(?:-|$)/.test(normalized)
         : /^gpt-5\.6-(?:sol|terra|luna)(?:-|$)/.test(normalized);
-    if (supported) return "supported" as const;
+    if (supported || (targetEffort === "max" && supportsClaudeMaxEffort(normalized))) {
+      return "supported" as const;
+    }
     if (capabilities.supportsThinking === null) return "unknown" as const;
     return "unsupported" as const;
   }

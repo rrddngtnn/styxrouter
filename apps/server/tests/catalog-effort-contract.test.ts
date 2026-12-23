@@ -238,9 +238,9 @@ test("cross-provider effort contract: identical base tiers across compact/expand
   // --- Invariant 1: Base IDs have IDENTICAL effort_tiers & effort_configurable in expanded and compact ---
   const baseExpectations: Array<{ id: string; tiers: string[] | undefined; configurable: boolean }> = [
     { id: "contractsync/vendor/thinker", tiers: ["low", "medium", "high"], configurable: true },
-    { id: "claude/claude-opus-4-6", tiers: ["none", "low", "medium", "high"], configurable: true },
-    { id: "claude/claude-fable-5", tiers: ["low", "medium", "high", "xhigh"], configurable: true },
-    { id: "claude/claude-sonnet-5", tiers: ["none", "low", "medium", "high", "xhigh"], configurable: true },
+    { id: "claude/claude-opus-4-6", tiers: ["none", "low", "medium", "high", "max"], configurable: true },
+    { id: "claude/claude-fable-5", tiers: ["low", "medium", "high", "xhigh", "max"], configurable: true },
+    { id: "claude/claude-sonnet-5", tiers: ["none", "low", "medium", "high", "xhigh", "max"], configurable: true },
     { id: "glm/glm-5.3", tiers: ["low", "high", "max"], configurable: true },
     { id: "glm/glm-5.2", tiers: ["high", "max"], configurable: true },
     { id: "glm/glm-5.1", tiers: undefined, configurable: false },
@@ -278,6 +278,7 @@ test("cross-provider effort contract: identical base tiers across compact/expand
     { id: "contractsync/vendor/thinker-high", effort: "high" },
     { id: "contractsync/vendor/thinker-low", effort: "low" },
     { id: "claude/claude-opus-4-6-high", effort: "high" },
+    { id: "claude/claude-opus-4-6-max", effort: "max" },
     { id: "claude/claude-fable-5-xhigh", effort: "xhigh" },
     { id: "glm/glm-5.3-high", effort: "high" },
     { id: "glm/glm-5.2-max", effort: "max" },

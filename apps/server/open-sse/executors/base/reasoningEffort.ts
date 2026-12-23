@@ -152,7 +152,7 @@ export function supportsMaxEffortForProvider(provider: string, model: string): b
   const resolvedModelId = getProviderModel(provider, model)?.id || model;
 
   const isClaude =
-    (provider === PROVIDER_CLAUDE || isClaudeCodeCompatible(provider)) &&
+    (provider === PROVIDER_CLAUDE || provider === "anthropic" || isClaudeCodeCompatible(provider)) &&
     supportsClaudeMaxEffort(resolvedModelId);
   // opencode-go proxies DeepSeek with the native DeepSeek API contract, which
   // accepts {high, max} literally. Without this opt-in, max would be

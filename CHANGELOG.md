@@ -7,7 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
-| v0.5.5 | 2026-12-23 | Claude accepts tools whose schema has a top-level `oneOf`/`anyOf`/`allOf` (Codex Desktop); model names, effort aliases and tiers now match across the expanded, compact, Codex and panel catalogs for every provider. No database migration. |
+| v0.5.5 | 2026-12-23 | Claude accepts tools whose schema has a top-level `oneOf`/`anyOf`/`allOf` (Codex Desktop); Claude effort aliases route after Fetch Models, add `max` and Haiku 5.5; model names, effort aliases and tiers match across all catalogs, and models the account catalog rejects are no longer listed. No database migration. |
 | v0.5.4 | 2026-12-22 | Codex CLI discovers StyxRouter models through `GET /v1/codex/models` (`model_catalog_url`); the panel Codex snippet includes it. No database migration. |
 | v0.5.3 | 2026-12-20 | Fetch Claude models per OAuth account, retain effort aliases for available models, and keep the sidebar logo stable when toggling navigation. No database migration. |
 | [v0.5.2](https://github.com/rrddngtnn/styxrouter/releases/tag/v0.5.2) | 2026-12-15 | Vision Bridge resolves compatible providers by prefix or node ID and excludes blocked providers from vision selection; bump Claude Code client version to 2.1.280 for newer Claude models; align sidebar, Connection Policy, and Quota styling with the standard theme. No database migration. |
