@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, setSystemTime, test } from "bun:test";
 import { Hono } from "hono";
 
 process.env.JWT_SECRET ||= "codex-catalog-fixture-secret-0123456789";
@@ -9,7 +9,7 @@ mock.module("../src/sse/handlers/chat.ts", () => ({
 const { requireAuth } = await import("../server/auth");
 const { createV1Api } = await import("../server/v1");
 const { codexModels } = await import("../server/codexModels");
-const { createApiKey, updateApiKeyPermissions } = await import("../src/lib/db/apiKeys");
+const { createApiKey, updateApiKeyPermissions, getApiKeys } = await import("../src/lib/db/apiKeys");
 const { createProviderConnection, updateProviderConnection } = await import("../src/lib/db/providers");
 const app = new Hono();
 app.use("*", requireAuth);
@@ -51,13 +51,46 @@ test("picker hints track the key-visible catalog and warm after invalidation", a
   expect((await catalog(limited.key)).headers.get("etag")).toBe(tag);
   expect((await catalog(full.key)).headers.get("etag")).toBe(tag);
   await updateProviderConnection(connection.id, { isActive: false });
-  expect((await turn(full.key)).headers.has("x-models-etag")).toBe(false);
-  let warmed = null;
-  for (let i = 0; i < 100 && !warmed; i++) {
+  // The last tag is served until the interval passes, then the new catalog's tag replaces it.
+  expect((await turn(full.key)).headers.get("x-models-etag")).toBe(tag);
+  setSystemTime(Date.now() + 31_000);
+  let warmed = tag;
+  for (let i = 0; i < 100 && warmed === tag; i++) {
     await Bun.sleep(20);
     warmed = (await turn(full.key)).headers.get("x-models-etag");
   }
+  setSystemTime();
   expect(warmed).toBeTruthy();
   expect(warmed).not.toBe(tag);
   expect((await catalog(full.key)).headers.get("etag")).toBe(warmed);
+});
+
+// Account selection writes to the connection on every request, which advances the catalog revision.
+test("picker hints survive the account bookkeeping that every real request writes", async () => {
+  const key = (await createApiKey("traffic", "test")).key;
+  const connection = await createProviderConnection({ provider: "openai", authType: "apikey", apiKey: "traffic", name: "traffic", isActive: true });
+  const use = (n: number) => updateProviderConnection(connection.id, { lastUsedAt: new Date(1_800_000_000_000 + n).toISOString(), consecutiveUseCount: n });
+  const tag = (await catalog(key)).headers.get("etag");
+  for (let n = 1; n <= 3; n++) {
+    await use(n);
+    expect((await turn(key)).headers.get("x-models-etag")).toBe(tag);
+  }
+});
+
+test("a catalog change still reaches the hint while bookkeeping writes continue", async () => {
+  const key = (await createApiKey("busy", "test")).key;
+  const connection = await createProviderConnection({ provider: "openai", authType: "apikey", apiKey: "busy", name: "busy", isActive: true });
+  const before = (await catalog(key)).headers.get("etag");
+  await updateApiKeyPermissions((await getApiKeys()).find((k) => k.name === "busy")!.id, ["fixture/absent"]);
+  let hint: string | null = null;
+  setSystemTime(Date.now() + 31_000);
+  for (let n = 0; n < 100 && (!hint || hint === before); n++) {
+    await updateProviderConnection(connection.id, { consecutiveUseCount: n + 1 });
+    hint = (await turn(key)).headers.get("x-models-etag");
+    await Bun.sleep(20);
+  }
+  setSystemTime();
+  expect(hint).toBeTruthy();
+  expect(hint).not.toBe(before);
+  expect((await catalog(key)).headers.get("etag")).toBe(hint);
 });
