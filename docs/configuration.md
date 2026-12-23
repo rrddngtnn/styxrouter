@@ -103,7 +103,12 @@ unreadable. See [SECURITY.md](../SECURITY.md).
 
 Persistent storage needs `bun:sqlite`, `better-sqlite3`, or `node:sqlite`.
 File-backed sql.js is disabled; its in-memory mode is not persistent storage.
-See [SQLite backend safety](sqljs-file-backend-safety.md).
+Do not share a SQLite database between hosts or place it on a filesystem without
+reliable locking.
+
+Set `STYX_BLOCK_CODEX_REFRESH=1` on every server process to stop Codex refresh-token
+exchange, for example for accounts that another application also refreshes. Existing
+access tokens keep working until they expire.
 
 ## Backups
 
@@ -115,4 +120,4 @@ See [SQLite backend safety](sqljs-file-backend-safety.md).
 
 Backups are created under `DATA_DIR/db_backups` and checked for SQLite integrity.
 Creation and listing are supported; restoration is not. Do not replace a database
-or delete WAL/SHM files manually. Read [restore limitations](sqlite-restore-blocker.md).
+or delete WAL/SHM files manually.

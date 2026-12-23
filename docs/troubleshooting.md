@@ -73,7 +73,15 @@ reach loopback or private tailnet addresses. See [client networking](harness-con
 Backups need snapshot space plus headroom; free disk space without deleting
 SQLite sidecars. Preserve `STORAGE_ENCRYPTION_KEY`: a changed or missing key can
 make encrypted credentials unreadable. Do not assume a backup provides a safe
-restore path; [restore remains unsupported](sqlite-restore-blocker.md).
+restore path: restore is not
+supported.
+
+## Corrupt API key quota policy
+
+A key whose `allowed_quotas` is malformed is denied, and quota pool deletion fails
+until it is repaired. Send `PATCH /api/keys/:id` with
+`{"allowedQuotas":["__quota_access_revoked__"]}`. This disables the key and lets the
+deletion proceed; reactivate the key separately.
 
 ## Get help
 
