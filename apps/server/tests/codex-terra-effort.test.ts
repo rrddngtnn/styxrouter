@@ -25,5 +25,15 @@ test("Terra effort aliases resolve through account selection and Codex dispatch"
 });
 
 test("unrelated max model names remain intact", () => {
-  expect(splitCodexReasoningSuffix("gpt-6.1-sol-max")).toEqual({ baseModel: "gpt-6.1-sol-max", effort: null });
+  expect(splitCodexReasoningSuffix("gpt-5.1-codex-max")).toEqual({ baseModel: "gpt-5.1-codex-max", effort: null });
+  expect(splitCodexReasoningSuffix("gpt-6-luna-ultra")).toEqual({ baseModel: "gpt-6-luna-ultra", effort: null });
+});
+
+test("models whose accounts advertise max or ultra reach the wire unclamped", () => {
+  const executor = new CodexExecutor();
+  for (const [model, base] of [["gpt-6.1-sol-max", "gpt-6.1-sol"], ["gpt-6.2-sol-ultra", "gpt-6.2-sol"], ["gpt-6-luna-max", "gpt-6-luna"], ["gpt-reserve-max", "gpt-reserve"]]) {
+    const body = executor.transformRequest(model, { model }, true, {} as any) as any;
+    expect([body.model, body.reasoning.effort]).toEqual([base, "max"]);
+    expect(normalizeResponsesReasoningEffort("max", `codex/${base}`)).toBe("max");
+  }
 });

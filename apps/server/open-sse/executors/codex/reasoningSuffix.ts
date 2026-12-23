@@ -17,33 +17,17 @@ export function splitCodexReasoningSuffix(model: unknown): {
   effort: CodexEffortLevel | null;
 } {
   const modelId = typeof model === "string" ? model : "";
-  const terra61Match = /^(gpt-6\.1-terra)(?:-(max|ultra)|\((max|ultra)\))$/.exec(modelId);
-  if (terra61Match) {
-    return { baseModel: terra61Match[1], effort: (terra61Match[2] ?? terra61Match[3]) as CodexEffortLevel };
-  }
-  const astraMatch = /^(gpt-(?:6\.3|6\.2|6)-astra)(?:-(max|ultra)|\((max|ultra)\))$/.exec(modelId);
-  if (astraMatch) {
-    return { baseModel: astraMatch[1], effort: (astraMatch[2] ?? astraMatch[3]) as CodexEffortLevel };
-  }
-  const astra63PersistentMatch = /^(gpt-6\.3-astra)(?:-(persistent)|\((persistent)\))$/.exec(modelId);
-  if (astra63PersistentMatch) {
-    return { baseModel: astra63PersistentMatch[1], effort: (astra63PersistentMatch[2] ?? astra63PersistentMatch[3]) as CodexEffortLevel };
-  }
-  const gpt56Match = /^(gpt-5\.6-(?:sol|terra|luna))(?:-(max|ultra)|\((max|ultra)\))$/.exec(
-    modelId
-  );
-  if (gpt56Match) {
-    const [, baseModel, hyphenEffort, parenthesizedEffort] = gpt56Match;
-    const effort = hyphenEffort ?? parenthesizedEffort;
-    // The supported-model set is a function of the requested EFFORT, not of the
-    // spelling (hyphen vs parenthesized): luna supports max but not ultra, so
-    // both gpt-5.6-luna-ultra and gpt-5.6-luna(ultra) must be rejected identically.
-    // Keying off `parenthesizedEffort` alone let the paren spelling fabricate an
-    // ultra tier for luna that the hyphen spelling correctly refused.
-    const supportedModels =
-      effort === "ultra" ? GPT_5_6_ULTRA_ALIAS_MODELS : GPT_5_6_MAX_ALIAS_MODELS;
-    if (supportedModels.has(baseModel)) {
-      return { baseModel, effort: effort as CodexEffortLevel };
+  // Tiers above xhigh exist only on models whose cap allows them, for both spellings, so
+  // `gpt-5.6-luna-ultra` and real names such as `gpt-5.1-codex-max` stay intact.
+  const extended = /^(.+?)(?:-(max|ultra|persistent)|\((max|ultra|persistent)\))$/.exec(modelId);
+  if (extended) {
+    const baseModel = extended[1];
+    const effort = (extended[2] ?? extended[3]) as CodexEffortLevel;
+    const cap = Object.hasOwn(CODEX_MAX_EFFORT_BY_MODEL, baseModel)
+      ? CODEX_MAX_EFFORT_BY_MODEL[baseModel]
+      : "xhigh";
+    if (CODEX_EFFORT_ORDER.indexOf(effort) <= CODEX_EFFORT_ORDER.indexOf(cap)) {
+      return { baseModel, effort };
     }
   }
 
@@ -66,6 +50,12 @@ export const CODEX_MAX_EFFORT_BY_MODEL: Record<string, CodexEffortLevel> = {
   "gpt-6.2-astra": "ultra",
   "gpt-6-astra": "ultra",
   "gpt-6.1-terra": "ultra",
+  "gpt-6.2-sol": "ultra",
+  "gpt-6.1-sol": "ultra",
+  "gpt-6-sol": "ultra",
+  "gpt-6-luna": "max",
+  "gpt-reserve": "max",
+  "codex-auto-review": "max",
   "gpt-5.6-sol": "ultra",
   "gpt-5.6-terra": "ultra",
   "gpt-5.6-luna": "max",

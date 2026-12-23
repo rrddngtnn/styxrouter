@@ -65,7 +65,8 @@ function extractEffortTiers(model: CatalogModelEntry): string[] {
  * Whether the catalog should advertise reasoning-effort variants for this entry.
  *
  * Rule: a synced model that declares `capabilities.effort_tiers`, is not owned by a
- * provider that already owns its own suffix mechanism, is not a virtual combo entry, and
+ * provider that already owns its own suffix mechanism (GLM's covers only some models, so its
+ * registry-declared tiers still get the aliases it lacks), is not a virtual combo entry, and
  * whose id does not already end in a token that collides with a canonical effort value.
  */
 export function shouldExposeSyncedEffortVariants(
@@ -75,7 +76,11 @@ export function shouldExposeSyncedEffortVariants(
   const id = model.id;
   if (typeof id !== "string" || id.length === 0) return false;
   if (model.owned_by === "combo") return false;
-  if (typeof model.owned_by === "string" && isSkippedEffortProvider(model.owned_by)) {
+  if (
+    typeof model.owned_by === "string" &&
+    isSkippedEffortProvider(model.owned_by) &&
+    !model.owned_by.startsWith("glm")
+  ) {
     return false;
   }
   if (endsWithKnownEffortToken(id)) return false;
