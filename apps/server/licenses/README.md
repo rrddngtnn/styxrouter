@@ -11,6 +11,7 @@ projects. They apply to that code; the root `LICENSE` covers StyxRouter's own.
 | codex-chatgpt-web (vendored) | `codex-chatgpt-web-MIT.txt` |
 | codex-multi-auth rotation map | `codex-multi-auth-MIT.txt` |
 | composer-api Cursor prompt constraints | `composer-api-MIT.txt` |
+| M365-Copilot2API tool-router prompt | `m365-copilot2api-MIT.txt` |
 | pi-kiro thinking mode | `pi-kiro-MIT.txt` |
 | gcf-typescript (former codec, kept for Git history) | `gcf-typescript-historical-MIT.txt` |
 | Free Claude Code (former ports, kept for Git history) | `free-claude-code-historical-MIT.txt` |
