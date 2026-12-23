@@ -9,7 +9,7 @@ import { resolveCachedCatalogResponse } from "../src/app/api/v1/models/catalogCa
 const model = "codex/gpt-6.1-terra";
 async function connection() {
   const c = await createProviderConnection({ provider: "codex", authType: "oauth", accessToken: "fixture", isActive: true, name: "cross-process connection" } as any);
-  const api = createModelSyncApi({ fetch: (async () => Response.json({ models: [{ slug: "connection-revision-probe", context_window: 123456 }] })) as typeof fetch });
+  const api = createModelSyncApi({ fetch: (async () => Response.json({ models: [{ slug: "connection-revision-probe", context_window: 123456 }, { slug: model.slice("codex/".length) }] })) as typeof fetch });
   expect((await api.request(`/providers/${c.id}/sync-models`, { method: "POST" })).status).toBe(200);
   return c;
 }
