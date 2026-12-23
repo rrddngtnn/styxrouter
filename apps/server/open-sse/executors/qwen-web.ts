@@ -1,498 +1,389 @@
 /**
- * QwenWebExecutor — Alibaba Tongyi Qwen Chat via chat.qwen.ai (v2 API)
+ * QwenWebExecutor — chat.qwen.ai with a signed-in browser session.
  *
- * Routes requests through Qwen's consumer chat API. The legacy v1 endpoint
- * (`/api/chat/completions`) was retired upstream in 2026 and now answers 504
- * HTML from Alibaba's gateway for every request, regardless of credentials
- * (#3288 / discussion #2768). The current contract is a two-step v2 flow:
- *
- *   1. POST /api/v2/chats/new                  → create a chat, returns chat_id
- *   2. POST /api/v2/chat/completions?chat_id=  → phase-based SSE stream
- *
- * The v2 endpoints sit behind Alibaba's "baxia" WAF, which requires the full
- * browser cookie jar from a real logged-in session (cna, ssxmod_itna,
- * ssxmod_itna2, token, ...). We therefore replay the captured/pasted Cookie
- * header verbatim plus the bearer token, mirroring how grok-web replays its
- * anti-bot cookies.
- *
- * SSE chunks carry `choices[0].delta` with a `phase` field: `think` /
- * `thinking_summary` map to reasoning, `answer` (or a null phase) carries the
- * assistant content.
- *
- * Reference implementations: gpt4free `g4f/Provider/Qwen.py`,
- * Chat2API `proxy/adapters/qwen-ai.ts`.
- *
- * Auth: full Cookie header from chat.qwen.ai + bearer token (localStorage
- *       `token`, also mirrored to a `token` cookie).
- * Format: OpenAI-compatible (translated from Qwen's phase protocol).
+ * Every request opens a fresh chat and sends the conversation as one user message.
  */
+import { randomUUID } from "node:crypto";
 import { BaseExecutor, type ExecuteInput } from "./base.ts";
-import { makeExecutorErrorResult as makeErrorResult } from "../utils/error.ts";
-import { prepareToolMessages, buildToolAwareResult } from "../translator/webTools.ts";
+import { makeExecutorErrorResult, sanitizeErrorMessage } from "../utils/error.ts";
+import { buildToolAwareResult, prepareToolMessages } from "../translator/webTools.ts";
 import { buildQwenCookieHeader, extractQwenToken } from "@/lib/providers/webCookieAuth";
 
-const BASE_URL = "https://chat.qwen.ai";
-const CHATS_NEW_URL = `${BASE_URL}/api/v2/chats/new`;
-const CHAT_COMPLETIONS_URL = `${BASE_URL}/api/v2/chat/completions`;
+const ORIGIN = "https://chat.qwen.ai";
+const NEW_CHAT_URL = `${ORIGIN}/api/v2/chats/new`;
+const COMPLETIONS_URL = `${ORIGIN}/api/v2/chat/completions`;
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
-
-// Anti-bot headers the v2 endpoint expects. `bx-umidtoken` is normally minted
-// per-session from sg-wum.alibaba.com; a captured value travels with the cookie
-// jar, but we also send a static fallback so the header is always present.
-const BX_VERSION = "2.5.36";
-const BX_UMIDTOKEN_FALLBACK = "T2gA0000000000000000000000000000000000000000";
-
-// Qwen SPA version — required by the v2 chat completion endpoint. Without this
-// header the upstream returns HTTP 200 with `{"success":false,"data":{"code":"Bad_Request"}}`
-// for every completion request, even with a valid session. The version string is
-// the SPA build identifier shipped in the React client's `version` request header.
-// Pinned from a live capture (2026-08); bump if Qwen ships a breaking change.
-const QWEN_SPA_VERSION = "0.2.81";
-
+const UMID_FALLBACK = `T2gA${"0".repeat(40)}`;
+const SIGN_IN_ADVICE =
+  "Qwen rejected the browser session. Sign in at chat.qwen.ai again and paste fresh cookies.";
+const WAF_MARKERS = /^\s*<|aliyun_waf|FAIL_SYS_USER_VALIDATE|x5secdata|\/_____tmd_____\//i;
 const MODEL_ALIASES: Record<string, string> = {
-  // Legacy StyxRouter ids → current upstream catalog (GET /api/models).
   "qwen-plus": "qwen3.7-plus",
-  "qwen-max": "qwen3.7-max",
-  "qwen-turbo": "qwen3.6-plus",
   "qwen3-plus": "qwen3.7-plus",
+  "qwen-max": "qwen3.7-max",
   "qwen3-max": "qwen3.7-max",
-  "qwen3-flash": "qwen3.6-plus",
-  "qwen3.8-max-preview": "qwen3.8-max",
-  // Note: `qwen3-coder-plus` is a real upstream model id (Qwen3-Coder) and
-  // must NOT be aliased — the previous `"qwen3-coder-plus": "qwen3.7-max"`
-  // entry silently rewrote valid coder requests to the wrong model.
-  "qwen3-coder-flash": "qwen3.6-plus",
   qwen: "qwen3.7-max",
   qwen3: "qwen3.7-max",
+  "qwen-turbo": "qwen3.6-plus",
+  "qwen3-flash": "qwen3.6-plus",
+  "qwen3.8-max-preview": "qwen3.8-max",
+  "qwen3-coder-flash": "qwen3.6-plus",
 };
 
-const DEFAULT_MODEL = "qwen3.7-max";
-const REQUIRED_THINKING_MODELS = new Set(["qwen3.8-max"]);
+type Message = {
+  role: string;
+  content: unknown;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+};
+type Delta = { content?: string; reasoning_content?: string };
 
-function mapModel(modelId: string): string {
-  return MODEL_ALIASES[modelId] || modelId;
+class UpstreamError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
 }
 
-function uuid(): string {
-  return crypto.randomUUID();
+function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((part) => part?.type === "text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("\n");
 }
 
-/** Detect Alibaba's WAF / retired-v1 gateway page so we never surface raw HTML. */
-function isWafResponse(status: number, contentType: string, bodyText: string): boolean {
-  if (contentType.includes("text/html")) return true;
-  if (status === 504) return true;
-  return /aliyun_waf|baxia|<html/i.test(bodyText);
-}
+/**
+ * Flattens system instructions and the latest user turn into one prompt. Tool calls and
+ * results after that turn are kept, so the model can continue instead of calling again.
+ */
+function buildPrompt(messages: Message[]): string {
+  const userAt = messages.findLastIndex((m) => m?.role === "user");
+  const request = textOf(messages[userAt]?.content).trim();
+  if (!request) return "";
 
-const WAF_ERROR_MESSAGE =
-  "Qwen session expired or blocked by Alibaba's WAF. Re-login at https://chat.qwen.ai and " +
-  "paste a fresh full Cookie header (must include cna, ssxmod_itna and token) — a bearer token " +
-  "alone is no longer accepted by the v2 endpoint.";
+  const isSystem = (m: Message) => m?.role === "system" || m?.role === "developer";
+  const system = messages
+    .filter(isSystem)
+    .map((m) => textOf(m.content).trim())
+    .filter(Boolean)
+    .join("\n\n");
 
-export class QwenWebExecutor extends BaseExecutor {
-  constructor() {
-    super("qwen-web", { id: "qwen-web", baseUrl: BASE_URL });
+  const callNames = new Map<string, string>();
+  const progress: string[] = [];
+  for (const m of messages.slice(userAt + 1)) {
+    if (m.role === "assistant") {
+      const text = textOf(m.content).trim();
+      if (text) progress.push(`Assistant: ${text}`);
+      for (const call of m.tool_calls ?? []) {
+        const name = call.function?.name ?? "tool";
+        if (call.id) callNames.set(call.id, name);
+        progress.push(`Assistant called ${name} with ${call.function?.arguments ?? "{}"}`);
+      }
+    } else if (m.role === "tool") {
+      const name = callNames.get(m.tool_call_id ?? "") ?? m.name ?? "tool";
+      progress.push(`Result of ${name}: ${textOf(m.content)}`);
+    }
   }
 
-  private buildApiHeaders(
-    token: string,
-    cookieHeader: string,
-    chatId?: string
-  ): Record<string, string> {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "*/*",
-      "User-Agent": USER_AGENT,
-      Origin: BASE_URL,
-      Referer: chatId ? `${BASE_URL}/c/${chatId}` : `${BASE_URL}/`,
-      source: "web",
-      version: QWEN_SPA_VERSION,
-      "x-request-id": uuid(),
-      "bx-v": BX_VERSION,
-      "bx-umidtoken": BX_UMIDTOKEN_FALLBACK,
-    };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    if (cookieHeader) headers["Cookie"] = cookieHeader;
-    return headers;
+  if (!system && progress.length === 0) return request;
+  const sections = [];
+  if (system) sections.push(`## Instructions\n${system}`);
+  sections.push(`## User\n${request}`);
+  if (progress.length) sections.push(`## Progress so far\n${progress.join("\n")}`);
+  return sections.join("\n\n");
+}
+
+function completionPayload(requested: string, chatId: string, content: string) {
+  const model = MODEL_ALIASES[requested] ?? requested;
+  const thinking = model === "qwen3.8-max" || /think|reason|r1/i.test(requested);
+  return {
+    stream: true,
+    incremental_output: true,
+    chat_id: chatId,
+    chat_mode: "normal",
+    model,
+    parent_id: null,
+    messages: [
+      {
+        fid: randomUUID(),
+        parentId: null,
+        parent_id: null,
+        childrenIds: [],
+        role: "user",
+        content,
+        user_action: "chat",
+        files: [],
+        timestamp: Math.floor(Date.now() / 1000),
+        models: [model],
+        chat_type: "t2t",
+        sub_chat_type: "t2t",
+        feature_config: {
+          thinking_enabled: thinking,
+          auto_thinking: thinking,
+          output_schema: "phase",
+          research_mode: "normal",
+          auto_search: false,
+        },
+      },
+    ],
+  };
+}
+
+/** Throws for anything that is not a usable upstream reply; returns the body otherwise. */
+async function checkReply(response: Response): Promise<Response> {
+  const type = response.headers.get("content-type") ?? "";
+  if (response.status === 504 || type.includes("text/html")) {
+    throw new UpstreamError(401, SIGN_IN_ADVICE);
   }
+  if (response.ok && type.includes("text/event-stream")) return response;
 
-  async execute(input: ExecuteInput) {
-    const { body, credentials, signal, stream: wantStream } = input;
-    const bodyObj = (body || {}) as Record<string, unknown>;
+  const text = await response.text();
+  if (WAF_MARKERS.test(text)) throw new UpstreamError(401, SIGN_IN_ADVICE);
+  if (!response.ok) {
+    throw new UpstreamError(
+      response.status,
+      `Qwen request failed (${response.status}): ${text.slice(0, 300)}`
+    );
+  }
+  return new Response(text, { headers: response.headers });
+}
 
-    const rawCred = String(credentials?.apiKey ?? "").trim();
-    const cookieHeader = buildQwenCookieHeader(rawCred);
-    let token = extractQwenToken(rawCred);
-    if (!token && credentials?.accessToken) token = String(credentials.accessToken).trim();
-
-    const messages = (bodyObj.messages as Array<{ role: string; content: string }>) || [];
-    const requestedModel = (bodyObj.model as string) || DEFAULT_MODEL;
-    const modelId = mapModel(requestedModel);
-
-    const { hasTools, requestedTools, effectiveMessages } = prepareToolMessages(bodyObj, messages);
-
-    // Qwen Web is single-turn: fold the conversation into one user prompt.
-    const prompt = this.foldMessages(effectiveMessages);
-
-    // ── Step 1: create a chat ────────────────────────────────────────────────
-    let chatId: string;
-    try {
-      const newChatRes = await fetch(CHATS_NEW_URL, {
-        method: "POST",
-        headers: this.buildApiHeaders(token, cookieHeader),
-        body: JSON.stringify({
-          title: "New Chat",
-          models: [modelId],
-          chat_mode: "normal",
-          chat_type: "t2t",
-          timestamp: Date.now(),
-        }),
-        signal,
-      });
-
-      const ct = newChatRes.headers.get("content-type") || "";
-      if (!newChatRes.ok || ct.includes("text/html")) {
-        const text = await newChatRes.text().catch(() => "");
-        if (isWafResponse(newChatRes.status, ct, text)) {
-          return makeErrorResult(401, WAF_ERROR_MESSAGE, body, CHATS_NEW_URL);
-        }
-        return makeErrorResult(
-          newChatRes.status || 502,
-          `Qwen create-chat failed: ${text.slice(0, 300)}`,
-          body,
-          CHATS_NEW_URL
+async function* readDeltas(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal?: AbortSignal | null
+): AsyncGenerator<Delta> {
+  const decoder = new TextDecoder();
+  let pending = "";
+  for (let done = false; !done; ) {
+    const chunk = await reader.read();
+    signal?.throwIfAborted();
+    done = chunk.done;
+    pending += done ? `${decoder.decode()}\n` : decoder.decode(chunk.value, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      let event;
+      try {
+        event = JSON.parse(line.slice(5));
+      } catch {
+        continue;
+      }
+      if (event?.error) {
+        throw new Error(
+          `Qwen stream error: ${event.error.details ?? event.error.message ?? event.error.code}`
         );
       }
-
-      const data = (await newChatRes.json()) as { data?: { id?: string } };
-      chatId = data?.data?.id ?? "";
-      if (!chatId) {
-        return makeErrorResult(502, "Qwen create-chat returned no chat id", body, CHATS_NEW_URL);
+      const delta = event?.choices?.[0]?.delta;
+      if (typeof delta?.content !== "string" || !delta.content) continue;
+      if (delta.phase === "think" || delta.phase === "thinking_summary") {
+        yield { reasoning_content: delta.content };
+      } else if (!delta.phase || delta.phase === "answer") {
+        yield { content: delta.content };
       }
-    } catch (err) {
-      return makeErrorResult(
-        502,
-        `Qwen create-chat error: ${err instanceof Error ? err.message : "unknown"}`,
-        body,
-        CHATS_NEW_URL
-      );
     }
+  }
+}
 
-    // ── Step 2: send the message ─────────────────────────────────────────────
-    const completionUrl = `${CHAT_COMPLETIONS_URL}?chat_id=${chatId}`;
-    const msgPayload = this.buildMessagePayload(chatId, modelId, prompt, requestedModel);
+async function collect(deltas: AsyncGenerator<Delta>) {
+  let content = "";
+  let reasoning = "";
+  for await (const delta of deltas) {
+    content += delta.content ?? "";
+    reasoning += delta.reasoning_content ?? "";
+  }
+  return { content, reasoning };
+}
 
-    let upstream: Response;
-    try {
-      upstream = await fetch(completionUrl, {
-        method: "POST",
-        headers: this.buildApiHeaders(token, cookieHeader, chatId),
-        body: JSON.stringify(msgPayload),
-        signal,
-      });
-    } catch (err) {
-      return makeErrorResult(
-        502,
-        `Qwen completion fetch failed: ${err instanceof Error ? err.message : "unknown"}`,
-        body,
-        completionUrl
-      );
-    }
+/** The whole reply as one message, with tool calls extracted when tools were offered. */
+async function finalMessage(deltas: AsyncGenerator<Delta>, tools: unknown) {
+  const { content, reasoning } = await collect(deltas);
+  const parsed = tools
+    ? buildToolAwareResult(content, tools, "qwen")
+    : { content, toolCalls: null, finishReason: "stop" };
+  return {
+    finishReason: parsed.finishReason,
+    message: {
+      role: "assistant",
+      content: parsed.toolCalls && !parsed.content ? null : parsed.content,
+      ...(reasoning && { reasoning_content: reasoning }),
+      ...(parsed.toolCalls && { tool_calls: parsed.toolCalls }),
+    },
+  };
+}
 
-    const ct = upstream.headers.get("content-type") || "";
-    if (!upstream.ok || ct.includes("text/html")) {
-      const errText = await upstream.text().catch(() => "");
-      if (isWafResponse(upstream.status, ct, errText)) {
-        return makeErrorResult(401, WAF_ERROR_MESSAGE, body, completionUrl);
-      }
-      return makeErrorResult(
-        upstream.status || 502,
-        `Qwen error: ${errText.slice(0, 300)}`,
-        body,
-        completionUrl
-      );
-    }
+type Choice = { delta: object; finish_reason: string | null };
 
-    if (!wantStream) {
-      const { content } = await this.collectStream(upstream);
-      const finalText = content;
-
-      if (hasTools) {
-        const {
-          content: toolContent,
-          toolCalls,
-          finishReason,
-        } = buildToolAwareResult(finalText, requestedTools, "qwen");
-        const message: Record<string, unknown> = { role: "assistant", content: toolContent };
-        if (toolCalls) {
-          message.tool_calls = toolCalls;
-          message.content = null;
-        }
-        return this.jsonResponse(modelId, message, finishReason, completionUrl, msgPayload);
-      }
-
-      return this.jsonResponse(
-        modelId,
-        { role: "assistant", content: finalText },
-        "stop",
-        completionUrl,
-        msgPayload
-      );
-    }
-
-    // Streaming: transform Qwen phase SSE → OpenAI chat.completion.chunk SSE.
-    const stream = this.buildClientStream(upstream, modelId, hasTools, requestedTools, signal);
-    return {
-      response: new Response(stream, {
-        headers: {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
-          Connection: "keep-alive",
-        },
-      }),
-      url: completionUrl,
-      headers: this.buildApiHeaders(token, cookieHeader, chatId),
-      transformedBody: msgPayload,
+async function* choices(deltas: AsyncGenerator<Delta>, tools: unknown): AsyncGenerator<Choice> {
+  if (tools) {
+    const { message, finishReason } = await finalMessage(deltas, tools);
+    const { tool_calls, ...delta } = message;
+    yield {
+      delta: {
+        ...delta,
+        ...(tool_calls && { tool_calls: tool_calls.map((call, index) => ({ index, ...call })) }),
+      },
+      finish_reason: null,
     };
+    yield { delta: {}, finish_reason: finishReason };
+    return;
   }
-
-  /** Flatten OpenAI-style content (string | Array<{type,text}>) into plain text.
-   *  A bare String() on an array of content parts yields "[object Object]" — the
-   *  serialization bug reported on the support mesh. */
-  private contentToText(content: unknown): string {
-    if (typeof content === "string") return content;
-    if (Array.isArray(content)) {
-      return content
-        .map((part) => {
-          if (typeof part === "string") return part;
-          if (part && typeof part === "object") {
-            const p = part as { type?: unknown; text?: unknown };
-            if (typeof p.text === "string") return p.text;
-          }
-          return "";
-        })
-        .filter(Boolean)
-        .join("\n");
-    }
-    return content == null ? "" : String(content);
+  let role: { role?: string } = { role: "assistant" };
+  for await (const delta of deltas) {
+    yield { delta: { ...role, ...delta }, finish_reason: null };
+    role = {};
   }
+  yield { delta: {}, finish_reason: "stop" };
+}
 
-  private foldMessages(messages: Array<{ role: string; content: unknown }>): string {
-    let systemContent = "";
-    let userContent = "";
-    for (const m of messages) {
-      const text = this.contentToText(m.content);
-      if (m.role === "system") {
-        systemContent += (systemContent ? "\n\n" : "") + text;
-      } else if (m.role === "user") {
-        userContent = text;
-      }
-    }
-    return systemContent ? `${systemContent}\n\nUser: ${userContent}` : userContent;
-  }
+function sseStream(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  source: AsyncGenerator<Choice>,
+  model: string
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const base = {
+    id: `chatcmpl-qwen-${randomUUID()}`,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model,
+  };
+  let cancelled = false;
 
-  private buildMessagePayload(
-    chatId: string,
-    modelId: string,
-    prompt: string,
-    requestedModel: string
-  ): Record<string, unknown> {
-    const fid = uuid();
-    const enableThinking =
-      REQUIRED_THINKING_MODELS.has(modelId) || /think|reason|r1/i.test(requestedModel);
-    const featureConfig: Record<string, unknown> = {
-      thinking_enabled: enableThinking,
-      output_schema: "phase",
-      auto_thinking: enableThinking,
-      research_mode: "normal",
-      auto_search: false,
-    };
-    return {
-      stream: true,
-      incremental_output: true,
-      chat_id: chatId,
-      chat_mode: "normal",
-      model: modelId,
-      parent_id: null,
-      messages: [
-        {
-          fid,
-          parentId: null,
-          childrenIds: [],
-          role: "user",
-          content: prompt,
-          user_action: "chat",
-          files: [],
-          timestamp: Math.floor(Date.now() / 1000),
-          models: [modelId],
-          chat_type: "t2t",
-          feature_config: featureConfig,
-          sub_chat_type: "t2t",
-          parent_id: null,
-        },
-      ],
-    };
-  }
-
-  /** Read the whole upstream SSE stream, returning the joined answer + reasoning. */
-  private async collectStream(upstream: Response): Promise<{ content: string; reasoning: string }> {
-    const reader = upstream.body?.getReader();
-    const decoder = new TextDecoder();
-    let content = "";
-    let reasoning = "";
-    if (!reader) return { content, reasoning };
-
-    let buffer = "";
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-        for (const line of lines) {
-          const delta = parseSseDelta(line);
-          if (!delta) continue;
-          if (delta.kind === "answer") content += delta.text;
-          else if (delta.kind === "think") reasoning += delta.text;
-        }
-      }
-    } catch {
-      /* upstream closed mid-stream — return what we have */
-    }
-    return { content, reasoning };
-  }
-
-  /** Transform the Qwen phase SSE into OpenAI chat.completion.chunk SSE. */
-  private buildClientStream(
-    upstream: Response,
-    modelId: string,
-    hasTools: boolean,
-    requestedTools: unknown,
-    signal: AbortSignal | null | undefined
-  ): ReadableStream {
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
-    const id = `chatcmpl-qwen-${Date.now()}`;
-    const created = Math.floor(Date.now() / 1000);
-    const emitChunk = (delta: Record<string, unknown>, finishReason: string | null) =>
-      `data: ${JSON.stringify({
-        id,
-        object: "chat.completion.chunk",
-        created,
-        model: modelId,
-        choices: [{ index: 0, delta, finish_reason: finishReason }],
-      })}\n\n`;
-
-    return new ReadableStream({
-      async start(controller) {
-        const reader = upstream.body?.getReader();
-        if (!reader) {
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-          controller.close();
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await source.next();
+        if (cancelled) return;
+        if (!done) {
+          const chunk = { ...base, choices: [{ index: 0, ...value }] };
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
           return;
-        }
-        let buffer = "";
-        let fullContent = "";
-        controller.enqueue(encoder.encode(emitChunk({ role: "assistant", content: "" }, null)));
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() || "";
-            for (const line of lines) {
-              const delta = parseSseDelta(line);
-              if (!delta || !delta.text) continue;
-              if (delta.kind === "answer") {
-                fullContent += delta.text;
-                if (!hasTools) {
-                  controller.enqueue(encoder.encode(emitChunk({ content: delta.text }, null)));
-                }
-              } else if (delta.kind === "think" && !hasTools) {
-                controller.enqueue(
-                  encoder.encode(emitChunk({ reasoning_content: delta.text }, null))
-                );
-              }
-            }
-          }
-        } catch (err) {
-          if (!signal?.aborted) {
-            controller.error(err);
-            return;
-          }
-        }
-
-        if (hasTools) {
-          const { content, toolCalls, finishReason } = buildToolAwareResult(
-            fullContent,
-            requestedTools,
-            "qwen"
-          );
-          const delta = toolCalls
-            ? { role: "assistant", content: null, tool_calls: toolCalls }
-            : { role: "assistant", content };
-          controller.enqueue(encoder.encode(emitChunk(delta, null)));
-          controller.enqueue(encoder.encode(emitChunk({}, finishReason)));
-        } else {
-          controller.enqueue(encoder.encode(emitChunk({}, "stop")));
         }
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
-      },
-    });
-  }
-
-  private jsonResponse(
-    modelId: string,
-    message: Record<string, unknown>,
-    finishReason: string,
-    url: string,
-    transformedBody: unknown
-  ) {
-    return {
-      response: new Response(
-        JSON.stringify({
-          id: `chatcmpl-qwen-${Date.now()}`,
-          object: "chat.completion",
-          created: Math.floor(Date.now() / 1000),
-          model: modelId,
-          choices: [{ index: 0, message, finish_reason: finishReason }],
-        }),
-        { headers: { "Content-Type": "application/json" } }
-      ),
-      url,
-      headers: {} as Record<string, string>,
-      transformedBody,
-    };
-  }
+      } catch (error) {
+        if (!cancelled) controller.error(new Error(sanitizeErrorMessage((error as Error).message)));
+      }
+    },
+    async cancel(reason) {
+      cancelled = true;
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
 }
 
-/** Parse one SSE line into a typed delta, or null if it carries no content. */
-function parseSseDelta(line: string): { kind: "answer" | "think"; text: string } | null {
-  if (!line.startsWith("data:")) return null;
-  const payload = line.slice(5).trim();
-  if (!payload || payload === "[DONE]") return null;
-  let parsed: {
-    choices?: Array<{ delta?: { phase?: string | null; content?: unknown } }>;
-  };
-  try {
-    parsed = JSON.parse(payload);
-  } catch {
-    return null;
+export class QwenWebExecutor extends BaseExecutor {
+  constructor() {
+    super("qwen-web", { id: "qwen-web", baseUrl: ORIGIN });
   }
-  const delta = parsed?.choices?.[0]?.delta;
-  if (!delta) return null;
-  const phase = delta.phase;
-  const content = typeof delta.content === "string" ? delta.content : "";
-  if (phase === "think" || phase === "thinking_summary") {
-    return { kind: "think", text: content };
+
+  async execute(input: ExecuteInput) {
+    const { body, credentials, signal, stream, upstreamExtraHeaders } = input;
+    const request = (body ?? {}) as Record<string, unknown>;
+    let url = NEW_CHAT_URL;
+    const fail = (status: number, message: string) =>
+      makeExecutorErrorResult(status, message, body, url);
+
+    const pasted = String(credentials?.apiKey ?? "");
+    const cookie = buildQwenCookieHeader(pasted);
+    const token =
+      extractQwenToken(pasted) || extractQwenToken(String(credentials?.accessToken ?? ""));
+    if (!cookie && !token) return fail(401, SIGN_IN_ADVICE);
+
+    const { effectiveMessages, hasTools, requestedTools } = prepareToolMessages(
+      request,
+      Array.isArray(request.messages) ? (request.messages as Message[]) : []
+    );
+    const prompt = buildPrompt(effectiveMessages as Message[]);
+    if (!prompt) return fail(400, "Qwen requires a user message with text");
+
+    const requested = String(input.model || request.model || "qwen3.7-max").replace(
+      /^qwen-web\//,
+      ""
+    );
+    const umid = credentials?.providerSpecificData?.bxUmidToken;
+    const headersFor = (referer: string): Record<string, string> => ({
+      "Content-Type": "application/json",
+      "User-Agent": USER_AGENT,
+      Origin: ORIGIN,
+      Referer: referer,
+      source: "web",
+      version: "0.2.81",
+      "x-request-id": randomUUID(),
+      "bx-v": "2.5.36",
+      "bx-umidtoken": typeof umid === "string" && umid ? umid : UMID_FALLBACK,
+      ...(cookie && { Cookie: cookie }),
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...upstreamExtraHeaders,
+    });
+    const post = async (target: string, referer: string, payload: unknown) => {
+      url = target;
+      const headers = headersFor(referer);
+      const response = await fetch(target, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+        signal,
+      });
+      return { headers, response: await checkReply(response) };
+    };
+
+    try {
+      signal?.throwIfAborted();
+      const model = MODEL_ALIASES[requested] ?? requested;
+      const created = await post(NEW_CHAT_URL, `${ORIGIN}/`, {
+        title: "New Chat",
+        models: [model],
+        chat_mode: "normal",
+        chat_type: "t2t",
+        timestamp: Date.now(),
+      });
+      const chatId = (await created.response.json().catch(() => null))?.data?.id;
+      if (typeof chatId !== "string" || !chatId) return fail(502, "Qwen did not return a chat id");
+
+      const payload = completionPayload(requested, chatId, prompt);
+      const id = encodeURIComponent(chatId);
+      const { headers, response: upstream } = await post(
+        `${COMPLETIONS_URL}?chat_id=${id}`,
+        `${ORIGIN}/c/${id}`,
+        payload
+      );
+      // Failures can arrive as a 200 JSON envelope instead of an event stream.
+      if (upstream.headers.get("content-type")?.includes("application/json")) {
+        return fail(502, `Qwen request failed: ${(await upstream.text()).slice(0, 300)}`);
+      }
+      if (!upstream.body) return fail(502, "Qwen returned an empty stream");
+
+      const reader = upstream.body.getReader();
+      const deltas = readDeltas(reader, signal);
+      const tools = hasTools ? requestedTools : null;
+      let response: Response;
+      if (stream) {
+        response = new Response(sseStream(reader, choices(deltas, tools), requested), {
+          headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+        });
+      } else {
+        const { message, finishReason } = await finalMessage(deltas, tools);
+        response = Response.json({
+          id: `chatcmpl-qwen-${randomUUID()}`,
+          object: "chat.completion",
+          created: Math.floor(Date.now() / 1000),
+          model: requested,
+          choices: [{ index: 0, message, finish_reason: finishReason }],
+        });
+      }
+      return { response, url, headers, transformedBody: payload };
+    } catch (error) {
+      if (signal?.aborted) return fail(499, "Request cancelled");
+      if (error instanceof UpstreamError) return fail(error.status, error.message);
+      return fail(502, `Qwen request failed: ${(error as Error)?.message ?? error}`);
+    }
   }
-  // `answer` phase or a null/absent phase both carry assistant content.
-  if (phase === "answer" || phase === null || phase === undefined) {
-    return { kind: "answer", text: content };
-  }
-  return null;
 }

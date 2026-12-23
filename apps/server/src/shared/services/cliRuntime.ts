@@ -475,9 +475,7 @@ const getRuntimeMode = () => {
 };
 
 /**
- * T12: Validate a CLI executable path to prevent shell injection.
- * Enforces: absolute path, no dangerous shell metacharacters, must exist and be a file.
- * Inspired by Antigravity Manager commit 96732c2 (Mar 11, 2026).
+ * Shell metacharacters that are never allowed in a CLI executable or search path.
  */
 const DANGEROUS_PATH_CHARS = ["&", "|", ";", "<", ">", "(", ")", "`", "$", "^", "%", "!"];
 
@@ -500,12 +498,12 @@ const isPathWithin = (childPath: string, parentPath: string): boolean => {
   return normalizedChild.startsWith(parentWithSep);
 };
 
-const isSafePath = (execPath: string): boolean => {
-  if (!execPath || !path.isAbsolute(execPath)) return false;
-  if (DANGEROUS_PATH_CHARS.some((c) => execPath.includes(c))) return false;
-  // Allow path.sep and path.delimiter — no further character filtering needed
-  return true;
-};
+/**
+ * Lexical safety check for an executable path: absolute and free of shell
+ * metacharacters. Existence and file type are checked by the callers.
+ */
+const isSafePath = (execPath: string): boolean =>
+  path.isAbsolute(execPath) && !DANGEROUS_PATH_CHARS.some((c) => execPath.includes(c));
 
 /**
  * Validate that an environment variable value is a safe, absolute path

@@ -104,8 +104,7 @@ for panel model tests behind a TLS-terminating proxy. See
 Persistent storage requires a synchronous SQLite driver. Bun supplies
 `bun:sqlite`; file-backed sql.js is disabled. Backups can be created and listed,
 but there is no supported safe restore command. Do not replace a live database
-or remove its WAL/SHM files. Read [storage safety](docs/sqljs-file-backend-safety.md)
-and [restore limitations](docs/sqlite-restore-blocker.md).
+or remove its WAL/SHM files.
 
 Credential encryption can fall back to plaintext when the key is missing or
 encryption fails. Back up the encryption key separately and read the
@@ -149,9 +148,7 @@ from [ZCode](https://zcode.z.ai).
 
 ## License
 
-The root [LICENSE](LICENSE) records an MIT grant, but the retained tree is not
-verified as MIT-only. The former Hailuo executor contained a GPL-3.0-source port
-from gpt4free; it is excluded from the current tree, not retained Git history.
-[CREDITS.md](CREDITS.md) preserves notices, pinned evidence, and unresolved
-provenance questions. These records do not relicense the project or establish
-legal clearance. npm publication remains disabled; use Docker or a source checkout.
+StyxRouter's own code is under the [MIT licence](LICENSE). Code adapted from other
+projects keeps its own notice, and brand assets are licensed separately; see
+[CREDITS.md](CREDITS.md). npm publication remains disabled; use Docker or a source
+checkout.

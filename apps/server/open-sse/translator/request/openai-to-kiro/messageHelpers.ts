@@ -1,5 +1,4 @@
-// Pure message/tool helpers for the OpenAI -> Kiro request translator.
-// Extracted verbatim from openai-to-kiro.ts (no host imports).
+// Side-effect-free message and tool helpers for the OpenAI -> Kiro request translator.
 
 export function parseToolInput(value: unknown) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -22,55 +21,47 @@ export function parseToolInput(value: unknown) {
   }
 }
 
-/**
- * Recursively sanitize JSON Schema for Kiro API.
- * Kiro returns 400 "Improperly formed request" if:
- * - `required` is an empty array []
- * - `additionalProperties` is present anywhere
- */
+/** Keywords whose values are data and must pass through untouched. */
+const LITERAL_VALUE_KEYWORDS = new Set(["const", "default", "enum", "example", "examples"]);
+
+/** Keywords holding a map from a name to a schema. */
+const NAMED_SCHEMA_KEYWORDS = new Set([
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "patternProperties",
+  "properties",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Copy of a tool schema without the constructs Kiro rejects. */
 export function normalizeKiroToolSchema(schema: unknown): Record<string, unknown> {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-    return { type: "object", properties: {} };
-  }
+  if (!isPlainObject(schema)) return { type: "object", properties: {} };
 
-  const result: Record<string, unknown> = {};
-  const src = schema as Record<string, unknown>;
+  const cleaned: Record<string, unknown> = {};
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (keyword === "additionalProperties") continue;
+    if (keyword === "required" && Array.isArray(value) && value.length === 0) continue;
 
-  for (const [key, value] of Object.entries(src)) {
-    // Skip empty required arrays — Kiro rejects them
-    if (key === "required" && Array.isArray(value) && value.length === 0) {
-      continue;
-    }
-    // Skip additionalProperties — Kiro doesn't support it
-    if (key === "additionalProperties") {
-      continue;
-    }
-    // Recursively process nested objects
-    if (
-      key === "properties" &&
-      typeof value === "object" &&
-      value !== null &&
-      !Array.isArray(value)
-    ) {
-      const sanitizedProps: Record<string, unknown> = {};
-      for (const [propName, propValue] of Object.entries(value as Record<string, unknown>)) {
-        sanitizedProps[propName] = normalizeKiroToolSchema(propValue);
-      }
-      result[key] = sanitizedProps;
-    } else if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      result[key] = normalizeKiroToolSchema(value);
+    if (LITERAL_VALUE_KEYWORDS.has(keyword)) {
+      cleaned[keyword] = value;
+    } else if (NAMED_SCHEMA_KEYWORDS.has(keyword) && isPlainObject(value)) {
+      // Keys here are caller-chosen names, not keywords.
+      cleaned[keyword] = Object.fromEntries(
+        Object.entries(value).map(([name, child]) => [name, normalizeKiroToolSchema(child)])
+      );
     } else if (Array.isArray(value)) {
-      result[key] = value.map((item) =>
-        typeof item === "object" && item !== null && !Array.isArray(item)
-          ? normalizeKiroToolSchema(item)
-          : item
+      cleaned[keyword] = value.map((item) =>
+        isPlainObject(item) ? normalizeKiroToolSchema(item) : item
       );
     } else {
-      result[key] = value;
+      cleaned[keyword] = isPlainObject(value) ? normalizeKiroToolSchema(value) : value;
     }
   }
-
-  return result;
+  return cleaned;
 }
 
 export function serializeToolResultContent(content: unknown): string {

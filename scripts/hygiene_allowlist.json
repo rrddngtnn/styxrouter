@@ -1491,5 +1491,11 @@
       76
     ],
     "reason": "Regenerated 2026-12-12 for v0.4.7 blobs: reviewed public upstream attribution per spec.md R-H4."
-  }
+  },
+  {"pattern":"P-STRUCT-OMNI","file":"CREDITS.md","surface":"tracked_file","line_sha256":"2ed04467b892e5f46c652ec4f148c0dff4bc7764211a51815f1cd8fb73a5e3ef","reason":"Required upstream attribution heading."},
+  {"pattern":"P-STRUCT-OMNI","file":"CREDITS.md","surface":"historical_file","line_sha256":"2ed04467b892e5f46c652ec4f148c0dff4bc7764211a51815f1cd8fb73a5e3ef","reason":"Required upstream attribution heading."},
+  {"pattern":"P-STRUCT-OMNI","file":"CREDITS.md","surface":"tracked_file","line_sha256":"99295831ed92a4ff70dc881f0aa0dbfe1895ed78b008d04a19fee1e5a61d15d6","reason":"Required upstream repository link."},
+  {"pattern":"P-STRUCT-OMNI","file":"CREDITS.md","surface":"historical_file","line_sha256":"99295831ed92a4ff70dc881f0aa0dbfe1895ed78b008d04a19fee1e5a61d15d6","reason":"Required upstream repository link."},
+  {"pattern":"P-STRUCT-OMNI","file":"CREDITS.md","surface":"tracked_file","line_sha256":"0079b677356ece04ade931191ac2178edc1eefd5c72d75d2512ffa402dbca827","reason":"Required pinned upstream licence link."},
+  {"pattern":"P-STRUCT-OMNI","file":"CREDITS.md","surface":"historical_file","line_sha256":"0079b677356ece04ade931191ac2178edc1eefd5c72d75d2512ffa402dbca827","reason":"Required pinned upstream licence link."}
 ]

@@ -60,8 +60,7 @@ export function getCodexCliRsHeaders(): Record<string, string> {
  * The real Codex client sends only `originator` + `User-Agent` on that face
  * (codex-rs login/default_client.rs default_headers()); the `Version` header
  * gate exists only on the chatgpt.com/backend-api inference face, so it is
- * deliberately omitted here. Mirrors sub2api v0.1.178
- * ApplyCodexCanonicalAuthIdentity.
+ * deliberately omitted here.
  */
 export function getCodexAuthIdentityHeaders(): Record<string, string> {
   return {

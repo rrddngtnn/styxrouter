@@ -1,6 +1,6 @@
 /**
- * Code Assist (loadCodeAssist) subscription tier extraction.
- * Mirrors Antigravity-Manager src-tauri/src/modules/quota.rs fetch_project_id().
+ * Reads the subscription tier out of a Code Assist `loadCodeAssist` response:
+ * a label for display and a tier id for onboarding.
  */
 
 type JsonRecord = Record<string, unknown>;
@@ -29,55 +29,29 @@ function findDefaultAllowedTier(subscription: JsonRecord): JsonRecord | null {
   return null;
 }
 
-/**
- * Display subscription tier from loadCodeAssist (paid → current → restricted default).
- */
+/** Display label: paid tier, else current tier, else the restricted default tier. */
 export function extractCodeAssistSubscriptionTier(subscriptionInfo: unknown): string | null {
-  const subscription = toRecord(subscriptionInfo);
-  if (Object.keys(subscription).length === 0) return null;
+  const info = toRecord(subscriptionInfo);
+  const label = (tier: unknown) => pickTierField(tier, "name") ?? pickTierField(tier, "id");
 
-  let tier =
-    pickTierField(subscription.paidTier, "name") || pickTierField(subscription.paidTier, "id");
+  const paid = label(info.paidTier);
+  if (paid) return paid;
+  if (!isIneligible(info)) return label(info.currentTier);
 
-  if (!tier) {
-    if (!isIneligible(subscription)) {
-      tier =
-        pickTierField(subscription.currentTier, "name") ||
-        pickTierField(subscription.currentTier, "id");
-    } else {
-      const defaultTier = findDefaultAllowedTier(subscription);
-      if (defaultTier) {
-        const name = pickTierField(defaultTier, "name");
-        const id = pickTierField(defaultTier, "id");
-        if (name) tier = `${name} (Restricted)`;
-        else if (id) tier = `${id} (Restricted)`;
-      }
-    }
-  }
-
-  return tier;
+  const fallback = label(findDefaultAllowedTier(info));
+  return fallback ? `${fallback} (Restricted)` : null;
 }
 
-/**
- * Tier ID for onboardUser tier_id (paid → current → restricted default → legacy-tier).
- */
+/** Tier id to onboard with; always returns a value. */
 export function extractCodeAssistOnboardTierId(subscriptionInfo: unknown): string {
-  const subscription = toRecord(subscriptionInfo);
+  const info = toRecord(subscriptionInfo);
+  const currentId = pickTierField(info.currentTier, "id");
 
-  const paidId = pickTierField(subscription.paidTier, "id");
-  if (paidId) return paidId;
-
-  if (!isIneligible(subscription)) {
-    const currentId = pickTierField(subscription.currentTier, "id");
-    if (currentId) return currentId;
-  }
-
-  const defaultTier = findDefaultAllowedTier(subscription);
-  const defaultId = defaultTier ? pickTierField(defaultTier, "id") : null;
-  if (defaultId) return defaultId;
-
-  const currentId = pickTierField(subscription.currentTier, "id");
-  if (currentId) return currentId;
-
-  return "legacy-tier";
+  return (
+    pickTierField(info.paidTier, "id") ??
+    (isIneligible(info) ? null : currentId) ??
+    pickTierField(findDefaultAllowedTier(info), "id") ??
+    currentId ??
+    "legacy-tier"
+  );
 }

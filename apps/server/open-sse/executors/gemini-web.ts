@@ -265,67 +265,37 @@ export function parseStreamResponse(raw: string): string {
 }
 
 /**
- * Extract generated-image URLs from a Gemini StreamGenerate response (#10466).
- *
- * When the web UI generates images (Nano Banana), the model's answer frames
- * carry the assets in the candidate's extension block, NOT in the text:
- *
- *   inner[4][0][12][7][0]  →  array of generated-image entries
- *   entry[0][3][3]         →  the image URL — either a plain string or a
- *                             list of strings (take the first http(s) one)
- *
- * This path is corroborated by the two maintained reverse-engineered clients
- * (gpt4free's Gemini provider and HanaokaYuzu/Gemini-API's _parse_candidate).
- * Deliberately NOT collected: `inner[4][0][12][1]` — those are web-search
- * result thumbnails, not generated content; mixing them in would serve
- * scraped images as "generated" (#10466 acceptance criteria).
- *
- * Frames are cumulative snapshots, so later frames repeat earlier images;
- * we dedupe while preserving first-seen order. A `=s2048` size suffix is
- * appended (gpt4free's proven heuristic) so callers get full-resolution
- * assets instead of UI thumbnails.
+ * Generated-image URLs from a Gemini StreamGenerate response (#10466). An image answer
+ * lists one entry per image at `[4][0][12][7][0]`, with the URL (or a list of URLs) at
+ * `[0][3][3]`. The neighbouring `[12][1]` holds search thumbnails and is ignored.
  */
 export function parseStreamResponseImages(raw: string): string[] {
-  const urls: string[] = [];
-  const seen = new Set<string>();
-  const lines = raw.split("\n");
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line === ")]}'" || /^\d+$/.test(line)) continue;
-    if (!line.includes("wrb.fr")) continue;
-    try {
-      const arr = JSON.parse(line);
-      if (!Array.isArray(arr) || !Array.isArray(arr[0]) || arr[0][0] !== "wrb.fr") continue;
-      const payload = arr[0]?.[2];
-      if (typeof payload !== "string") continue;
-      const inner = JSON.parse(payload);
-      const imageEntries = inner?.[4]?.[0]?.[12]?.[7]?.[0];
-      if (!Array.isArray(imageEntries)) continue;
-      for (const entry of imageEntries) {
-        const urlField = entry?.[0]?.[3]?.[3];
-        let url = "";
-        if (typeof urlField === "string") {
-          url = urlField;
-        } else if (Array.isArray(urlField)) {
-          const firstHttp = urlField.find(
-            (u: unknown) => typeof u === "string" && /^https?:\/\//.test(u)
-          );
-          url = typeof firstHttp === "string" ? firstHttp : "";
-        }
-        if (!url || !/^https?:\/\//.test(url)) continue;
-        // Upgrade to full resolution unless a size directive is already present
-        // (googleusercontent size syntax: trailing `=s2048`, `=w1024-h512`, ...).
-        if (!/=[swh]\d+/.test(url)) url += "=s2048";
-        if (seen.has(url)) continue;
-        seen.add(url);
-        urls.push(url);
-      }
-    } catch {
-      // Skip unparseable lines
+  const found = new Set<string>();
+  for (const payload of readFramePayloads(raw)) {
+    const entries = payload?.[4]?.[0]?.[12]?.[7]?.[0];
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      const url = [entry?.[0]?.[3]?.[3]].flat().find(isWebUrl);
+      // Without a size directive googleusercontent serves a thumbnail.
+      if (url) found.add(/=[swh]\d+/.test(url) ? url : `${url}=s2048`);
     }
   }
-  return urls;
+  return [...found];
+}
+
+const isWebUrl = (value: unknown): value is string =>
+  typeof value === "string" && /^https?:\/\//.test(value);
+
+/** Decoded payload of every `wrb.fr` frame; other and malformed lines are skipped. */
+function readFramePayloads(raw: string): any[] {
+  return raw.split("\n").flatMap((line) => {
+    if (!line.includes("wrb.fr")) return [];
+    try {
+      const frame = JSON.parse(line.trim())?.[0];
+      return frame?.[0] === "wrb.fr" && typeof frame[2] === "string" ? [JSON.parse(frame[2])] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 function readCredentialString(value: unknown): string {

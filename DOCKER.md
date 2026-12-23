@@ -59,8 +59,7 @@ Back up `STORAGE_ENCRYPTION_KEY` separately: encrypted credentials require the
 original key. See [backup settings](docs/configuration.md#backups).
 
 There is no supported safe restore command. Do not replace the database or its
-sidecars based on a service-stop check. Read the
-[restore limitations](docs/sqlite-restore-blocker.md) before planning recovery.
+sidecars based on a service-stop check.
 
 Before updating, review release notes and pending database migrations, preserve
 your secrets, and create a backup. Stop and remove the old container before

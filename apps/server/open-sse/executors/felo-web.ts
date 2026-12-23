@@ -1,56 +1,22 @@
-import { randomUUID } from "node:crypto";
-import { BaseExecutor, type ExecuteInput } from "./base.ts";
-import { sanitizeErrorMessage } from "../utils/error.ts";
-
 /**
- * FeloWebExecutor — anonymous, free access to Felo (felo.ai), a chat/search-agent
- * aggregator. No API key or session cookie required (`needs_auth = False` in the
- * g4f reference implementation, `g4f/Provider/Felo.py`, fetched 2026-07-17).
+ * FeloWebExecutor — anonymous access to felo.ai.
  *
- * Flow:
- * 1. POST /api-proxy/main/search/threads — opens a search thread, returns `stream_key`.
- * 2. GET /api/message/v1/stream/{stream_key}?offset=0 — SSE-shaped stream. Each line is
- *    `data:{...}` (no space after the colon, unlike most SSE producers). The JSON payload
- *    carries a double-encoded `content` string; parsing that yields `{ data: { type, data } }`
- *    where `type` is `"answer"` (incremental/snapshot text) or `"final_contexts"` (sources,
- *    dropped here — no OpenAI-compatible slot for citations on this translation path).
- *
- * Felo has no published API; this is a reverse-engineered, scrape-style integration in the
- * same family as `duckduckgo-web.ts` / `blackbox-web.ts` (see #6666 plan). It may break
- * without notice if Felo changes its frontend contract.
+ * One request is two calls: create a search thread, then read its event stream.
  */
+import { randomBytes, randomUUID } from "node:crypto";
+import { BaseExecutor, type ExecuteInput, type ProviderCredentials } from "./base.ts";
+import { makeExecutorErrorResult, sanitizeErrorMessage } from "../utils/error.ts";
 
-export const FELO_BASE = "https://felo.ai";
-export const FELO_THREADS_URL = `${FELO_BASE}/api-proxy/main/search/threads`;
-export const FELO_PROVIDER_PREFIX = "felo-web/";
-
-export function feloStreamUrl(streamKey: string): string {
-  return `${FELO_BASE}/api/message/v1/stream/${encodeURIComponent(streamKey)}?offset=0`;
-}
-
-const FELO_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36";
-
-export const FELO_HEADERS: Record<string, string> = {
-  Accept: "*/*",
+const ORIGIN = "https://felo.ai";
+const THREADS_URL = `${ORIGIN}/api-proxy/main/search/threads`;
+const HEADERS: Record<string, string> = {
   "Content-Type": "application/json",
-  Origin: FELO_BASE,
-  Referer: `${FELO_BASE}/search?q=hello`,
-  "User-Agent": FELO_USER_AGENT,
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+  Origin: ORIGIN,
+  Referer: `${ORIGIN}/`,
 };
-
-const FELO_STREAM_REQUEST_HEADERS: Record<string, string> = {
-  Accept: "*/*",
-  Origin: FELO_BASE,
-  Referer: FELO_HEADERS.Referer,
-  "User-Agent": FELO_USER_AGENT,
-};
-
-// Mirrors g4f's `Felo.model_aliases` — Felo has no published model list; this
-// reverse-engineered mapping is the only reference (category drives which
-// search/answer pipeline Felo routes the query through).
-const FELO_MODEL_CATEGORIES: Record<string, string> = {
+const CATEGORIES: Record<string, string> = {
   "felo-chat": "chat",
   "felo-search": "google",
   "felo-scholar": "scholar",
@@ -58,315 +24,230 @@ const FELO_MODEL_CATEGORIES: Record<string, string> = {
   "felo-document": "document",
 };
 
-export const FELO_DEFAULT_MODEL = "felo-chat";
-
-export function normalizeFeloModel(model: string | undefined | null): string {
-  if (!model) return FELO_DEFAULT_MODEL;
-  const clean = model.startsWith(FELO_PROVIDER_PREFIX)
-    ? model.slice(FELO_PROVIDER_PREFIX.length)
-    : model;
-  return Object.prototype.hasOwnProperty.call(FELO_MODEL_CATEGORIES, clean)
-    ? clean
-    : FELO_DEFAULT_MODEL;
+class UpstreamError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
 }
 
-export function resolveFeloCategory(model: string | undefined | null): string {
-  return FELO_MODEL_CATEGORIES[normalizeFeloModel(model)];
-}
-
-export function extractFeloLastUserPrompt(messages: Array<Record<string, unknown>>): string {
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  if (!lastUser) return "";
-  const content = lastUser.content;
-  if (typeof content === "string") return content;
+function lastUserText(body: unknown): string {
+  const messages = (body as { messages?: unknown } | null)?.messages;
+  if (!Array.isArray(messages)) return "";
+  const content = messages.findLast((m) => m?.role === "user")?.content;
+  if (typeof content === "string") return content.trim();
   if (!Array.isArray(content)) return "";
   return content
-    .map((part) => {
-      if (part && typeof part === "object" && typeof (part as Record<string, unknown>).text === "string") {
-        return (part as Record<string, unknown>).text as string;
-      }
-      return "";
-    })
-    .filter(Boolean)
-    .join("\n");
+    .filter((part) => part?.type === "text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("\n")
+    .trim();
 }
 
-export function buildFeloThreadPayload(
-  model: string | undefined | null,
-  prompt: string
-): Record<string, unknown> {
-  const searchUuid = randomUUID();
+function threadPayload(model: string, query: string) {
+  const searchId = randomUUID();
   return {
-    query: prompt,
-    search_uuid: searchUuid,
-    lang: "",
     agent_lang: "en",
-    search_options: { langcode: "en-US" },
-    search_video: true,
-    query_from: "default",
-    category: resolveFeloCategory(model),
-    model: "",
     auto_routing: true,
-    mode: "concise",
-    device_id: randomUUID().replaceAll("-", ""),
-    source_message_rid: "",
-    documents: [],
+    category: CATEGORIES[model.replace(/^felo-web\//, "")] ?? "chat",
+    device_id: randomBytes(16).toString("hex"),
     document_action: "",
-    slides_source: { type: "ask_question", files: {} },
-    slide_template_uid: "",
-    selected_resource_ids: [],
-    process_id: searchUuid,
-    stream_protocol: "message_center_v1",
+    documents: [],
     enable_task_state: true,
+    lang: "",
+    mode: "concise",
+    model: "",
+    process_id: searchId,
+    query,
+    query_from: "default",
+    search_options: { langcode: "en-US" },
+    search_uuid: searchId,
+    search_video: true,
+    selected_resource_ids: [],
+    slide_template_uid: "",
+    slides_source: { type: "ask_question", files: {} },
+    source_message_rid: "",
+    stream_protocol: "message_center_v1",
   };
 }
 
-function extractFeloAnswerText(contentJson: unknown): string | null {
-  if (!contentJson || typeof contentJson !== "object") return null;
-  const data = (contentJson as Record<string, unknown>).data;
-  if (!data || typeof data !== "object") return null;
-  const dataRecord = data as Record<string, unknown>;
-  if (dataRecord.type !== "answer") return null;
-  const inner = dataRecord.data;
-  if (!inner || typeof inner !== "object") return null;
-  const text = (inner as Record<string, unknown>).text;
-  return typeof text === "string" ? text : null;
+async function ensureOk(response: Response): Promise<Response> {
+  if (response.ok) return response;
+  const detail = (await response.text().catch(() => "")).slice(0, 300);
+  throw new UpstreamError(
+    response.status >= 500 ? 502 : response.status,
+    `Felo request failed (${response.status}): ${detail}`
+  );
 }
 
-export interface FeloParsedLine {
-  /** New text to emit for this line, or null when the line carried nothing new. */
-  newText: string | null;
-  /** Running "previous text" snapshot to pass into the next call. */
-  nextPreviousText: string;
-}
-
-/**
- * Parse a single line of Felo's SSE-shaped stream, diffing against the running
- * snapshot the same way the g4f reference implementation does: each `answer`
- * event carries the full text-so-far, and only the new suffix is new content.
- */
-export function parseFeloStreamLine(line: string, previousText: string): FeloParsedLine {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("data:{")) {
-    return { newText: null, nextPreviousText: previousText };
+async function createThread(
+  payload: unknown,
+  headers: Record<string, string>,
+  signal?: AbortSignal | null
+): Promise<string> {
+  const response = await ensureOk(
+    await fetch(THREADS_URL, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal,
+    })
+  );
+  const data = await response.json().catch(() => null);
+  const key = data?.stream_key ?? data?.data?.stream_key;
+  if (typeof key !== "string" || !key) {
+    throw new UpstreamError(502, "Felo did not return a stream key");
   }
+  return key;
+}
 
-  let outer: unknown;
+/** Returns the answer text carried by one stream line, if it is an answer event. */
+function answerText(line: string): string {
+  if (!line.startsWith("data:{")) return "";
   try {
-    outer = JSON.parse(trimmed.slice(5));
+    const event = JSON.parse(JSON.parse(line.slice(5)).content)?.data;
+    return event?.type === "answer" && typeof event.data?.text === "string" ? event.data.text : "";
   } catch {
-    return { newText: null, nextPreviousText: previousText };
+    return "";
   }
-
-  const content = (outer as Record<string, unknown> | null)?.content;
-  if (typeof content !== "string") {
-    return { newText: null, nextPreviousText: previousText };
-  }
-
-  let contentJson: unknown;
-  try {
-    contentJson = JSON.parse(content);
-  } catch {
-    return { newText: null, nextPreviousText: previousText };
-  }
-
-  const text = extractFeloAnswerText(contentJson);
-  if (text === null) {
-    return { newText: null, nextPreviousText: previousText };
-  }
-
-  if (text.startsWith(previousText)) {
-    const newPart = text.slice(previousText.length);
-    return newPart
-      ? { newText: newPart, nextPreviousText: text }
-      : { newText: null, nextPreviousText: previousText };
-  }
-
-  return { newText: text, nextPreviousText: text };
 }
 
-/** Replay a full raw stream body through `parseFeloStreamLine`, returning the final text. */
-export function accumulateFeloStreamText(rawText: string): string {
-  let previousText = "";
-  for (const line of rawText.split("\n")) {
-    previousText = parseFeloStreamLine(line, previousText).nextPreviousText;
+/** Yields only the newly arrived part of Felo's cumulative answer snapshots. */
+async function* answerDeltas(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal?: AbortSignal | null
+): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let pending = "";
+  let seen = "";
+  for (let done = false; !done; ) {
+    const chunk = await reader.read();
+    signal?.throwIfAborted();
+    done = chunk.done;
+    pending += done ? `${decoder.decode()}\n` : decoder.decode(chunk.value, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      const text = answerText(line.trimEnd());
+      if (!text) continue;
+      const delta = text.startsWith(seen) ? text.slice(seen.length) : text;
+      seen = text;
+      if (delta) yield delta;
+    }
   }
-  return previousText;
+}
+
+function completionStream(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  deltas: AsyncGenerator<string>,
+  model: string
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const base = {
+    id: `chatcmpl-felo-${randomUUID()}`,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model,
+  };
+  const frame = (delta: object, finish: string | null = null) =>
+    encoder.encode(
+      `data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+    );
+  let first = true;
+  let cancelled = false;
+
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await deltas.next();
+        if (cancelled) return;
+        if (!done) {
+          controller.enqueue(frame({ ...(first && { role: "assistant" }), content: value }));
+          first = false;
+          return;
+        }
+        controller.enqueue(frame({}, "stop"));
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      } catch (error) {
+        if (!cancelled) controller.error(new Error(sanitizeErrorMessage((error as Error).message)));
+      }
+    },
+    async cancel(reason) {
+      cancelled = true;
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
 }
 
 export class FeloWebExecutor extends BaseExecutor {
   constructor() {
-    super("felo-web", { baseUrl: FELO_BASE });
+    super("felo-web", { id: "felo-web", baseUrl: ORIGIN });
   }
 
   async testConnection(
-    _credentials: Record<string, unknown>,
-    signal?: AbortSignal
+    _credentials?: ProviderCredentials,
+    signal?: AbortSignal | null
   ): Promise<boolean> {
-    const controller = new AbortController();
-    const feloTestMs = this.getTimeoutMs();
-    const timeout = setTimeout(() => {
-      const err = new Error(`felo-web testConnection timeout after ${feloTestMs}ms`);
-      err.name = "TimeoutError";
-      controller.abort(err);
-    }, feloTestMs);
     try {
-      const mergedSignal = signal
-        ? AbortSignal.any([signal, controller.signal])
-        : controller.signal;
-
-      const response = await fetch(FELO_THREADS_URL, {
-        method: "POST",
-        headers: FELO_HEADERS,
-        body: JSON.stringify(buildFeloThreadPayload(FELO_DEFAULT_MODEL, "hi")),
-        signal: mergedSignal,
-      });
-      if (!response.ok) return false;
-      const data = await response.json().catch(() => null);
-      return typeof (data as Record<string, unknown> | null)?.stream_key === "string";
+      await createThread(threadPayload("felo-chat", "ping"), HEADERS, signal);
+      return true;
     } catch {
       return false;
-    } finally {
-      clearTimeout(timeout);
     }
   }
 
-  async execute(input: ExecuteInput): Promise<Response> {
-    const { model, body, stream, signal } = input;
-    const bodyObj = (body || {}) as Record<string, unknown>;
-    const messages = Array.isArray(bodyObj.messages)
-      ? (bodyObj.messages as Array<Record<string, unknown>>)
-      : [];
-    const isStreaming = stream !== false;
-
-    if (messages.length === 0) {
-      return feloErrorResponse(400, "No messages provided");
-    }
-    const prompt = extractFeloLastUserPrompt(messages);
-    if (!prompt) {
-      return feloErrorResponse(400, "No user message content found");
+  async execute({ model, body, stream, signal, upstreamExtraHeaders }: ExecuteInput) {
+    const query = lastUserText(body);
+    if (!query) {
+      return makeExecutorErrorResult(400, "Felo requires a user message with text", body, THREADS_URL);
     }
 
-    const controller = new AbortController();
-    const feloExecMs = this.getTimeoutMs();
-    const timeout = setTimeout(() => {
-      const err = new Error(`felo-web execute timeout after ${feloExecMs}ms`);
-      err.name = "TimeoutError";
-      controller.abort(err);
-    }, feloExecMs);
-    const mergedSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const headers = { ...HEADERS, ...upstreamExtraHeaders };
+    const payload = threadPayload(model, query);
+    const fail = (status: number, message: string) =>
+      makeExecutorErrorResult(status, message, payload, THREADS_URL);
 
     try {
-      const streamKey = await this.createFeloThread(model, prompt, mergedSignal);
-      if (streamKey instanceof Response) {
-        clearTimeout(timeout);
-        return streamKey;
+      signal?.throwIfAborted();
+      const key = await createThread(payload, headers, signal);
+      const upstream = await ensureOk(
+        await fetch(`${ORIGIN}/api/message/v1/stream/${encodeURIComponent(key)}?offset=0`, {
+          headers,
+          signal,
+        })
+      );
+      if (!upstream.body) return fail(502, "Felo returned an empty stream");
+
+      const reader = upstream.body.getReader();
+      const deltas = answerDeltas(reader, signal);
+      let response: Response;
+      if ((body as { stream?: unknown }).stream !== false && stream !== false) {
+        response = new Response(completionStream(reader, deltas, model), {
+          headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+        });
+      } else {
+        let content = "";
+        for await (const delta of deltas) content += delta;
+        response = Response.json({
+          id: `chatcmpl-felo-${randomUUID()}`,
+          object: "chat.completion",
+          created: Math.floor(Date.now() / 1000),
+          model,
+          choices: [
+            { index: 0, message: { role: "assistant", content }, finish_reason: "stop" },
+          ],
+        });
       }
-
-      const streamResponse = await fetch(feloStreamUrl(streamKey), {
-        method: "GET",
-        headers: FELO_STREAM_REQUEST_HEADERS,
-        signal: mergedSignal,
-      });
-      clearTimeout(timeout);
-
-      if (!streamResponse.ok || !streamResponse.body) {
-        const status = !streamResponse.ok && streamResponse.status >= 500 ? 502 : streamResponse.status || 502;
-        return feloErrorResponse(status, `Felo stream request failed with HTTP ${streamResponse.status}`);
-      }
-
-      return await processFeloResponse(streamResponse, isStreaming);
+      return { response, url: THREADS_URL, headers, transformedBody: payload };
     } catch (error) {
-      clearTimeout(timeout);
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return feloErrorResponse(499, "Request cancelled");
+      if (signal?.aborted || (error as Error)?.name === "AbortError") {
+        return fail(499, "Request cancelled");
       }
-      return feloErrorResponse(500, error instanceof Error ? error.message : "Unknown error");
+      if (error instanceof UpstreamError) return fail(error.status, error.message);
+      return fail(502, `Felo request failed: ${(error as Error)?.message ?? error}`);
     }
   }
-
-  /** Returns the resolved `stream_key`, or an error Response to propagate as-is. */
-  private async createFeloThread(
-    model: string | undefined,
-    prompt: string,
-    signal: AbortSignal
-  ): Promise<string | Response> {
-    const threadResponse = await fetch(FELO_THREADS_URL, {
-      method: "POST",
-      headers: FELO_HEADERS,
-      body: JSON.stringify(buildFeloThreadPayload(model, prompt)),
-      signal,
-    });
-
-    if (!threadResponse.ok) {
-      const status = threadResponse.status >= 500 ? 502 : threadResponse.status;
-      return feloErrorResponse(status, `Felo thread creation failed with HTTP ${threadResponse.status}`);
-    }
-
-    const threadJson = await threadResponse.json().catch(() => null);
-    const streamKey = (threadJson as Record<string, unknown> | null)?.stream_key;
-    if (typeof streamKey !== "string" || !streamKey) {
-      return feloErrorResponse(502, "Felo did not return a stream_key");
-    }
-    return streamKey;
-  }
 }
-
-function feloErrorResponse(status: number, message: string): Response {
-  return new Response(JSON.stringify({ error: { message: sanitizeErrorMessage(message) } }), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function buildFeloStreamTransform(): TransformStream<Uint8Array, Uint8Array> {
-  let previousText = "";
-  let buffer = "";
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-
-  return new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      buffer += decoder.decode(chunk, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const parsed = parseFeloStreamLine(line, previousText);
-        previousText = parsed.nextPreviousText;
-        if (!parsed.newText) continue;
-        const openaiChunk = { choices: [{ delta: { content: parsed.newText }, index: 0 }] };
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(openaiChunk)}\n\n`));
-      }
-    },
-    flush(controller) {
-      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-    },
-  });
-}
-
-async function processFeloResponse(response: Response, streaming: boolean): Promise<Response> {
-  if (streaming) {
-    if (!response.body) {
-      return feloErrorResponse(500, "No response body");
-    }
-    const transformed = response.body.pipeThrough(buildFeloStreamTransform());
-    return new Response(transformed, { headers: { "Content-Type": "text/event-stream" } });
-  }
-
-  const rawText = await response.text();
-  const fullText = accumulateFeloStreamText(rawText);
-  return new Response(
-    JSON.stringify({
-      choices: [
-        {
-          message: { role: "assistant", content: fullText },
-          index: 0,
-          finish_reason: "stop",
-        },
-      ],
-    }),
-    { headers: { "Content-Type": "application/json" } }
-  );
-}
-
-export const feloWebExecutor = new FeloWebExecutor();

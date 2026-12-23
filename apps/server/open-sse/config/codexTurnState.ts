@@ -1,38 +1,15 @@
 /**
- * codexTurnState.ts — `x-codex-turn-state` relay bookkeeping and the
- * cross-account echo guard.
- *
- * The upstream mints the opaque turn-state blob under the outbound identity
- * (including the fingerprint-converged installation/session/thread ids), and
- * the real Codex client echoes it back on later requests of the same turn —
- * codex-rs captures it from the /responses SSE, the /responses/compact JSON,
- * and the WS handshake (codex-api/src/sse/responses.rs, endpoint/compact.rs).
- *
- * Replaying a blob to the SAME account is self-consistent. Replaying it to a
- * DIFFERENT account (failover rotated the connection while the client still
- * echoes the old account's blob) is a contradiction only a proxy chain can
- * produce — a real Codex client never emits it. The provenance table records
- * which connection minted the blob a downstream session last received, and
- * the outbound guard strips echoes known to come from another account.
- *
- * Mirrors sub2api v0.1.177 `openai_codex_turn_state.go` (commit 8219dcfc8).
- * StyxRouter keys the table by the client's original session id only — the
- * executor pipeline does not carry the API key id, and a real Codex session
- * id is a random UUID, so accidental cross-key collisions are not a
- * practical concern.
+ * Tracks which account issued the `x-codex-turn-state` blob each client session
+ * last received, so that a blob is not echoed to a different account after
+ * failover. Records are keyed by the client's session id and held in memory.
  */
 
 const CODEX_TURN_STATE_HEADER = "x-codex-turn-state";
 
-/**
- * How long a provenance record lives. The blob is echoed within one turn,
- * but clients may hold it across a whole session; 2h covers the standard
- * 5-hour quota window's early turns without letting the map grow stale
- * entries for days.
- */
+/** Lifetime of a record, counted from its latest write. */
 const CODEX_TURN_STATE_TTL_MS = 2 * 60 * 60 * 1000;
 
-/** Opportunistic full sweep every N writes (the read side also lazily expires). */
+/** Writes between full sweeps of expired records; reads also drop what they find expired. */
 const CODEX_TURN_STATE_SWEEP_EVERY_WRITES = 256;
 
 type CodexTurnStateOrigin = {
@@ -76,61 +53,42 @@ export function readCodexTurnStateHeader(
 }
 
 function sweepExpiredTurnStateOrigins(now: number): void {
-  for (const [key, origin] of turnStateOrigins) {
-    if (origin.expiresAt <= now) {
-      turnStateOrigins.delete(key);
-    }
+  for (const [sessionId, origin] of turnStateOrigins) {
+    if (origin.expiresAt <= now) turnStateOrigins.delete(sessionId);
   }
 }
 
-/**
- * Record that `accountKey` minted the turn-state blob this downstream session
- * just received. Must only be called at the response commit point — when the
- * header is actually written to the client. Recording earlier (e.g. for an
- * attempt later discarded by failover) would poison the table and make the
- * guard strip the NEXT account's legitimate echo.
- */
+/** Record that `accountKey` issued the turn state now held by this client session. */
 export function noteCodexTurnStateProvenance(
   clientSessionId: string | null | undefined,
   accountKey: unknown,
   nowMs?: number
 ): void {
-  const sessionId = typeof clientSessionId === "string" ? clientSessionId.trim() : "";
-  const account = normalizeAccountKey(accountKey);
-  if (!sessionId || !account) return;
+  const sessionId = normalizeAccountKey(clientSessionId);
+  const issuer = normalizeAccountKey(accountKey);
+  if (!sessionId || !issuer) return;
 
-  const now = typeof nowMs === "number" ? nowMs : Date.now();
-  turnStateOrigins.set(sessionId, {
-    accountKey: account,
-    expiresAt: now + CODEX_TURN_STATE_TTL_MS,
-  });
-
+  const now = nowMs ?? Date.now();
   turnStateWrites += 1;
   if (turnStateWrites % CODEX_TURN_STATE_SWEEP_EVERY_WRITES === 0) {
     sweepExpiredTurnStateOrigins(now);
   }
+  turnStateOrigins.set(sessionId, { accountKey: issuer, expiresAt: now + CODEX_TURN_STATE_TTL_MS });
 }
 
-/**
- * Outbound guard: true when the echoed blob is KNOWN to have been minted by a
- * different account and must be stripped before going upstream. Same-account
- * or unknown provenance passes through unchanged — stripping only, never
- * injection (clients that cannot echo are the Claude bridge's concern, not
- * this module's).
- */
+/** True only when a live record shows that a different account issued the blob. */
 export function isCrossAccountCodexTurnState(
   clientSessionId: string | null | undefined,
   accountKey: unknown,
   nowMs?: number
 ): boolean {
-  const sessionId = typeof clientSessionId === "string" ? clientSessionId.trim() : "";
+  const sessionId = normalizeAccountKey(clientSessionId);
   const account = normalizeAccountKey(accountKey);
   if (!sessionId || !account) return false;
 
   const origin = turnStateOrigins.get(sessionId);
   if (!origin) return false;
-  const now = typeof nowMs === "number" ? nowMs : Date.now();
-  if (origin.expiresAt <= now) {
+  if (origin.expiresAt <= (nowMs ?? Date.now())) {
     turnStateOrigins.delete(sessionId);
     return false;
   }
