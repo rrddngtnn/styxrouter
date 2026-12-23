@@ -1,4 +1,4 @@
-/** Candidate replacement from logging safety contracts; see release-readiness-audit.md.
+/** Replacement written from logging safety contracts.
  * Not a translation or a clean-room claim. Uninspectable values fail closed.
  */
 const HIDDEN = "[REDACTED]";
