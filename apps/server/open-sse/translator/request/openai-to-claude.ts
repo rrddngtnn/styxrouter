@@ -3,7 +3,7 @@ import { FORMATS } from "../formats.ts";
 // CLAUDE_SYSTEM_PROMPT import removed — no longer injected unconditionally (#1966/#2130)
 import { supportsClaudeMaxEffort, supportsXHighEffort } from "../../config/providerModels.ts";
 import { adjustMaxTokens } from "../helpers/maxTokensHelper.ts";
-import { sanitizeToolId } from "../helpers/schemaCoercion.ts";
+import { flattenTopLevelCombinators, sanitizeToolId } from "../helpers/schemaCoercion.ts";
 import { safeParseJSON } from "../helpers/jsonUtil.ts";
 import { applyKimiCodingThinking } from "../helpers/claudeHelper.ts";
 import { DEFAULT_THINKING_CLAUDE_SIGNATURE } from "../../config/defaultThinkingSignature.ts";
@@ -432,8 +432,11 @@ export function openaiToClaudeRequest(model, body, stream, credentials = null) {
 
         // Normalize input_schema: Anthropic requires `properties` when type is "object" (#595).
         // MCP tools (e.g. pencil, computer_use) may omit properties on object-type schemas.
-        const rawSchema: Record<string, unknown> = toolData.parameters ||
-          toolData.input_schema || { type: "object", properties: {}, required: [] };
+        // Anthropic also rejects top-level oneOf/anyOf/allOf.
+        const rawSchema = flattenTopLevelCombinators(
+          toolData.parameters ||
+            toolData.input_schema || { type: "object", properties: {}, required: [] }
+        ) as Record<string, unknown>;
         const normalizedSchema =
           rawSchema.type === "object" && !rawSchema.properties
             ? { ...rawSchema, properties: {} }

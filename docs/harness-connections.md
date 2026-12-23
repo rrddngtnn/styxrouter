@@ -69,8 +69,9 @@ To make StyxRouter the default instead, put the same settings in
 
 - `GET /v1/codex/models` applies the same API-key checks and model restrictions as
   `GET /v1/models`. Only chat models are included.
-- Fixed-effort aliases such as `-high` are hidden from the picker to avoid
-  duplicating the effort selector; they still work when named explicitly.
+- Fixed-effort aliases such as `-high` are hidden from the picker when their base
+  model is listed, to avoid duplicating the effort selector; they still work when
+  named explicitly.
 - Every entry carries Codex's generic fallback instructions
   ([licence](../apps/server/licenses/README.md)), not the per-model instructions
   Codex bundles for its built-in models.

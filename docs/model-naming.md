@@ -74,8 +74,14 @@ canonical ID.
 
 - Base model: `<Base Name> (<Provider>)`.
 - Fixed-effort alias (expanded only): `<Base Name> <Tier> (<Provider>)`, where
-  `<Tier>` is one of `None`, `Low`, `Medium`, `High`, `XHigh`, `Max`, `Ultra`.
+  `<Tier>` is one of `None`, `Minimal`, `Low`, `Medium`, `High`, `XHigh`, `Max`,
+  `Ultra`, `Persistent`. An alias always reuses its base model's name.
 - Virtual combos have no provider suffix.
+- Each provider ID has its own label (`Kimi Code`, `Kimi Code API`, `MiniMax CN`). If two
+  custom nodes still produce the same name, their ID prefix is added inside the label:
+  `Model (Node prefix)`.
+- Claude names follow the word order of the ID: `claude-sonnet-4-5` is
+  `Claude Sonnet 4.5`, while `claude-3-5-sonnet` stays `Claude 3.5 Sonnet`.
 - Parentheses are reserved for the trailing provider label. Qualifiers such as
   `Tiered`, `Thinking`, and backend tags (`Volc`) appear inline.
 - Upstream labels are cleaned: redundant leading provider prefixes, billing
@@ -96,8 +102,12 @@ canonical ID.
 | `kiro/claude-opus-5.5` | compact, expanded | `Claude Opus 5.5 (Kiro)` |
 | `codebuddy-cn/deepseek-v4.1-flash` | compact, expanded | `DeepSeek V4.1 Flash (CodeBuddy CN)` |
 
-The per-provider editor endpoint `GET /api/providers/:id/models` keeps raw
-stored names because it edits them.
+The per-provider endpoint `GET /api/providers/:id/models` returns the stored `name`,
+because the editor writes it back, plus the normalized `displayName` that the panel shows.
+
+`tests/model-naming-contract.test.ts` checks these rules for every registry provider across
+the expanded, compact, Codex and panel catalogs. OpenRouter's live catalog is excluded: it
+is an external list that the panel inventory does not include.
 
 Compact listing (`?effort=compact`) omits every fixed-effort alias, `no-think/`
 alias, and redundant wire row whose base is listed: effort suffixes, `-tiered`
@@ -105,14 +115,27 @@ alias targets and sub-families covered by their parent family, and static
 single-tier wire IDs (for example `gpt-oss-120b-medium` is listed as
 `gpt-oss-120b` with `fixed_effort: "medium"` and no selectable tiers).
 
+`GET /v1/codex/models` contains the expanded chat models. Its picker hides an alias only
+when the base model is listed, so every compact chat model is selectable in Codex.
+
+An ID that a provider registers as both a chat and an image model (such as
+`codex/gpt-5.6-sol`) is listed once, as `chat`.
+
+`capabilities.effort_tiers` lists values for the request's reasoning-effort field. It does
+not promise a suffixed ID for each value: aliases are listed only where the router resolves
+the suffix (Codex, Claude, GLM, OpenCode, Antigravity, and models with provider-declared
+tiers). A suffix alone is not proof of an alias; `qwen3.7-max` is a model name.
+
 ## 3. Effort variants (Codex)
 
 Codex supports reasoning-effort suffixes on the base model ID:
 
 - Format: `<base-model>-<effort>` (e.g. `gpt-6.1-terra-high`, `gpt-6.1-terra-max`).
-- Supported efforts: `none`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`.
-- Not every base model supports every effort. `max` and `ultra` are
-  restricted to specific models; see `open-sse/executors/codex/reasoningSuffix.ts`.
+- Supported efforts: `none`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent`.
+- Expanded listings include one alias per tier in the account catalogs, limited to the
+  tiers the router can send.
+- Not every base model supports every effort. `max`, `ultra` and `persistent` are
+  restricted by `CODEX_MAX_EFFORT_BY_MODEL`; see `open-sse/executors/codex/reasoningSuffix.ts`.
 - For `gpt-6.1-terra`, `max` is sent upstream as `max`, while the router's
   `ultra` alias also sends `max`. Account catalogs must advertise the base model;
   the aliases do not establish upstream availability or entitlement.
@@ -292,9 +315,9 @@ documented behavior — never copy capabilities across providers or models.
 1. Add the model to the provider's registry entry
    (`apps/server/open-sse/config/providers/registry/<provider>/index.ts`).
 2. Set accurate capabilities and context limits from upstream documentation.
-3. If the model is Codex and supports effort suffixes, update the effort
-   alias sets in `open-sse/executors/codex/reasoningSuffix.ts`.
-4. For Codex, sync the per-account catalog (or trigger `POST /api/providers/:id/sync-models`); the Hono sync endpoint rejects other providers.
+3. If the model is Codex and supports efforts above `xhigh`, set its cap in `open-sse/executors/codex/reasoningSuffix.ts`.
+4. For Codex and Claude OAuth accounts, sync the per-account catalog with **Fetch Models**
+   or `POST /api/providers/:id/sync-models`.
 5. Verify **live dispatch** returns HTTP 200 with output tokens.
 6. Verify the model appears in `/v1/models` with the correct display name.
 7. Update the provider's model list documentation if applicable.

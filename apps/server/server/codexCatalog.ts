@@ -17,9 +17,16 @@ type ListedModel = {
 };
 
 export function toCodexCatalog(models: ListedModel[]) {
+  const chat = models.filter((model) => !model.type || model.type === "chat");
+  const ids = new Set(chat.map((model) => model.id));
+  // Fixed-effort aliases stay usable by name but would duplicate the base model's effort picker.
+  const duplicatesBase = ({ id, capabilities }: ListedModel) => {
+    if (id.startsWith("no-think/")) return true;
+    const suffix = `-${capabilities?.fixed_effort}`;
+    return id.endsWith(suffix) && ids.has(id.slice(0, -suffix.length));
+  };
   return {
-    models: models
-      .filter((model) => !model.type || model.type === "chat")
+    models: chat
       .map((model, index) => {
         const efforts = model.capabilities?.effort_tiers ?? [];
         const window = model.context_length ?? model.max_input_tokens;
@@ -31,8 +38,7 @@ export function toCodexCatalog(models: ListedModel[]) {
           ...(efforts.length
             ? { default_reasoning_level: efforts.includes("medium") ? "medium" : efforts[0] }
             : {}),
-          // Fixed-effort aliases stay usable by name but would duplicate the effort picker.
-          visibility: model.capabilities?.fixed_effort ? "hide" : "list",
+          visibility: duplicatesBase(model) ? "hide" : "list",
           supported_in_api: true,
           priority: index + 1,
           shell_type: "default",

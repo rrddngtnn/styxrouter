@@ -20,6 +20,7 @@ import { getModelSpec } from "@/shared/constants/modelSpecs";
 import { getRegistryEntry } from "../config/providerRegistry.ts";
 import { supportsXHighEffort } from "../config/providerModels.ts";
 import {
+  filterCodexEffortTiers,
   getCodexDefaultEffortTiers,
   splitCodexReasoningSuffix,
 } from "../executors/codex/reasoningSuffix.ts";
@@ -31,6 +32,9 @@ import {
 
 export const CATALOG_FIXED_EFFORT_ALIAS = Symbol("catalogFixedEffortAlias");
 export const CATALOG_CODEX_NO_EFFORT_TIERS = Symbol("catalogCodexNoEffortTiers");
+
+/** Alias row built from an account catalog; dropped when the caller's scope lacks its tier. */
+export const CATALOG_SYNTHESIZED_CODEX_ALIAS = Symbol("catalogSynthesizedCodexAlias");
 
 export type FixedEffortAliasMeta = {
   baseId: string;
@@ -263,4 +267,14 @@ export function markStaticEffortAliases<T extends CatalogEntry>(
     return applyFixedEffortAliasCapabilities(row, resolved);
   });
   return changed ? next : rows;
+}
+
+/** Codex effort aliases a base model's declared tiers can actually route to. */
+export function codexEffortAliasIds(modelId: string, efforts: unknown): string[] {
+  if (!Array.isArray(efforts) || splitCodexReasoningSuffix(modelId).effort !== null) return [];
+  // The router accepts `none` where the executor does, even if the account catalog omits it.
+  const none = getCodexDefaultEffortTiers(modelId).includes("none") ? ["none"] : [];
+  return filterCodexEffortTiers(modelId, [...none, ...efforts])
+    .map((effort) => `${modelId}-${effort}`)
+    .filter((id) => splitCodexReasoningSuffix(id).baseModel === modelId);
 }

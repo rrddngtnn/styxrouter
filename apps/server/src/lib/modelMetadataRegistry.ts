@@ -38,7 +38,6 @@ import {
 } from "@styxrouter/open-sse/services/catalogEffortContract.ts";
 import {
   normalizeCatalogDisplayName,
-  stripTrailingEffortLabel,
 } from "@/lib/catalogDisplayName";
 
 const MODEL_METADATA_SCHEMA_VERSION = "model-metadata-v1";
@@ -674,7 +673,21 @@ export function enrichCatalogModelEntry<T extends JsonRecord>(
   const isFixedAliasRow = Boolean(
     fixedAliasMeta && typeof entry.id === "string" && fixedAliasMeta.baseId !== entry.id
   );
-  const rawDisplayName = existingName || metadata.displayName || null;
+  // An alias is always named after its base, so `<Base>` and `<Base> <Tier>` stay in step.
+  const aliasBaseModel =
+    isFixedAliasRow && !existingName && model && fixedAliasMeta
+      ? model
+          .replace(/^no-think\//, "")
+          .replace(new RegExp(`-${fixedAliasMeta.effort.replace(/[^a-z0-9]/gi, "")}$`), "")
+      : null;
+  const aliasBaseName = aliasBaseModel
+    ? getCanonicalModelMetadata({
+        provider,
+        model: aliasBaseModel,
+        snapshot: capabilitySnapshot,
+      })?.displayName
+    : null;
+  const rawDisplayName = existingName || aliasBaseName || metadata.displayName || null;
   const nodeLabelOverride =
     publicProvider ? snapshot?.providerNodeNamesByPrefix?.[publicProvider] : undefined;
   nextEntry.name = normalizeCatalogDisplayName(rawDisplayName, {
@@ -856,65 +869,27 @@ export async function resolveModelAliasLookup(
 }
 
 /**
- * Qualify duplicate model display names with a provider prefix so users can
- * distinguish between providers that serve the same model.
+ * Qualify a display name shared by two providers (for example two custom nodes given the
+ * same name) with the ID prefix, inside the provider label so names keep the documented
+ * `<Base Name> (<Provider>)` shape. Prefix aliases of one provider are not ambiguous.
  *
- * Problem: when multiple providers (e.g. `gh`, `cx`, `opencode-zen`) all serve
- * `gpt-5.5`, each catalog entry gets `name: "GPT-5.5"`. A client like OpenCode
- * that renders the `name` field (src/plugin.ts: `name: model.name || model.id`)
- * shows an identical "GPT-5.5" for every provider variant, giving the user no
- * way to know which provider they are selecting.
- *
- * Fix: make a single O(n) pass over the enriched catalog. For any base name that
- * appears on entries from two or more distinct providers, replace each entry's
- * `name` with `<providerPrefix>/<baseName>` (e.g. "gh/GPT-5.5", "cx/GPT-5.5").
- * Entries with a unique name are left untouched, preserving the clean display for
- * the common single-provider case. The provider prefix is the first segment of
- * the model id (e.g. `gh` from `gh/gpt-5.5`).
- *
- * The modification is purely cosmetic — it only affects the catalog `name` field
- * used for display. Model IDs, routing, and request parsing are unchanged.
+ * Purely cosmetic: model IDs, routing, and request parsing are unchanged.
  */
 export function disambiguateCatalogModelNames<T extends JsonRecord>(models: T[]): T[] {
-  // Count how many distinct provider prefixes use each base display name (ignoring
-  // trailing effort tier labels so a model shared across providers is consistently
-  // provider-qualified across both its base entry and all expanded effort variants).
-  const baseNameToProviders = new Map<string, Set<string>>();
+  const ownersByName = new Map<string, Set<unknown>>();
   for (const model of models) {
     const name = asNonEmptyString(model.name);
-    if (!name) continue;
-    const id = asNonEmptyString(model.id);
-    const effectiveId = id?.startsWith("no-think/") ? id.slice("no-think/".length) : id;
-    const prefix =
-      effectiveId && effectiveId.includes("/")
-        ? effectiveId.slice(0, effectiveId.indexOf("/"))
-        : null;
-    if (!prefix) continue;
-    const baseName = stripTrailingEffortLabel(name) || name;
-    const existing = baseNameToProviders.get(baseName) || new Set<string>();
-    existing.add(prefix);
-    baseNameToProviders.set(baseName, existing);
+    if (!name || model.owned_by === "combo") continue;
+    const owners = ownersByName.get(name) || new Set<unknown>();
+    owners.add(model.owned_by);
+    ownersByName.set(name, owners);
   }
-
-  // Only rewrite names whose base display name is shared across 2+ providers.
-  const ambiguous = new Set<string>();
-  for (const [baseName, providers] of baseNameToProviders) {
-    if (providers.size > 1) ambiguous.add(baseName);
-  }
-  if (ambiguous.size === 0) return models;
 
   return models.map((model) => {
     const name = asNonEmptyString(model.name);
-    if (!name) return model;
-    const baseName = stripTrailingEffortLabel(name) || name;
-    if (!ambiguous.has(baseName)) return model;
-    const id = asNonEmptyString(model.id);
-    const effectiveId = id?.startsWith("no-think/") ? id.slice("no-think/".length) : id;
-    const prefix =
-      effectiveId && effectiveId.includes("/")
-        ? effectiveId.slice(0, effectiveId.indexOf("/"))
-        : null;
-    if (!prefix) return model;
-    return { ...model, name: `${prefix}/${name}` };
+    if (!name || model.owned_by === "combo" || (ownersByName.get(name)?.size ?? 0) < 2) return model;
+    const id = asNonEmptyString(model.id)?.replace(/^no-think\//, "");
+    if (!id?.includes("/") || !name.endsWith(")")) return model;
+    return { ...model, name: `${name.slice(0, -1)} ${id.slice(0, id.indexOf("/"))})` };
   });
 }

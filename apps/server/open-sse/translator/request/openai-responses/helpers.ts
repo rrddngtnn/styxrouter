@@ -1,6 +1,8 @@
 // Pure shared primitives for the OpenAI Responses <-> Chat Completions request
 // translators. Extracted verbatim from openai-responses.ts (no host imports).
 
+import { getCodexDefaultEffortTiers } from "../../../executors/codex/reasoningSuffix.ts";
+
 export type JsonRecord = Record<string, unknown>;
 export const RESPONSES_STORE_MARKER = "_styxResponsesStore";
 export const COPILOT_REASONING_SUMMARY_MARKER = "_styxCopilotReasoningSummary";
@@ -62,8 +64,7 @@ function supportsNativeMaxReasoningEffort(model: unknown): boolean {
     .replace(/^(?:codex|cx)\//, "");
   return (
     CODEX_GPT_5_6_MODEL_PATTERN.test(normalizedModel) ||
-    /^gpt-6\.1-terra(?:-(?:none|low|medium|high|xhigh|max|ultra))?$/.test(normalizedModel) ||
-    /^gpt-(?:6\.3|6\.2|6)-astra(?:-(?:low|medium|high|xhigh|max|ultra|persistent))?$/.test(normalizedModel) ||
+    getCodexDefaultEffortTiers(normalizedModel).includes("max") ||
     KIRO_GPT_5_6_MODEL_PATTERN.test(toString(model).trim().toLowerCase())
   );
 }

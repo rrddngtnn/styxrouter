@@ -15,6 +15,8 @@
  * Rules:
  * - keep the first entry per listing identity `(id, type, subtype)`
  * - when a non-chat specialty row exists for an id, drop untyped/generic chat siblings
+ * - except when the caller declares the row a real chat model that also serves the specialty
+ *   endpoint (e.g. Codex GPT-5.6 with image generation): keep the chat row, drop the other
  * - preserve intentional multi-surface pairs (audio transcription vs speech)
  * - never mutate account/connection/credential fields (this pass only drops whole rows)
  *
@@ -47,7 +49,10 @@ const listingKey = (model: CatalogModelEntry): string =>
  * Drop exact duplicate listing identities, and suppress false generic chat siblings
  * when a typed non-chat specialty row exists for the same public id.
  */
-export function dedupeExactCatalogIds<T extends CatalogModelEntry>(models: T[]): T[] {
+export function dedupeExactCatalogIds<T extends CatalogModelEntry>(
+  models: T[],
+  isDeclaredChat: (model: T) => boolean = () => false
+): T[] {
   if (!Array.isArray(models) || models.length < 2) return models;
 
   const specialtyIds = new Set<string>();
@@ -55,6 +60,13 @@ export function dedupeExactCatalogIds<T extends CatalogModelEntry>(models: T[]):
     if (typeof model?.id !== "string" || model.id.length === 0) continue;
     if (isNonChatSpecialtyType(asStr(model.type))) {
       specialtyIds.add(model.id);
+    }
+  }
+
+  const declaredChatIds = new Set<unknown>();
+  for (const model of models) {
+    if (specialtyIds.has(model?.id as string) && isGenericChatLike(model) && isDeclaredChat(model)) {
+      declaredChatIds.add(model.id);
     }
   }
 
@@ -67,8 +79,8 @@ export function dedupeExactCatalogIds<T extends CatalogModelEntry>(models: T[]):
     }
 
     // False generic/chat sibling of a typed specialty model — drop.
-    if (specialtyIds.has(model.id) && isGenericChatLike(model)) {
-      continue;
+    if (specialtyIds.has(model.id)) {
+      if (declaredChatIds.has(model.id) !== isGenericChatLike(model)) continue;
     }
 
     const key = listingKey(model);

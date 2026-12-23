@@ -15,13 +15,19 @@ test("maps chat models to the Codex catalog schema", () => {
       input_modalities: ["text", "image", "pdf"],
       capabilities: { effort_tiers: ["low", "medium", "high"] },
     },
+    { id: "codex/model", capabilities: { effort_tiers: ["high"] } },
     { id: "codex/model-high", capabilities: { fixed_effort: "high" } },
+    { id: "agy/single-tier", capabilities: { fixed_effort: "medium" } },
+    { id: "no-think/claude/opus", capabilities: { fixed_effort: "none" } },
     { id: "Muse", type: "chat" },
     { id: "img/model", type: "image" },
   ]);
   expect(models.map((m) => [m.slug, m.visibility])).toEqual([
     ["claude/opus", "list"],
+    ["codex/model", "list"],
     ["codex/model-high", "hide"],
+    ["agy/single-tier", "list"],
+    ["no-think/claude/opus", "hide"],
     ["Muse", "list"],
   ]);
   expect(models[0]).toMatchObject({
@@ -31,9 +37,9 @@ test("maps chat models to the Codex catalog schema", () => {
     input_modalities: ["text", "image"],
   });
   expect(models[0].supported_reasoning_levels.map((l) => l.effort)).toEqual(["low", "medium", "high"]);
-  expect(models[2].supported_reasoning_levels).toEqual([]);
-  expect(models[2]).not.toHaveProperty("context_window");
-  expect(models[2].base_instructions).toStartWith("You are a coding agent");
+  expect(models[5].supported_reasoning_levels).toEqual([]);
+  expect(models[5]).not.toHaveProperty("context_window");
+  expect(models[5].base_instructions).toStartWith("You are a coding agent");
 });
 
 test("the Codex catalog requires an API key", async () => {
