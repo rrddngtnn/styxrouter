@@ -84,7 +84,7 @@
     "playwright": "1.65.1",
     "playwright-core": "1.62.1",
     "safe-regex": "^2.1.1",
-    "sharp": "^0.35.3",
+    "sharp": "^0.35.6",
     "smol-toml": "1.9.1",
     "socks": "^2.8.7",
     "sql.js": "^1.14.2",
