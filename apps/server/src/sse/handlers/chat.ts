@@ -1780,6 +1780,7 @@ async function handleSingleModelChat(
 
   requestAttemptLoop: while (true) {
     const excludedConnectionIds = new Set<string>();
+    let retryAfterCooldown = false;
     let lastError = requestRetryLastError;
     let lastStatus = requestRetryLastStatus;
     let lastCooldownMs = requestRetryLastCooldownMs;
@@ -1800,6 +1801,7 @@ async function handleSingleModelChat(
                 antigravityWireModel: frozenAntigravityWireModel,
                 explicitConnectionPin: runtimeOptions.explicitConnectionPin === true && excludedConnectionIds.size === 0,
                 reserveOAuthSession: true,
+                traceFallback: retryAfterCooldown ? "cooldown-failover" : undefined,
                 excludeConnectionIds: Array.from(excludedConnectionIds),
                 ...(runtimeOptions.allowRateLimitedConnection
                   ? { allowRateLimitedConnections: true }
@@ -1832,6 +1834,7 @@ async function handleSingleModelChat(
               }
             );
       preselectedCredentials = null;
+      retryAfterCooldown = false;
       if (credentials && "antigravityResolvedFor" in credentials && credentials.antigravityResolvedFor === model && "antigravityWireModel" in credentials && typeof credentials.antigravityWireModel === "string") {
         frozenAntigravityWireModel ??= credentials.antigravityWireModel;
       }
@@ -2328,6 +2331,7 @@ async function handleSingleModelChat(
             `Antigravity connection ${accountId}... produced no useful stream content, trying fallback connection`
           );
           if (Number.isFinite(cooldownMs) && cooldownMs > 0) {
+            retryAfterCooldown = true;
             lastCooldownMs = cooldownMs;
             requestRetryLastCooldownMs = cooldownMs;
           }
@@ -2377,6 +2381,7 @@ async function handleSingleModelChat(
             `Antigravity connection ${accountId}... timed out before response headers, trying fallback connection`
           );
           if (Number.isFinite(cooldownMs) && cooldownMs > 0) {
+            retryAfterCooldown = true;
             lastCooldownMs = cooldownMs;
             requestRetryLastCooldownMs = cooldownMs;
           }
@@ -2638,6 +2643,7 @@ async function handleSingleModelChat(
       // already apply.
       if (shouldFallback && !hasForcedConnection) {
         if (Number.isFinite(cooldownMs) && cooldownMs > 0) {
+          retryAfterCooldown = true;
           lastCooldownMs = cooldownMs;
           requestRetryLastCooldownMs = cooldownMs;
         }

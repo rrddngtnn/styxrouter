@@ -1,15 +1,18 @@
 /* Only the account model-rules portal: keep its intrinsic title/form inside the viewport. */
-.styx-modal:has(.provider-model-rules) {
+.styx-modal:has(.account-availability), .styx-modal:has(.provider-model-rules) {
   width: calc(100vw - 32px);
   min-width: 0;
   box-sizing: border-box;
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
 }
+.account-availability, .account-availability label, .account-availability select,
+.styx-modal:has(.account-availability) .styx-modal-head > div,
 .styx-modal:has(.provider-model-rules) .styx-modal-head > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.account-availability :is(select, button) { max-width: 100%; min-height: 44px; white-space: normal; }
 .styx-modal:has(.provider-model-rules) .styx-icon-btn { flex-shrink: 0; }
 .provider-model-rules, .provider-model-rules > label, .provider-model-rules textarea {
   min-width: 0;
@@ -101,4 +104,22 @@
 .account-strategy, .account-strategy .row-actions { min-width: 0; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   .account-rank .btn-ghost, .account-strategy :is(input, select, button) { min-width: 44px; min-height: 44px; }
+}
+.account-order-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.account-order-status details { width: 100%; }
+.account-order-status summary { cursor: pointer; color: var(--fg-secondary); }
+.account-order-status ul { margin: 8px 0; padding: 0; max-height: 15rem; overflow: auto; }
+.account-order-status li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-block: 5px; border-top: 1px solid var(--border-subtle); }
+.account-order-status li span:last-child { font-variant-numeric: tabular-nums; }
+@media (max-width: 540px) {
+  .account-order-status button { width: 100%; white-space: normal; }
 }

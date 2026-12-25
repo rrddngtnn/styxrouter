@@ -6,7 +6,8 @@ import { LoadingState } from "../PageStates.tsx";
 import { CountedFilter, ReloadButton, SectionHeading } from "../PanelControls.tsx";
 import { type AccountRouting, StrategySelect } from "../AccountRouting.tsx";
 import { RoutingTraceTable, useClearModelLocks, type RoutingTracePayload } from "../RoutingTrace.tsx";
-import { api, type JsonValue } from "../../lib/api.ts";
+import { api, ApiError, type JsonValue } from "../../lib/api.ts";
+import { mergePolicy, policySnapshot, type RoutingPolicy } from "../../lib/routing-policy.ts";
 import { ReadFreshness } from "../OperationalUI";
 import { useAction } from "../../lib/actions.tsx";
 import { useFetch } from "../../lib/useFetch.ts";
@@ -22,6 +23,24 @@ interface WildcardAlias {
   target: string;
 }
 
+const routingPolicyLabels: Record<keyof RoutingPolicy, string> = {
+  fallbackStrategy: "Account fallback strategy",
+  comboStrategy: "Combo expansion strategy",
+  requestRetry: "Request retries",
+  maxRetryIntervalSec: "Max retry seconds",
+  stickyLimit: "Sticky limit",
+  softQuotaFloorPercent: "Soft quota floor",
+  accountMinSpacingMs: "Minimum account pacing",
+  disableStickiness: "Combo session stickiness",
+  promptCacheAffinity: "Provider prompt cache affinity",
+  lkgpEnabled: "Last Known Good Provider memory",
+  autoRefreshQuota: "Provider quota auto-refresh",
+  hideHealthLogs: "Health-check requests in call logs",
+  debugMode: "Debug logging",
+  watchdogEnabled: "Stream throughput watchdog",
+  aliasesText: "Wildcard model aliases",
+};
+
 export function RoutingPoliciesPanel() {
   const tr = useTranslator();
   const state = useFetch<Record<string, unknown> & {accountRouting?: AccountRouting}>("/api/settings");
@@ -29,7 +48,7 @@ export function RoutingPoliciesPanel() {
   if (state.status === "error") return <p className="bad">{state.error.message}</p>;
   return <>
     <ReadFreshness state={state} />
-    <RoutingPoliciesForm key={state.data.accountRouting?.revision} initial={state.data} disabled={state.stale || state.pending} onSaved={state.reload} />
+    <RoutingPoliciesForm initial={state.data} disabled={state.stale || state.pending} onSaved={state.reload} />
     {state.stale && <ReloadButton label={tr("Retry")} disabled={state.pending} onClick={state.reload} />}
   </>;
 }
@@ -45,48 +64,35 @@ export function RoutingPoliciesForm({
 }) {
   const tr = useTranslator();
   const { t } = usePreferences();
-  const routing = initial.accountRouting;
-  const initialStrategy = routing?.strategy ?? String(initial.fallbackStrategy ?? "fill-first");
-  const [fallbackStrategy, setFallbackStrategy] = useState(initialStrategy);
-  const overrides = Object.entries(routing?.overrides ?? {});
-  const [comboStrategy, setComboStrategy] = useState<string>(String(initial.comboStrategy ?? "fallback"));
-  const [requestRetry, setRequestRetry] = useState<number>(Number(initial.requestRetry ?? 2));
-  const [maxRetryIntervalSec, setMaxRetryIntervalSec] = useState<number>(Number(initial.maxRetryIntervalSec ?? 30));
-  const [stickyLimit, setStickyLimit] = useState<number>(Number(initial.stickyRoundRobinLimit ?? 0));
-  const [softQuotaFloorPercent, setSoftQuotaFloorPercent] = useState<number>(
-    Number(initial.softQuotaFloorPercent ?? 0),
-  );
-  const [accountMinSpacingMs, setAccountMinSpacingMs] = useState<number>(
-    Number(initial.accountMinSpacingMs ?? 0),
-  );
-  const [disableStickiness, setDisableStickiness] = useState<boolean>(Boolean(initial.disableSessionStickiness));
-  const [promptCacheAffinity, setPromptCacheAffinity] = useState<boolean>(initial.promptCacheAffinityEnabled !== false);
-  const [lkgpEnabled, setLkgpEnabled] = useState<boolean>(Boolean(initial.lkgpEnabled));
-  const [autoRefreshQuota, setAutoRefreshQuota] = useState<boolean>(initial.autoRefreshProviderQuota !== false);
-  const [hideHealthLogs, setHideHealthLogs] = useState<boolean>(Boolean(initial.hideHealthCheckLogs));
-  const [debugMode, setDebugMode] = useState<boolean>(Boolean(initial.debugMode));
-
-  const initResilience = (
-    initial.resilienceSettings && typeof initial.resilienceSettings === "object"
-      ? initial.resilienceSettings
-      : {}
-  ) as Record<string, unknown>;
-  const initStreamRec = (
-    initResilience.streamRecovery && typeof initResilience.streamRecovery === "object"
-      ? initResilience.streamRecovery
-      : {}
-  ) as Record<string, unknown>;
-  const initWatchdog = (
-    initStreamRec.throughputWatchdog && typeof initStreamRec.throughputWatchdog === "object"
-      ? initStreamRec.throughputWatchdog
-      : {}
-  ) as Record<string, unknown>;
-  const [watchdogEnabled, setWatchdogEnabled] = useState<boolean>(Boolean(initWatchdog.enabled));
-
-  const [aliasesText, setAliasesText] = useState<string>(() => {
-    const arr = Array.isArray(initial.wildcardAliases) ? (initial.wildcardAliases as WildcardAlias[]) : [];
-    return arr.map((a) => `${a.pattern} = ${a.target}`).join("\n");
+  // `base` is what the draft was edited from; `source` is the settings snapshot (and revision) it came from.
+  const [form, setForm] = useState(() => {
+    const base = policySnapshot(initial);
+    return { source: initial, base, draft: base };
   });
+  const latest = form.source === initial ? null : policySnapshot(initial);
+  const review = latest && mergePolicy(form.base, form.draft, latest);
+  const conflict = review?.needsReview ? review : null;
+  if (latest && review && !conflict) setForm({ source: initial, base: latest, draft: review.merged });
+  const {
+    fallbackStrategy, comboStrategy, requestRetry, maxRetryIntervalSec, stickyLimit, softQuotaFloorPercent,
+    accountMinSpacingMs, disableStickiness, promptCacheAffinity, lkgpEnabled, autoRefreshQuota, hideHealthLogs,
+    debugMode, watchdogEnabled, aliasesText,
+  } = form.draft;
+  const set = <K extends keyof RoutingPolicy>(key: K, value: RoutingPolicy[K]) =>
+    setForm((current) => ({ ...current, draft: { ...current.draft, [key]: value } }));
+  const setAliasesText = (value: string) => set("aliasesText", value);
+  const routing = form.source.accountRouting;
+  const overrides = Object.entries(initial.accountRouting?.overrides ?? {});
+
+  function formatPolicyValue(key: keyof RoutingPolicy, value: RoutingPolicy[keyof RoutingPolicy]) {
+    if (key === "aliasesText") return String(value) || tr("None");
+    // The stored flag disables stickiness, while the label names stickiness itself.
+    if (typeof value === "boolean") return value !== (key === "disableStickiness") ? tr("Enabled") : tr("Disabled");
+    if (key === "softQuotaFloorPercent") return `${value}%`;
+    if (key === "accountMinSpacingMs") return `${value} ms`;
+    if (key === "maxRetryIntervalSec") return `${value} s`;
+    return String(value);
+  }
   const [newPattern, setNewPattern] = useState("");
   const [newTarget, setNewTarget] = useState("");
 
@@ -104,7 +110,7 @@ export function RoutingPoliciesForm({
     const p = newPattern.trim();
     const tgt = newTarget.trim();
     if (!p || !tgt) return;
-    setAliasesText((cur) => (cur.trim() ? `${cur.trim()}\n${p} = ${tgt}` : `${p} = ${tgt}`));
+    setAliasesText(aliasesText.trim() ? `${aliasesText.trim()}\n${p} = ${tgt}` : `${p} = ${tgt}`);
     setNewPattern("");
     setNewTarget("");
   }
@@ -114,14 +120,14 @@ export function RoutingPoliciesForm({
     setAliasesText(next.map((a) => `${a.pattern} = ${a.target}`).join("\n"));
   }
 
-  const { busy, error, run } = useAction(() => {
+  const { busy, error, run, clearError } = useAction(() => {
     toast.success(tr("Routing policies & aliases saved"));
     onSaved();
   });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || disabled) return;
+    if (busy || disabled || conflict) return;
     const wildcardAliases: { pattern: string; target: string }[] = [];
     for (const raw of aliasesText.split("\n")) {
       const line = raw.trim();
@@ -136,9 +142,10 @@ export function RoutingPoliciesForm({
         target: line.slice(eq + 1).trim(),
       });
     }
+    const { base: saved, source, draft } = form;
     const existingResilience =
-      initial.resilienceSettings && typeof initial.resilienceSettings === "object" && !Array.isArray(initial.resilienceSettings)
-        ? (initial.resilienceSettings as Record<string, JsonValue>)
+      source.resilienceSettings && typeof source.resilienceSettings === "object" && !Array.isArray(source.resilienceSettings)
+        ? (source.resilienceSettings as Record<string, JsonValue>)
         : {};
     const existingStreamRecovery =
       existingResilience.streamRecovery && typeof existingResilience.streamRecovery === "object" && !Array.isArray(existingResilience.streamRecovery)
@@ -149,41 +156,62 @@ export function RoutingPoliciesForm({
         ? (existingStreamRecovery.throughputWatchdog as Record<string, JsonValue>)
         : {};
 
-    await run("save", () =>
-      api.patch("/api/settings", {
-        ...(routing && { expectedRevision: routing.revision }),
-        fallbackStrategy,
-        comboStrategy,
-        requestRetry: Math.max(0, Math.min(10, Math.round(requestRetry))),
-        maxRetryIntervalSec: Math.max(0, Math.min(300, Math.round(maxRetryIntervalSec))),
-        stickyRoundRobinLimit: Math.max(0, Math.min(1000, Math.round(stickyLimit))),
-        softQuotaFloorPercent: Math.max(0, Math.min(50, Math.round(softQuotaFloorPercent))),
-        accountMinSpacingMs: Math.max(0, Math.min(60000, Math.round(accountMinSpacingMs))),
-        disableSessionStickiness: disableStickiness,
-        promptCacheAffinityEnabled: promptCacheAffinity,
-        lkgpEnabled,
-        autoRefreshProviderQuota: autoRefreshQuota,
-        hideHealthCheckLogs: hideHealthLogs,
-        debugMode,
-        resilienceSettings: {
-          ...existingResilience,
-          streamRecovery: {
-            ...existingStreamRecovery,
-            enabled: false,
-            continueMidStream: false,
-            throughputWatchdog: {
-              ...existingWatchdog,
-              enabled: watchdogEnabled,
-            },
-          },
-        },
-        wildcardAliases,
-      }),
-    );
+    const updates: Record<string, JsonValue> = {
+      ...(source.accountRouting && { expectedRevision: source.accountRouting.revision }),
+    };
+    if (draft.fallbackStrategy !== saved.fallbackStrategy) updates.fallbackStrategy = fallbackStrategy;
+    if (draft.comboStrategy !== saved.comboStrategy) updates.comboStrategy = comboStrategy;
+    if (draft.requestRetry !== saved.requestRetry) updates.requestRetry = Math.max(0, Math.min(10, Math.round(requestRetry)));
+    if (draft.maxRetryIntervalSec !== saved.maxRetryIntervalSec) updates.maxRetryIntervalSec = Math.max(0, Math.min(300, Math.round(maxRetryIntervalSec)));
+    if (draft.stickyLimit !== saved.stickyLimit) updates.stickyRoundRobinLimit = Math.max(0, Math.min(1000, Math.round(stickyLimit)));
+    if (draft.softQuotaFloorPercent !== saved.softQuotaFloorPercent) updates.softQuotaFloorPercent = Math.max(0, Math.min(50, Math.round(softQuotaFloorPercent)));
+    if (draft.accountMinSpacingMs !== saved.accountMinSpacingMs) updates.accountMinSpacingMs = Math.max(0, Math.min(60000, Math.round(accountMinSpacingMs)));
+    if (draft.disableStickiness !== saved.disableStickiness) updates.disableSessionStickiness = disableStickiness;
+    if (draft.promptCacheAffinity !== saved.promptCacheAffinity) updates.promptCacheAffinityEnabled = promptCacheAffinity;
+    if (draft.lkgpEnabled !== saved.lkgpEnabled) updates.lkgpEnabled = lkgpEnabled;
+    if (draft.autoRefreshQuota !== saved.autoRefreshQuota) updates.autoRefreshProviderQuota = autoRefreshQuota;
+    if (draft.hideHealthLogs !== saved.hideHealthLogs) updates.hideHealthCheckLogs = hideHealthLogs;
+    if (draft.debugMode !== saved.debugMode) updates.debugMode = debugMode;
+    if (draft.watchdogEnabled !== saved.watchdogEnabled) updates.resilienceSettings = {
+      ...existingResilience,
+      streamRecovery: {
+        ...existingStreamRecovery,
+        enabled: false,
+        continueMidStream: false,
+        throughputWatchdog: { ...existingWatchdog, enabled: watchdogEnabled },
+      },
+    } as JsonValue;
+    if (draft.aliasesText !== saved.aliasesText) updates.wildcardAliases = wildcardAliases;
+    await run("save", async () => {
+      try {
+        await api.patch("/api/settings", updates);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) onSaved();
+        throw e;
+      }
+      // The submitted values are no longer pending edits, however the server normalizes them.
+      setForm((current) => ({ ...current, base: draft }));
+    });
   }
 
   return (
     <section className="settings-card">
+      {conflict && latest && <div role="alert" className="settings-conflict">
+        <strong>{tr("Saved routing policies changed while you were editing.")}</strong>
+        <p className="muted">{tr("Merging keeps the fields you edited and takes the saved value for everything else.")}</p>
+        {conflict.edits.map((key) => <div key={key} className="settings-conflict-row">
+          <strong>{tr(routingPolicyLabels[key])}{conflict.conflicts.includes(key) && <small className="muted">{tr("Changed on both sides")}</small>}</strong>
+          <span><small className="muted">{tr("Saved")}</small><code>{formatPolicyValue(key, latest[key])}</code></span>
+          <span><small className="muted">{tr("Your draft")}</small><code>{formatPolicyValue(key, form.draft[key])}</code></span>
+        </div>)}
+        {conflict.adopted.length > 0 && <p>{tr("Also changed elsewhere, the saved value will be used: {0}", {
+          0: conflict.adopted.map((key) => `${tr(routingPolicyLabels[key])} (${formatPolicyValue(key, latest[key])})`).join(", "),
+        })}</p>}
+        <div className="row-actions">
+          <button type="button" className="btn-add" onClick={() => { clearError(); setForm({ source: initial, base: latest, draft: conflict.merged }); }}>{tr("Keep my draft and merge with saved")}</button>
+          <button type="button" className="btn-ghost" onClick={() => { clearError(); setForm({ source: initial, base: latest, draft: latest }); }}>{tr("Use all saved policies")}</button>
+        </div>
+      </div>}
       <form className="stack-form" onSubmit={submit}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 24, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 14 }}>
@@ -191,60 +219,60 @@ export function RoutingPoliciesForm({
             <div className="two-col" style={{ gap: 12 }}>
               <label>
                 {t("Combo expansion strategy")}
-                <select value={comboStrategy} onChange={(e) => setComboStrategy(e.target.value)}>
+                <select value={comboStrategy} onChange={(e) => set("comboStrategy", e.target.value)}>
                   <option value="fallback">{tr("fallback (in order)")}</option>
                   <option value="round-robin">round-robin</option>
                 </select>
               </label>
-              <StrategySelect choices={routing?.choices ?? [initialStrategy]} value={fallbackStrategy}
-                disabled={!routing || disabled} onChange={setFallbackStrategy} />
+              <StrategySelect choices={routing?.choices ?? [form.base.fallbackStrategy]} value={fallbackStrategy}
+                disabled={!routing || disabled} onChange={(value) => set("fallbackStrategy", value)} />
             </div>
             {routing && <div className="provider-overrides">
               <small className="muted">{overrides.length ? tr("Provider overrides ({0})", { 0: overrides.length }) : tr("All providers inherit the global account strategy.")}</small>
               {overrides.map(([id, override]) => <Link key={id} to={`/providers/${encodeURIComponent(id)}`}>
-                {id} · {override.fallbackStrategy ?? initialStrategy}
+                {id} · {override.fallbackStrategy ?? form.base.fallbackStrategy}
                 {override.stickyRoundRobinLimit != null && ` · ${tr("Sticky limit")}: ${override.stickyRoundRobinLimit}`}
               </Link>)}
             </div>}
             <div className="settings-fields">
               <label>
                 {t("Request retries (0–10)")}
-                <input type="number" min={0} max={10} value={requestRetry} onChange={(e) => setRequestRetry(Number(e.target.value))} />
+                <input type="number" min={0} max={10} value={requestRetry} onChange={(e) => set("requestRetry", Number(e.target.value))} />
               </label>
               <label>
                 {t("Max retry sec (0–300)")}
-                <input type="number" min={0} max={300} value={maxRetryIntervalSec} onChange={(e) => setMaxRetryIntervalSec(Number(e.target.value))} />
+                <input type="number" min={0} max={300} value={maxRetryIntervalSec} onChange={(e) => set("maxRetryIntervalSec", Number(e.target.value))} />
               </label>
               <label>
                 {t("Sticky limit (0 = off)")}
-                <input type="number" min={0} max={1000} value={stickyLimit} onChange={(e) => setStickyLimit(Number(e.target.value))} />
+                <input type="number" min={0} max={1000} value={stickyLimit} onChange={(e) => set("stickyLimit", Number(e.target.value))} />
               </label>
             </div>
             <div className="two-col" style={{ gap: 12 }}>
               <label>
                 {tr("Soft quota floor % (0–50)")}
-                <input type="number" min={0} max={50} value={softQuotaFloorPercent} onChange={(e) => setSoftQuotaFloorPercent(Number(e.target.value))} />
+                <input type="number" min={0} max={50} value={softQuotaFloorPercent} onChange={(e) => set("softQuotaFloorPercent", Number(e.target.value))} />
               </label>
               <label>
                 {tr("Min account pacing ms (0–60000)")}
-                <input type="number" min={0} max={60000} step={100} value={accountMinSpacingMs} onChange={(e) => setAccountMinSpacingMs(Number(e.target.value))} />
+                <input type="number" min={0} max={60000} step={100} value={accountMinSpacingMs} onChange={(e) => set("accountMinSpacingMs", Number(e.target.value))} />
               </label>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px 16px", paddingTop: 4 }}>
               <label className="check">
-                <input type="checkbox" checked={promptCacheAffinity} onChange={(e) => setPromptCacheAffinity(e.target.checked)} />
+                <input type="checkbox" checked={promptCacheAffinity} onChange={(e) => set("promptCacheAffinity", e.target.checked)} />
                 <span>{tr("Keep combo targets close to provider prompt cache")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={disableStickiness} onChange={(e) => setDisableStickiness(e.target.checked)} />
+                <input type="checkbox" checked={disableStickiness} onChange={(e) => set("disableStickiness", e.target.checked)} />
                 <span>{tr("Disable combo session stickiness globally")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={lkgpEnabled} onChange={(e) => setLkgpEnabled(e.target.checked)} />
+                <input type="checkbox" checked={lkgpEnabled} onChange={(e) => set("lkgpEnabled", e.target.checked)} />
                 <span>{tr("Enable Last Known Good Provider (LKGP) memory")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={autoRefreshQuota} onChange={(e) => setAutoRefreshQuota(e.target.checked)} />
+                <input type="checkbox" checked={autoRefreshQuota} onChange={(e) => set("autoRefreshQuota", e.target.checked)} />
                 <span>{tr("Auto-refresh provider quota in background")}</span>
               </label>
               <label className="check">
@@ -256,15 +284,15 @@ export function RoutingPoliciesForm({
                 <span>{tr("Continue mid-stream after unexpected disconnect")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={watchdogEnabled} onChange={(e) => setWatchdogEnabled(e.target.checked)} />
+                <input type="checkbox" checked={watchdogEnabled} onChange={(e) => set("watchdogEnabled", e.target.checked)} />
                 <span>{tr("Enable stream throughput watchdog")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={hideHealthLogs} onChange={(e) => setHideHealthLogs(e.target.checked)} />
+                <input type="checkbox" checked={hideHealthLogs} onChange={(e) => set("hideHealthLogs", e.target.checked)} />
                 <span>{tr("Hide health-check requests from call logs")}</span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={debugMode} onChange={(e) => setDebugMode(e.target.checked)} />
+                <input type="checkbox" checked={debugMode} onChange={(e) => set("debugMode", e.target.checked)} />
                 <span>{tr("Debug logging mode")}</span>
               </label>
             </div>
@@ -347,7 +375,7 @@ export function RoutingPoliciesForm({
         </div>
         {error && <div className="bad" role="alert">{error} <ReloadButton label={tr("Reload saved policies")} disabled={busy !== null || disabled} onClick={onSaved} /></div>}
         <div style={{ paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
-          <button type="submit" className="btn-add" disabled={busy !== null || disabled}>
+          <button type="submit" className="btn-add" disabled={busy !== null || disabled || conflict !== null}>
             {busy ? "…" : tr("Save routing policies")}
           </button>
         </div>

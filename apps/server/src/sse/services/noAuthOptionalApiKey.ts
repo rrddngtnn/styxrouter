@@ -14,6 +14,7 @@ import { createLazyConnectionView } from "@/lib/db/providers/lazyConnectionView"
 import type { ProviderConnectionView } from "@/lib/db/providers/lazyConnectionView";
 import { getCachedRawProviderConnections } from "@/lib/db/readCache";
 import { supportsApiKeyOnFreeProvider } from "@/shared/constants/providers";
+import { byPriority } from "@/domain/accountRouting";
 
 export function noAuthProviderAcceptsOptionalApiKey(providerId: string): boolean {
   if (supportsApiKeyOnFreeProvider(providerId)) return true;
@@ -91,7 +92,7 @@ export async function loadOptionalNoAuthApiKeyCredentials(
         conn.isActive !== false &&
         hasUsableApiKey(conn.apiKey)
     )
-    .sort((a, b) => (a.priority || 999) - (b.priority || 999));
+    .sort(byPriority);
 
   // Rotate past unhealthy (cooling-down/terminal) stored keys instead of
   // handing one back regardless of health. If every candidate is unhealthy,

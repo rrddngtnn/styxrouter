@@ -116,22 +116,30 @@ export function accountsForProvider<T extends AccountIdentity>(
   providerId: string,
   authTab?: AccountTab,
 ): T[] {
-  return accounts
-    .filter((a) => {
-      if (a.provider !== providerId) return false;
-      if (!authTab || authTab === "custom") return true;
-      return normalizeAccountAuthBucket(a.authType) === authTab;
-    })
-    .sort((a, b) => {
-      // Preserve server tie order (updated_at, id) for legacy inventories with duplicate ranks.
-      if (a.priority == null && b.priority == null) return String(a.name ?? a.id).localeCompare(String(b.name ?? b.id));
-      return (a.priority ?? 0) - (b.priority ?? 0);
-    });
+  const rows = accounts.filter((a) => {
+    if (a.provider !== providerId) return false;
+    if (!authTab || authTab === "custom") return true;
+    return normalizeAccountAuthBucket(a.authType) === authTab;
+  });
+  // The API maps both NULL and malformed values to null. Only the server knows
+  // where those rows belong in the order the repair will preserve.
+  if (rows.some(a => a.priority === null)) return rows;
+  return rows.sort((a, b) => {
+    if (a.priority == null && b.priority == null) return String(a.name ?? a.id).localeCompare(String(b.name ?? b.id));
+    return (a.priority ?? 0) - (b.priority ?? 0);
+  });
 }
 
 export function filterProviderAccounts<T extends Pick<AccountIdentity, "id" | "name">>(accounts: T[], search: string): T[] {
   const query = search.trim().toLocaleLowerCase();
   return query ? accounts.filter((account) => (account.name ?? account.id.slice(0, 8)).toLocaleLowerCase().includes(query)) : accounts;
+}
+
+// Use the same unfiltered inventory as the move controls. Older servers and
+// fixtures without priority metadata cannot provide a repair snapshot.
+export function changedPriorities(accounts: AccountIdentity[]) {
+  return accounts.flatMap((account, index) => account.priority === undefined || account.priority === index + 1
+    ? [] : [{ id: account.id, from: account.priority, to: index + 1 }]);
 }
 
 export function groupAccounts<T extends AccountIdentity>(accounts: T[], providers: ProviderIdentity[], nodes: NodeIdentity[], tab: AccountTab) {

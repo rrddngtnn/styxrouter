@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { resolveModelDiscoveryCapability } from "./modelDiscoveryCapability.ts";
+import { accountModelObservation } from "./accountModelObservation.ts";
 import { SPECIALTY_PROVIDERS } from "./specialty.ts";
 const managementRegistry = () => ({ ...SPECIALTY_PROVIDERS, ...REGISTRY });
 import { z } from "zod";
@@ -337,6 +338,22 @@ export function createProviderModelsApi() {
     expandAdminInventories(inventories, await getModelAliases(), prefixes);
     c.header("Cache-Control", "no-store");
     return c.json({ coverage: { complete: false, malformedSyncedProviders: inventories.filter(i => i.malformedSync).map(i => i.providerId), sources: ["provider-inventory", "embedding-registry", "image-registry", "rerank-registry", "audio-registry", "moderation-registry", "video-registry", "music-registry", "alias-backed-targets", "generated-effort"], description: "Registry, stored sync and custom inventories, provider-scoped specialty registry entries, unambiguous alias targets and selected effort variants; not the served or eligible /v1/models catalog. Other sources and variants are omitted." }, data: buildScopedInventoryRows(inventories) });
+  });
+  api.get("/providers/:providerId/model-availability", async c => {
+    c.header("Cache-Control", "no-store");
+    const p = await provider(c.req.param("providerId"));
+    if (!p) return c.json({ error: "Provider not found" }, 404);
+    const id = c.req.query("connectionId") ?? "";
+    if (!/^[A-Za-z0-9-]{1,100}$/.test(id)) return c.json({ error: "Invalid account" }, 400);
+    const account = await getProviderConnectionById(id);
+    if (!account || account.provider !== p.id) return c.json({ error: "Account unavailable for this provider" }, 400);
+    const { rows, synced } = await inventory(p, true);
+    const ids = specialtyRows(p, [...rows.values()]).map(row => row.id);
+    const model = c.req.query("model");
+    if (model !== undefined && !ids.includes(model)) return c.json({ error: "Invalid model" }, 400);
+    const observation = await accountModelObservation(account, synced[id], model ?? null);
+    return c.json({ ...observation, modelDiscovery: await resolveModelDiscoveryCapability(p.id),
+      modelIds: model === undefined ? ids.sort() : undefined });
   });
   api.get("/providers/:providerId/models", async c => {
     const p = await provider(c.req.param("providerId"));

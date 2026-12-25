@@ -5,6 +5,13 @@
 
 export type JsonRecord = Record<string, unknown>;
 
+// List, preview and repair must agree on ties and on malformed legacy values.
+// Qualify the sort column so SQLite never orders by the sanitized SELECT alias.
+export const ACCOUNT_ORDER_SQL = "ORDER BY provider_connections.priority ASC, updated_at DESC, id ASC";
+// node:sqlite throws before returning a row for an integer outside JS's safe range.
+export const ACCOUNT_RANK_SQL = `CASE WHEN typeof(priority) IN ('integer', 'real')
+  AND priority BETWEEN -9007199254740991 AND 9007199254740991 THEN priority END AS priority`;
+
 export function withNullableMaxConcurrent(
   record: JsonRecord,
   source: JsonRecord | null | undefined

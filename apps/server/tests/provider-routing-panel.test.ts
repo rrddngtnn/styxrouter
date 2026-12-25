@@ -1,5 +1,6 @@
 import "./helpers/test-secrets";
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { startTestServer } from "./helpers/start-test-server";
 import { stopTestProcess } from "./helpers/stop-test-process";
@@ -36,11 +37,40 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
       const created = await http.post(`${base}/api/connections`, { data: { name, provider, apiKey: `fixture-only-${name}` } });
       expect(created.status()).toBe(201);
     }
+    // A legacy gap is visible before repair. Cancelling the confirmation must
+    // never mutate the database, even when an account search hides that row.
+    // The admin API renumbers ranks to 1..n, so only a direct write can leave a gap.
+    const fixtureDb = new Database(`${process.env.STYX_DATA_DIR}/storage.sqlite`);
+    try {
+      // Bun 1.4.3 counts trigger writes in run().changes, so count the returned rows.
+      expect(fixtureDb.query("UPDATE provider_connections SET priority=17 WHERE provider=? AND name='Delta' RETURNING id").all(provider)).toHaveLength(1);
+    } finally { fixtureDb.close(); }
+    const discovery: string[] = [];
+    page.on("request", request => { if (request.url().includes("sync-models")) discovery.push(request.url()); });
     const goto = (path: string) => page.goto(`${base}/panel/${path}`);
     await goto(`providers/${provider}?tab=custom`);
     const rows = page.locator(".accounts tbody tr");
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const order = () => rows.locator(".table-identity").allTextContents();
+    await rows.nth(2).waitFor();
+    expect(await order()).toEqual(["Zulu", "Alpha", "Delta"]);
+    const healthUrl = `${base}/api/providers/${provider}/order-health`;
+    await page.getByLabel("Search accounts", { exact: true }).fill("Alpha");
+    await page.getByText("Preview priority changes", { exact: true }).click();
+    const preview = page.locator(".account-order-status li");
+    expect(await preview.textContent()).toContain("Delta");
+    expect(await preview.textContent()).toContain("#17 → #3");
+    const confirm = page.getByRole("dialog", { name: "Repair priorities?" });
+    await button("Repair priorities").click();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    expect((await (await http.get(healthUrl)).json()).changes).toBe(1);
+    await button("Repair priorities").click();
+    const repaired = page.waitForResponse(r => r.url() === `${healthUrl}/repair` && r.request().method() === "POST");
+    await confirm.getByRole("button", { name: "Repair priorities" }).click();
+    expect((await repaired).status()).toBe(200);
+    await page.locator(".account-order-status").waitFor({ state: "hidden" });
+    expect((await (await http.get(healthUrl)).json()).healthy).toBe(true);
+    await button("Clear search").click();
     await rows.nth(2).waitFor();
     expect(await order()).toEqual(["Zulu", "Alpha", "Delta"]);
     await rows.first().getByRole("button", { name: "Move down", exact: true }).click();
@@ -51,6 +81,13 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     await button("Set priority for Delta").filter({ hasText: "#1" }).waitFor();
     await button("Clear search").click();
     expect(await order()).toEqual(["Delta", "Alpha", "Zulu"]);
+    await button("More actions for Delta").click();
+    await page.getByRole("menuitem", { name: "Model availability" }).click();
+    const availability = page.getByRole("dialog", { name: "Model availability" });
+    await availability.getByRole("combobox").waitFor();
+    await availability.getByRole("button", { name: "Close modal" }).click();
+    await availability.waitFor({ state: "hidden" });
+    expect(discovery).toEqual([]);
     await button("Set priority for Delta").click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("spinbutton").fill("3");
@@ -69,6 +106,42 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     await page.locator(".account-strategy small").filter({ hasText: "priority · Global" }).waitFor();
     expect((await (await http.get(`${base}/api/settings`)).json()).providerStrategies).toEqual({});
     const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    const settings = async () => (await http.get(`${base}/api/settings`)).json();
+    const banner = page.locator(".settings-conflict");
+    const retries = page.getByLabel("Request retries (0–10)");
+    const retrySeconds = page.getByLabel("Max retry sec (0–300)");
+    const savePolicies = button("Save routing policies");
+    const settled = () => page.waitForResponse(r => r.url() === `${base}/api/settings` && r.request().method() === "GET");
+    await goto("routing");
+    await page.getByRole("tab", { name: "Failover & Aliases" }).click();
+    await retries.fill("4");
+    let reread = settled();
+    await savePolicies.click();
+    await reread;
+    await page.locator("button:enabled", { hasText: "Save routing policies" }).waitFor();
+    expect(await banner.count()).toBe(0);
+    expect((await settings()).requestRetry).toBe(4);
+    await retries.fill("7");
+    expect((await http.patch(`${base}/api/settings`, { data: { maxRetryIntervalSec: 90 } })).status()).toBe(200);
+    reread = settled();
+    await savePolicies.click();
+    await reread;
+    await banner.waitFor();
+    expect(await savePolicies.isDisabled()).toBe(true);
+    expect(await retries.inputValue()).toBe("7");
+    expect((await settings()).requestRetry).toBe(4);
+    await page.setViewportSize({ width: 320, height: 920 });
+    await noOverflow();
+    expect(await banner.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await button("Keep my draft and merge with saved").click();
+    await banner.waitFor({ state: "hidden" });
+    expect(await retrySeconds.inputValue()).toBe("90");
+    reread = settled();
+    await savePolicies.click();
+    await reread;
+    expect(await settings()).toMatchObject({ requestRetry: 7, maxRetryIntervalSec: 90 });
+    expect(await banner.count()).toBe(0);
+    await page.setViewportSize({ width: 1360, height: 920 });
     for (const [language, theme, width] of [["en", "dark", 1360], ["id", "light", 320]] as const) {
       const id = language === "id";
       await page.evaluate(prefs => localStorage.setItem("styx-panel-preferences", JSON.stringify(prefs)), { theme, language });

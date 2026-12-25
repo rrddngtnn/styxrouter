@@ -50,7 +50,7 @@ for(const width of [320,390]) for(const theme of ['light','dark']) test(`provide
  await row.locator('.account-results').getByRole('button',{name:'Open test details'}).waitFor();
  assert.equal(await row.locator('.row-actions button').evaluateAll(bs=>new Set(bs.map(b=>b.offsetTop)).size),1);
  await more.focus();await page.keyboard.press('ArrowDown');await page.getByRole('menu').waitFor();
- assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['Rotate key','Model rules','Disable','Delete']);
+  assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['Rotate key','Model rules','Model availability','Disable','Delete']);
  await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});
  assert.ok(await more.evaluate(b=>b===document.activeElement));
  assert.equal(writes.length,2);assert.equal(writes[1].path,`/api/connections/${account.id}/test`);

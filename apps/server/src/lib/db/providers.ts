@@ -65,6 +65,8 @@ function normalizeConnectionProviderSpecificData(
   );
 }
 import {
+  ACCOUNT_ORDER_SQL,
+  ACCOUNT_RANK_SQL,
   withNullableMaxConcurrent,
   withNullableQuotaWindowThresholds,
   withNullableRateLimitOverrides,
@@ -255,6 +257,20 @@ export async function getRawProviderConnections(
 ) {
   const db = getDbInstance() as unknown as DbLike;
   let selectCols = "*";
+  if (!columns?.length) {
+    // `node:sqlite` throws while materializing a raw INTEGER outside JS's safe
+    // range. Build the full projection from the live schema and sanitize only
+    // priority, while retaining columns added by later migrations.
+    const schema = db.prepare("PRAGMA table_info(provider_connections)").all() as Array<{ name?: unknown }>;
+    const identifiers = schema
+      .map(column => typeof column.name === "string" ? column.name : "")
+      .filter(Boolean);
+    if (identifiers.length > 0) {
+      selectCols = identifiers.map(column => column === "priority"
+        ? ACCOUNT_RANK_SQL
+        : column === "group" ? '"group"' : `"${column.replaceAll('"', '""')}"`).join(", ");
+    }
+  }
   if (columns?.length) {
     const invalidColumns = columns.filter((col) => !PROVIDER_CONNECTIONS_COLUMNS.has(col));
     if (invalidColumns.length > 0) {
@@ -264,7 +280,7 @@ export async function getRawProviderConnections(
     }
     // "group" is a reserved SQL keyword — the schema declares it quoted, so
     // it must be re-quoted here too or the generated SELECT is a syntax error.
-    selectCols = columns.map((col) => (col === "group" ? `"group"` : col)).join(", ");
+    selectCols = columns.map(col => col === "priority" ? ACCOUNT_RANK_SQL : col === "group" ? `"group"` : col).join(", ");
   }
   let sql = `SELECT ${selectCols} FROM provider_connections`;
   const conditions: string[] = [];
@@ -286,7 +302,7 @@ export async function getRawProviderConnections(
   if (conditions.length > 0) {
     sql += " WHERE " + conditions.join(" AND ");
   }
-  sql += " ORDER BY priority ASC, updated_at DESC, id ASC";
+  sql += ` ${ACCOUNT_ORDER_SQL}`;
   if (limit !== undefined) {
     sql += " LIMIT @limit OFFSET @offset";
     params.limit = limit;

@@ -11,10 +11,13 @@ test("process health subroutes expose only uncached process-local metrics over t
   try {
     const server = await startTestServer(process.execPath, {
       cwd: join(import.meta.dir, ".."),
-      env: { ...process.env, DATA_DIR: dir, STYX_TEST_MODE: "1", JWT_SECRET: "fixture-jwt-secret-01234567890123456789", INITIAL_PASSWORD: "fixture-password", HEALTH_FIXTURE_SECRET: "health-secret-do-not-expose" },
+      env: { ...process.env, DATA_DIR: dir, STYX_TEST_MODE: "1", JWT_SECRET: "fixture-jwt-secret-01234567890123456789", INITIAL_PASSWORD: "fixture-password", HEALTH_FIXTURE_SECRET: "health-secret-do-not-expose",
+        STYX_VERSION: "v1.2.3", STYX_REVISION: "0123456789abcdef", STYX_RESTART_COUNT: "0" },
     });
     proc = server.proc;
-    const routes = ["cpu", "peak", "swap", "start"];
+    const routes = ["cpu", "peak", "swap", "start", "runtime"];
+    const publicHealth = await (await fetch(server.base + "/api/health")).json();
+    expect(Object.keys(publicHealth).sort()).toEqual(["host", "ok", "version"]);
     for (const route of routes) {
       for (const headers of [{}, { cookie: "auth_token=invalid" }, { authorization: "Bearer invalid" }]) {
         expect((await fetch(`${server.base}/api/process-health/${route}`, { headers })).status).toBe(401);
@@ -33,6 +36,11 @@ test("process health subroutes expose only uncached process-local metrics over t
       expect(text).not.toContain(cookie);
       return JSON.parse(text);
     };
+    expect(await get("runtime")).toEqual({
+      runtime: "Bun", runtimeVersion: process.versions.bun, sqliteDriver: "bun:sqlite",
+      version: "v1.2.3", revision: "0123456789ab", restartCount: 0,
+      backupScheduler: { enabled: false, running: false, intervalHours: null, lastOutcome: null },
+    });
     const start = await get("start");
     expect(Object.keys(start)).toEqual(["startedAt"]);
     expect(Number.isFinite(Date.parse(start.startedAt))).toBe(true);

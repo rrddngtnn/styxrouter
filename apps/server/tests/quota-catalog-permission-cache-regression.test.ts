@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createApiKey } from "../src/lib/db/apiKeys";
 import { getDbInstance, SQLITE_FILE } from "../src/lib/db/core";
 import { createProviderConnection } from "../src/lib/db/providers";
-import { createPool } from "../src/lib/db/quotaPools";
+import { __waitForQuotaComboMaintenanceForTest, createPool } from "../src/lib/db/quotaPools";
 import { createGroup } from "../src/lib/db/quotaGroups";
 import { syncQuotaCombos } from "../src/lib/quota/quotaCombos";
 import { getQuotaComboGeneration } from "../src/lib/db/quotaComboGeneration";
@@ -49,6 +49,8 @@ async function fixture(name: string) {
   const pool = createPool({ connectionId: connection.id, groupId: group.id, name, exclusive: false,
     allocations: [{ apiKeyId: key.id, weight: 100, policy: "hard" }] });
   await syncQuotaCombos(pool.id);
+  // createPool also syncs in the background, which would invalidate the catalog mid-test.
+  await __waitForQuotaComboMaintenanceForTest();
   __resetCatalogBuilderRunsForTest();
   return { key, pool };
 }

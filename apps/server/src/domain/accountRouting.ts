@@ -25,8 +25,11 @@ export function accountRoutingView({ settings, revision }: { settings: Settings;
   return { strategy, stickyLimit, overrides, revision, choices: ACCOUNT_FALLBACK_STRATEGY_VALUES };
 }
 
+const rank = ({ priority }: Account) =>
+  Number.isSafeInteger(priority) && priority! > 0 ? priority! : 999;
+
 export function byPriority(a: Account, b: Account) {
-  return (a.priority || 999) - (b.priority || 999);
+  return rank(a) - rank(b);
 }
 
 export function leastRecentlyUsed(a: Account, b: Account) {

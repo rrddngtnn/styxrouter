@@ -1,0 +1,7 @@
+.routing-trace .trace-reason { min-width: 14rem; line-height: 1.5; }
+.routing-trace .trace-reason > div { margin-top: 4px; }
+.routing-trace code { overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 640px) {
+  .routing-trace tr > :first-child { width: 6rem; max-width: 6rem; overflow-wrap: anywhere; }
+  .routing-trace .trace-reason { min-width: 10rem; }
+}

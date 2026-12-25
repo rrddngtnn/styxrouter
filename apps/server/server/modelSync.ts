@@ -20,6 +20,10 @@ import { updateProviderCredentials } from "../src/sse/services/tokenRefresh.ts";
 // additionally prevents an older request in another process from publishing.
 const inFlight = new Set<string>();
 
+function markCatalogSynced(db: ReturnType<typeof getDbInstance>, id: string) {
+  db.prepare("UPDATE provider_connections SET provider_specific_data = json_set(CASE WHEN json_valid(provider_specific_data) AND json_type(provider_specific_data) = 'object' THEN provider_specific_data ELSE '{}' END, '$.modelCatalogSyncedAt', ?) WHERE id = ?").run(new Date().toISOString(), id);
+}
+
 export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
   const api = new Hono();
   api.post("/providers/:id/sync-models", async (c) => {
@@ -49,6 +53,7 @@ export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
           const metadata=JSON.parse(active.provider_specific_data) as {apiUrl?:string};
           if(metadata.apiUrl!==conn.providerSpecificData?.apiUrl)return;
           db.prepare("INSERT OR REPLACE INTO key_value(namespace,key,value) VALUES ('syncedAvailableModels',?,?)").run(`augment-api:${id}`,JSON.stringify(normalizeSyncedAvailableModels(models.map(m=>({...m,supportsTools:true,supportsThinking:true,supportsVision:false})),conn.provider)));
+          markCatalogSynced(db, id);
           published=true;
         });
         if(!published)return c.json({error:'Synchronization superseded or inactive'},409);
@@ -83,6 +88,7 @@ export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
           const active = db.prepare("SELECT is_active FROM provider_connections WHERE id = ? AND provider = ?").get(id, conn.provider) as any;
           if (current?.value !== fence || active?.is_active !== 1) return;
           db.prepare("INSERT OR REPLACE INTO key_value(namespace,key,value) VALUES ('syncedAvailableModels',?,?)").run(`${conn.provider}:${id}`, JSON.stringify(models));
+          markCatalogSynced(db, id);
           published = true;
         });
         if (!published) return c.json({ error: "Synchronization superseded or inactive" }, 409);
@@ -112,7 +118,7 @@ export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
           if (occupied || current?.value !== fence || active?.is_active !== 1 || !liveNode) return;
           if ((liveNode.base_url ?? null) !== expectedBaseUrl || (liveNode.models_path ?? null) !== expectedModelsPath) return;
           db.prepare("INSERT OR REPLACE INTO key_value(namespace,key,value) VALUES ('syncedAvailableModels',?,?)").run(`${conn.provider}:${id}`, JSON.stringify(discovered.models));
-          db.prepare("UPDATE provider_connections SET provider_specific_data = json_set(CASE WHEN json_valid(provider_specific_data) AND json_type(provider_specific_data) = 'object' THEN provider_specific_data ELSE '{}' END, '$.modelCatalogSyncedAt', ?) WHERE id = ?").run(new Date().toISOString(), id);
+          markCatalogSynced(db, id);
           published = true;
         });
         if (!published) return c.json({ error: "Synchronization superseded or inactive" }, 409);
@@ -170,7 +176,7 @@ export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
             }
           }
           db.prepare("INSERT OR REPLACE INTO key_value(namespace,key,value) VALUES ('syncedAvailableModels',?,?)").run(key, JSON.stringify(models));
-          db.prepare("UPDATE provider_connections SET provider_specific_data = json_set(CASE WHEN json_valid(provider_specific_data) AND json_type(provider_specific_data) = 'object' THEN provider_specific_data ELSE '{}' END, '$.modelCatalogSyncedAt', ?) WHERE id = ?").run(new Date().toISOString(), id);
+          markCatalogSynced(db, id);
           published = true;
         });
         if (!published) return c.json({ error: "Synchronization superseded or inactive" }, 409);
@@ -242,7 +248,7 @@ export function createModelSyncApi(deps: { fetch?: typeof fetch } = {}) {
         const ids = new Set(normalized.map(m => m.id));
         db.prepare("INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES ('syncedAvailableModels', ?, ?)").run(key, JSON.stringify(normalized));
         reconcileCodexContextWindowsInTransaction(prior.filter(m => !ids.has(m.id)).map(m => m.id));
-        db.prepare("UPDATE provider_connections SET provider_specific_data = json_set(CASE WHEN json_valid(provider_specific_data) AND json_type(provider_specific_data) = 'object' THEN provider_specific_data ELSE '{}' END, '$.modelCatalogSyncedAt', ?) WHERE id = ?").run(new Date().toISOString(), id);
+        markCatalogSynced(db, id);
         published = true;
       });
       if (!usable) return c.json({ error: "Upstream model catalog has no usable models" }, 502);

@@ -21,7 +21,7 @@ import { invalidateDbCache, invalidateModelCatalogCache } from "../readCache";
 import { invalidateReasoningRoutingRuleCache } from "../reasoningRoutingRules";
 import { removeCredentialHealth } from "../../credentialHealth/cache";
 import { bumpProxyConfigGeneration } from "../settings";
-import { toRecord } from "./columns";
+import { ACCOUNT_ORDER_SQL, ACCOUNT_RANK_SQL, toRecord } from "./columns";
 import { reconcileCodexContextWindowsInTransaction } from "../../contextWindowResolver";
 
 interface StatementLike<TRow = unknown> {
@@ -257,7 +257,7 @@ export async function deleteProviderConnectionsByProvider(providerId: string) {
 
 export async function reorderProviderConnections(providerId: string) {
   const db = getDbInstance();
-  if (db.immediate(() => reorderConnections(db as unknown as DbLike, providerId))) {
+  if (db.immediate(() => reorderConnections(db, providerId))) {
     invalidateDbCache("connections");
   }
 }
@@ -267,10 +267,10 @@ type Move = { id: string; priority: number; expectedOrder?: string[] };
 export class StaleAccountOrder extends Error {}
 
 /** Move to an absolute one-based position, including disabled accounts and both auth modes. */
-export function reorderConnections(db: DbLike, providerId: string, move?: Move): boolean {
-  const rows = db.prepare<Rank>(
-    "SELECT id, priority FROM provider_connections WHERE provider = ? ORDER BY priority ASC, updated_at DESC, id ASC"
-  ).all(providerId);
+export function reorderConnections(db: { prepare(sql: string): StatementLike }, providerId: string, move?: Move): boolean {
+  const rows = db.prepare(
+    `SELECT id, ${ACCOUNT_RANK_SQL} FROM provider_connections WHERE provider = ? ${ACCOUNT_ORDER_SQL}`
+  ).all(providerId) as Rank[];
   if (move) {
     const from = rows.findIndex(row => row.id === move.id);
     if (from < 0) throw new StaleAccountOrder();
@@ -305,7 +305,7 @@ export function setAccountPriority(move: Move) {
   const result = db.immediate(() => {
     const row = db.prepare("SELECT provider FROM provider_connections WHERE id = ?").get(move.id) as { provider: string } | undefined;
     if (!row) return null;
-    const changed = reorderConnections(db as unknown as DbLike, row.provider, move);
+    const changed = reorderConnections(db, row.provider, move);
     if (changed) {
       const rank = db.prepare("SELECT priority FROM provider_connections WHERE id = ?").get(move.id) as Rank;
       auditAdminChange(db, "connection.priority", move.id, { provider: row.provider, priority: rank.priority });

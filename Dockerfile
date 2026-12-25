@@ -31,6 +31,7 @@ LABEL org.opencontainers.image.title="StyxRouter" \
       org.opencontainers.image.created="${STYX_CREATED}" \
       org.opencontainers.image.licenses="LicenseRef-StyxRouter-ThirdParty-Notices"
 ENV STYX_VERSION=${STYX_VERSION} \
+    STYX_REVISION=${STYX_REVISION} \
     NODE_ENV=production \
     PORT=20128 \
     DATA_DIR=/data
