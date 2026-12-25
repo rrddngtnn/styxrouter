@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
-import { createProcessHealthApi } from "../server/processHealth.ts";
+import { createProcessHealthApi, releaseDiagnostics } from "../server/processHealth.ts";
+import serverPackage from "../package.json";
+
+test("release diagnostics discard paths, secrets and invalid supervisor counts", () => {
+  for (const count of [undefined, "", "-1", "1.5", "9007199254740992"]) {
+    expect(releaseDiagnostics({ STYX_VERSION: "/private/path", STYX_REVISION: "secret-value", STYX_RESTART_COUNT: count }))
+      .toEqual({ version: serverPackage.version, revision: null, restartCount: null });
+  }
+});
 import { requireAuth } from "../server/auth.ts";
 
 test("process health reports real process memory and uptime without sensitive environment data", async () => {

@@ -133,6 +133,13 @@ test.if(Boolean(nodeBin))("Node.js runtime serves health, auth, storage, and pan
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   expect(cookie).toBeTruthy();
 
+  const runtime = await fetch(`${base}/api/process-health/runtime`, { headers: { Cookie: cookie! } });
+  expect(await runtime.json()).toMatchObject({
+    runtime: "Node.js", runtimeVersion: expect.stringMatching(/^\d+\./),
+    sqliteDriver: expect.stringMatching(/^(node:sqlite|better-sqlite3|sql\.js)$/),
+    restartCount: null, revision: null,
+  });
+
   const storage = await fetch(`${base}/api/storage-health`, {
     headers: { Cookie: cookie! },
   });

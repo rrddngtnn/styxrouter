@@ -124,6 +124,10 @@ Set `STYX_BLOCK_CODEX_REFRESH=1` on every server process to stop Codex refresh-t
 exchange, for example for accounts that another application also refreshes. Existing
 access tokens keep working until they expire.
 
+## Runtime diagnostics
+
+Settings → Health & Versions shows the active runtime, SQLite driver and backup scheduler for the responding process. The server release defaults to its package version. Release images supply `STYX_VERSION` and `STYX_REVISION` (shown as a short commit hash). A supervisor can supply `STYX_RESTART_COUNT` as a nonnegative integer at launch; a dash means unavailable, not zero. The panel build uses its own package version and the loaded asset hash when available.
+
 ## Backups
 
 | Setting | Default | Effect |

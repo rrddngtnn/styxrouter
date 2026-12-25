@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { tokenSchedulerHealth } from "./tokenSchedulerHealth";
 import { readFile } from "node:fs/promises";
 import { getOpenDbInstance } from "../src/lib/db/core";
+import { backupSchedulerHealth } from "./backups.ts";
+import serverPackage from "../package.json" with { type: "json" };
 
 // A snapshot keeps its original asOf: it is never relabelled as a newer observation.
 // Bound staleness even when rows age into/out of a window without a database write.
@@ -11,9 +13,34 @@ let dispatchSnapshot: { db: ReturnType<typeof getOpenDbInstance>; dataVersion: n
 // Approximate wall-clock start captured once; uptime is monotonic thereafter.
 const processStartedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
 
+// Only release tags / SHA builds and explicit supervisor counts are diagnostics.
+// Never echo arbitrary environment strings, command lines or working directories.
+export function releaseDiagnostics(env: NodeJS.ProcessEnv) {
+  const version = env.STYX_VERSION ?? "";
+  const revision = env.STYX_REVISION ?? "";
+  const count = env.STYX_RESTART_COUNT ?? "";
+  return {
+    version: version.length <= 64 && /^(?:dev|sha-[a-f0-9]{7,40}|v?\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)[.-]?\d+)?)$/i.test(version)
+      ? version : serverPackage.version,
+    revision: /^[a-f0-9]{7,40}$/i.test(revision) ? revision.slice(0, 12) : null,
+    restartCount: /^\d{1,16}$/.test(count) && Number.isSafeInteger(Number(count)) ? Number(count) : null,
+  };
+}
+
 // Process-local measurements only; no host-wide or cross-worker claims.
 export function createProcessHealthApi() {
   const app = new Hono();
+  const release = releaseDiagnostics(process.env);
+  app.get("/runtime", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      ...release,
+      runtime: process.versions.bun ? "Bun" : "Node.js",
+      runtimeVersion: process.versions.bun ?? process.versions.node,
+      sqliteDriver: getOpenDbInstance()?.driver ?? null,
+      backupScheduler: backupSchedulerHealth(),
+    });
+  });
   // Retained usage is an incomplete observation, not a provider eligibility signal.
   app.get("/dispatch", (c) => {
     c.header("Cache-Control", "no-store");

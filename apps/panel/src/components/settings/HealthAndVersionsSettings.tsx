@@ -12,6 +12,28 @@ import { useFetch } from "../../lib/useFetch.ts";
 import { when } from "../../lib/format.ts";
 import { useTranslator } from "../../lib/useTranslator.ts";
 import { TableScroll } from "../TableScroll.tsx";
+import { version as panelVersion } from "../../../package.json";
+
+// Identify the loaded bundle, including stale tabs. Never render a module URL.
+export function panelBuildIdentity(moduleUrl: string) {
+  const hash = /\/assets\/index-([\w-]{8})\.js$/.exec(new URL(moduleUrl).pathname)?.[1];
+  return hash ? `${panelVersion} · ${hash}` : panelVersion;
+}
+
+interface RuntimeSnapshot {
+  runtime: "Bun" | "Node.js";
+  runtimeVersion: string;
+  sqliteDriver: string | null;
+  version: string;
+  revision: string | null;
+  restartCount: number | null;
+  backupScheduler: {
+    enabled: boolean;
+    running: boolean;
+    intervalHours: number | null;
+    lastOutcome: "completed" | "failed" | "skipped" | null;
+  };
+}
 
 export interface ProviderDispatchHealthRow {
   provider: string;
@@ -41,6 +63,7 @@ export interface TokenSchedulerSnapshot {
 }
 
 export interface ProcessHealthSnapshot {
+  diagnostics?: RuntimeSnapshot | null;
   startedAt: string | null;
   peakRssBytes: number | null;
   userMicroseconds: number | null;
@@ -206,6 +229,9 @@ export function HealthAndVersionsView({
 }) {
   const tr = useTranslator();
   const sched = processHealth.tokenScheduler;
+  const diagnostics = processHealth.diagnostics;
+  const backup = diagnostics?.backupScheduler;
+  const outcomes = { completed: tr("Completed"), failed: tr("Failed"), skipped: tr("Skipped") };
   const recentTraceEvents = (routingTrace?.events ?? []).slice(-25).reverse();
 
   return (
@@ -271,11 +297,23 @@ export function HealthAndVersionsView({
           </div>
         </div>
 
-        <div className="cards" style={{ marginBottom: 12 }}>
+        <dl className="runtime-diagnostics">
+          <div><dt>{tr("Server runtime")}</dt><dd>{diagnostics?.runtime ? `${diagnostics.runtime} ${diagnostics.runtimeVersion}` : "—"}</dd></div>
+          <div><dt>{tr("SQLite driver")}</dt><dd>{diagnostics?.sqliteDriver ?? "—"}</dd></div>
+          <div><dt>{tr("Server release")}</dt><dd>{diagnostics?.version ?? "—"}</dd></div>
+          <div><dt>{tr("Server revision")}</dt><dd>{diagnostics?.revision ?? "—"}</dd></div>
+          <div><dt>{tr("Panel build")}</dt><dd>{panelBuildIdentity(import.meta.url)}</dd></div>
+          <div><dt>{tr("Process started")}</dt><dd>{processHealth.startedAt ? when(processHealth.startedAt) : "—"}</dd></div>
+          <div><dt>{tr("Process restarts")}</dt><dd>{diagnostics?.restartCount ?? "—"}</dd></div>
           <div>
-            <div className="muted" style={{ fontSize: 14 }}>{tr("Process started")}</div>
-            <strong>{processHealth.startedAt ? when(processHealth.startedAt) : "—"}</strong>
+            <dt>{tr("Backup scheduler")}</dt>
+            <dd>{!backup ? "—" : !backup.enabled ? tr("Disabled") : backup.running ? tr("Running") : tr("Idle")}
+              {backup?.intervalHours != null && <> · {tr("Every {0} h", { 0: backup.intervalHours })}</>}
+              {backup?.lastOutcome && <div className="muted">{tr("Last attempt")}: {outcomes[backup.lastOutcome]}</div>}
+            </dd>
           </div>
+        </dl>
+        <div className="cards" style={{ marginBottom: 12 }}>
           <div>
             <div className="muted" style={{ fontSize: 14 }}>{tr("Peak RSS memory")}</div>
             <strong>{formatBytes(processHealth.peakRssBytes)}</strong>
@@ -382,6 +420,7 @@ export function HealthAndVersionsSettings() {
   const agIde = useFetch<VersionStatus>("/api/versions/antigravity/ide/status");
   const agCli = useFetch<VersionStatus>("/api/versions/antigravity/cli/status");
   const start = useFetch<{ startedAt: string | null }>("/api/process-health/start");
+  const runtime = useFetch<RuntimeSnapshot>("/api/process-health/runtime");
   const peak = useFetch<{ peakRssBytes: number | null }>("/api/process-health/peak");
   const cpu = useFetch<{ userMicroseconds: number; systemMicroseconds: number }>("/api/process-health/cpu");
   const threads = useFetch<{ threadCount: number | null }>("/api/process-health/threads");
@@ -397,6 +436,7 @@ export function HealthAndVersionsSettings() {
     agIde.reload();
     agCli.reload();
     start.reload();
+    runtime.reload();
     peak.reload();
     cpu.reload();
     threads.reload();
@@ -488,6 +528,7 @@ export function HealthAndVersionsSettings() {
       antigravityIde={agIde.status === "ok" ? agIde.data : null}
       antigravityCli={agCli.status === "ok" ? agCli.data : null}
       processHealth={{
+        diagnostics: runtime.status === "ok" ? runtime.data : null,
         startedAt: start.status === "ok" ? start.data.startedAt : null,
         peakRssBytes: peak.status === "ok" ? peak.data.peakRssBytes : null,
         userMicroseconds: cpu.status === "ok" ? cpu.data.userMicroseconds : null,

@@ -948,6 +948,15 @@ td.row-actions {
 
 /* Grid owns inter-section spacing; standalone settings cards retain their margins. */
 .health-versions { grid-template-columns: minmax(0, 1fr); }
+.runtime-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+.runtime-diagnostics dt { color: var(--muted); font-size: 14px; }
+.runtime-diagnostics dd { margin: 2px 0 0; font-weight: 600; }
 .health-versions > .settings-card { margin: 0; min-width: 0; }
 .health-versions .version-drift-card + .version-drift-card { margin-top: 12px; }
 

@@ -98,10 +98,17 @@ export function createBackupsApi() {
  * is how many scheduled backups are kept.
  */
 let scheduledBackupInProgress = false;
+let intervalHours: number | null = null;
+let lastOutcome: "completed" | "skipped" | "failed" | null = null;
+
+// Observe the installed timer only. Health reads never enumerate backup files.
+export function backupSchedulerHealth() {
+  return { enabled: intervalHours !== null, intervalHours, running: scheduledBackupInProgress, lastOutcome };
+}
 
 export function startBackupScheduler() {
   const hours = Number(process.env.STYX_BACKUP_INTERVAL_HOURS ?? 24);
-  if (!Number.isFinite(hours) || hours <= 0 || process.env.STYX_TEST_MODE || !DB_BACKUPS_DIR) return;
+  if (intervalHours !== null || !Number.isFinite(hours) || hours <= 0 || process.env.STYX_TEST_MODE || !DB_BACKUPS_DIR) return;
   const keep = Math.max(1, Number(process.env.STYX_BACKUP_KEEP ?? 7) || 7);
   const tick = async () => {
     if (scheduledBackupInProgress) return;
@@ -110,10 +117,15 @@ export function startBackupScheduler() {
       const last = listBackups(DB_BACKUPS_DIR).find((b) => b.reason === "scheduled");
       if (last && Date.now() - Date.parse(last.createdAt) < hours * 3_600_000) return;
       const r = await backupNow("scheduled");
-      if (r.ok === false) return void console.warn(`[BACKUP] skipped: ${r.error}`);
+      if (r.ok === false) {
+        lastOutcome = "skipped";
+        return void console.warn(`[BACKUP] skipped: ${r.error}`);
+      }
       const gone = pruneScheduled(DB_BACKUPS_DIR, keep);
+      lastOutcome = "completed";
       console.log(`[BACKUP] ${r.filename} (${r.size} bytes)${gone.length ? `, pruned ${gone.length} older scheduled` : ""}`);
     } catch (e) {
+      lastOutcome = "failed";
       console.error("[BACKUP] failed:", e instanceof Error ? e.message : e);
     } finally {
       scheduledBackupInProgress = false;
@@ -121,4 +133,5 @@ export function startBackupScheduler() {
   };
   setTimeout(tick, 2 * 60_000).unref?.();
   setInterval(tick, 3_600_000).unref?.();
+  intervalHours = hours;
 }
