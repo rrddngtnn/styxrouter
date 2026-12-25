@@ -54,7 +54,7 @@ export interface ProviderConnectionView {
   providerSpecificData: JsonRecord;
   lastUsedAt: string | null;
   consecutiveUseCount: number;
-  priority: number;
+  priority: number | null;
   lastError: string | null;
   lastErrorType: string | null;
   lastErrorSource: string | null;
@@ -93,7 +93,7 @@ export function toProviderConnection(value: unknown): ProviderConnectionView {
     providerSpecificData: asRecord(row.providerSpecificData),
     lastUsedAt: toStringOrNull(row.lastUsedAt),
     consecutiveUseCount: toNumber(row.consecutiveUseCount, 0),
-    priority: toNumber(row.priority, 999),
+    priority: toNullableNumber(row.priority),
     lastError: toStringOrNull(row.lastError),
     lastErrorType: toStringOrNull(row.lastErrorType),
     lastErrorSource: toStringOrNull(row.lastErrorSource),

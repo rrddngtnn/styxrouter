@@ -257,6 +257,20 @@ export async function getRawProviderConnections(
 ) {
   const db = getDbInstance() as unknown as DbLike;
   let selectCols = "*";
+  if (!columns?.length) {
+    // `node:sqlite` throws while materializing a raw INTEGER outside JS's safe
+    // range. Build the full projection from the live schema and sanitize only
+    // priority, while retaining columns added by later migrations.
+    const schema = db.prepare("PRAGMA table_info(provider_connections)").all() as Array<{ name?: unknown }>;
+    const identifiers = schema
+      .map(column => typeof column.name === "string" ? column.name : "")
+      .filter(Boolean);
+    if (identifiers.length > 0) {
+      selectCols = identifiers.map(column => column === "priority"
+        ? ACCOUNT_RANK_SQL
+        : column === "group" ? '"group"' : `"${column.replaceAll('"', '""')}"`).join(", ");
+    }
+  }
   if (columns?.length) {
     const invalidColumns = columns.filter((col) => !PROVIDER_CONNECTIONS_COLUMNS.has(col));
     if (invalidColumns.length > 0) {

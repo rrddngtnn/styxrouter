@@ -91,7 +91,11 @@ export async function loadOptionalNoAuthApiKeyCredentials(
         conn.isActive !== false &&
         hasUsableApiKey(conn.apiKey)
     )
-    .sort((a, b) => (a.priority || 999) - (b.priority || 999));
+    .sort((a, b) => {
+      const ap = Number.isSafeInteger(a.priority) && a.priority! > 0 ? a.priority! : 999;
+      const bp = Number.isSafeInteger(b.priority) && b.priority! > 0 ? b.priority! : 999;
+      return ap - bp;
+    });
 
   // Rotate past unhealthy (cooling-down/terminal) stored keys instead of
   // handing one back regardless of health. If every candidate is unhealthy,

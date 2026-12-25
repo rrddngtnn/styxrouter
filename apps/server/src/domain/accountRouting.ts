@@ -26,7 +26,9 @@ export function accountRoutingView({ settings, revision }: { settings: Settings;
 }
 
 export function byPriority(a: Account, b: Account) {
-  return (a.priority || 999) - (b.priority || 999);
+  const aPriority = Number.isSafeInteger(a.priority) && a.priority! > 0 ? a.priority! : 999;
+  const bPriority = Number.isSafeInteger(b.priority) && b.priority! > 0 ? b.priority! : 999;
+  return aPriority - bPriority;
 }
 
 export function leastRecentlyUsed(a: Account, b: Account) {
