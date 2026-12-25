@@ -37,6 +37,11 @@ function serializeQuotaComboMaintenance<T>(
   return current;
 }
 
+/** Waits for background combo maintenance queued by earlier pool writes. */
+export async function __waitForQuotaComboMaintenanceForTest(): Promise<void> {
+  await Promise.all(quotaComboMaintenance.values());
+}
+
 async function syncQuotaCombosGuarded(poolId: string): Promise<void> {
   try {
     const { syncQuotaCombos } = await import("@/lib/quota/quotaCombos");
