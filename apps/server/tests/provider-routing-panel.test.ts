@@ -42,7 +42,8 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     // The admin API renumbers ranks to 1..n, so only a direct write can leave a gap.
     const fixtureDb = new Database(`${process.env.STYX_DATA_DIR}/storage.sqlite`);
     try {
-      expect(fixtureDb.query("UPDATE provider_connections SET priority=17 WHERE provider=? AND name='Delta'").run(provider).changes).toBe(1);
+      // Bun 1.4.3 counts trigger writes in run().changes, so count the returned rows.
+      expect(fixtureDb.query("UPDATE provider_connections SET priority=17 WHERE provider=? AND name='Delta' RETURNING id").all(provider)).toHaveLength(1);
     } finally { fixtureDb.close(); }
     const discovery: string[] = [];
     page.on("request", request => { if (request.url().includes("sync-models")) discovery.push(request.url()); });
