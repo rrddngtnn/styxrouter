@@ -3,6 +3,8 @@
  */
 
 import { getDbInstance } from "./core";
+import { auditAdminChange } from "./adminAudit";
+import type { AccountFallbackStrategyValue } from "../../shared/constants/routingStrategies";
 import { backupDbFile } from "./backup";
 import { PROVIDER_ID_TO_ALIAS } from "@styxrouter/open-sse/config/providerModels.ts";
 import { invalidateDbCache } from "./readCache";
@@ -102,21 +104,67 @@ export class SettingsRevisionConflictError extends Error {
   }
 }
 
-function readSettingsRevision(db: ReturnType<typeof getDbInstance>): number {
-  const row = db
-    .prepare("SELECT value FROM key_value WHERE namespace = 'settings' AND key = ?")
-    .get(SETTINGS_REVISION_KEY) as { value?: string } | undefined;
-  if (!row?.value) return 0;
+function parseRevision(value: unknown): number {
+  if (typeof value !== "string") return 0;
   try {
-    const parsed = JSON.parse(row.value) as unknown;
+    const parsed = JSON.parse(value) as unknown;
     return typeof parsed === "number" && Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
   } catch {
     return 0;
   }
 }
 
+function readSettingsRevision(db: ReturnType<typeof getDbInstance>): number {
+  const row = db
+    .prepare("SELECT value FROM key_value WHERE namespace = 'settings' AND key = ?")
+    .get(SETTINGS_REVISION_KEY) as { value?: string } | undefined;
+  return parseRevision(row?.value);
+}
+
 export async function getSettingsRevision(): Promise<number> {
   return readSettingsRevision(getDbInstance());
+}
+
+type StrategyOverride = { fallbackStrategy?: AccountFallbackStrategyValue; stickyRoundRobinLimit?: number };
+
+/** Change only one entry in the stored map, never a projection from the panel. */
+function writeProviderStrategyInTransaction(id: string, next: StrategyOverride | null, expectedRevision?: number) {
+  const db = getDbInstance();
+  const row = db.prepare("SELECT value FROM key_value WHERE namespace = 'settings' AND key = 'providerStrategies'").get() as { value: string } | undefined;
+  const strategies = row ? JSON.parse(row.value) : {};
+  if (!strategies || typeof strategies !== "object" || Array.isArray(strategies)) throw new Error("Invalid provider strategies");
+  const previous = Object.hasOwn(strategies, id) ? strategies[id] : null;
+  // A retried PUT after a lost response must not create a second audit entry or revision.
+  if (!next ? !Object.hasOwn(strategies, id) : previous && previous.fallbackStrategy === next.fallbackStrategy &&
+      previous.stickyRoundRobinLimit === next.stickyRoundRobinLimit) return false;
+  const revision = readSettingsRevision(db);
+  if (expectedRevision !== undefined && revision !== expectedRevision) throw new SettingsRevisionConflictError(revision);
+  if (next) strategies[id] = next;
+  else delete strategies[id];
+  const save = db.prepare("INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES ('settings', ?, ?)");
+  save.run("providerStrategies", JSON.stringify(strategies));
+  save.run(SETTINGS_REVISION_KEY, JSON.stringify(revision + 1));
+  return true;
+}
+
+export function removeProviderStrategyInTransaction(id: string) {
+  return writeProviderStrategyInTransaction(id, null);
+}
+
+export function setProviderStrategy(id: string, next: StrategyOverride | null, expectedRevision: number, builtIn: boolean) {
+  const db = getDbInstance();
+  const result = db.immediate(() => {
+    // Check existence under the write lock so a concurrent deletion cannot leave an orphan.
+    if (next && !builtIn && !db.prepare("SELECT 1 FROM provider_nodes WHERE id = ?").get(id)) return null;
+    const changed = writeProviderStrategyInTransaction(id, next, expectedRevision);
+    if (changed) auditAdminChange(db, "provider.strategy", id, { override: next });
+    return { success: true, changed };
+  });
+  if (result?.changed) {
+    invalidateDbCache("settings");
+    backupDbFile("pre-write");
+  }
+  return result;
 }
 
 /**
@@ -139,8 +187,14 @@ function applySessionAffinityLegacyFallback(settings: Record<string, unknown>): 
 }
 
 export async function getSettings() {
+  return getSettingsSnapshot().settings;
+}
+
+/** The revision must come from the same SELECT as the values edited by the panel. */
+export function getSettingsSnapshot() {
   const db = getDbInstance();
   const rows = db.prepare("SELECT key, value FROM key_value WHERE namespace = 'settings'").all();
+  let revision = 0;
   const settings: Record<string, unknown> = {
     cloudEnabled: true,
     tailscaleEnabled: false,
@@ -263,6 +317,7 @@ export async function getSettings() {
     const record = toRecord(row);
     const key = typeof record.key === "string" ? record.key : null;
     const rawValue = typeof record.value === "string" ? record.value : null;
+    if (key === SETTINGS_REVISION_KEY) revision = parseRevision(rawValue);
     if (!key || rawValue === null || key.startsWith("_")) continue;
     try {
       settings[key] = JSON.parse(rawValue);
@@ -289,7 +344,7 @@ export async function getSettings() {
     ).run();
   }
 
-  return settings;
+  return { settings, revision };
 }
 
 export async function updateSettings(

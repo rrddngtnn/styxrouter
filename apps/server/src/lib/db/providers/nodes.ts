@@ -10,6 +10,7 @@ import { backupBeforeDestructiveWrite } from "../preWriteBackup";
 import { invalidateDbCache, invalidateModelCatalogCache } from "../readCache";
 import { toRecord, type JsonRecord } from "./columns";
 import { deleteProviderConnectionsByProvider } from "./deletion";
+import { removeProviderStrategyInTransaction } from "../settings";
 
 interface StatementLike<TRow = unknown> {
   all: (...params: unknown[]) => TRow[];
@@ -215,7 +216,7 @@ export async function deleteProviderNode(id: string) {
   }
 
   const syncedPrefix = `${id}:`;
-  db.transaction(() => {
+  const strategyRemoved = db.transaction(() => {
     db.prepare("DELETE FROM provider_nodes WHERE id = ?").run(id);
     db.prepare(
       "DELETE FROM key_value WHERE namespace = 'syncedAvailableModels' AND substr(key, 1, ?) = ?"
@@ -223,7 +224,9 @@ export async function deleteProviderNode(id: string) {
     db.prepare(
       "DELETE FROM key_value WHERE namespace IN ('customModels', 'modelCompatOverrides', 'providerAliases', 'proxyConfig') AND key = ?"
     ).run(id);
+    return removeProviderStrategyInTransaction(id);
   })();
+  if (strategyRemoved) invalidateDbCache("settings");
 
   await import("../../../domain/quotaCache")
     .then((module) => module.removeProviderQuotaCache(id))

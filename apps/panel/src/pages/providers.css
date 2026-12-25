@@ -71,7 +71,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .identity-card { transition: none; } }
 
-/* Credential handoff only: reuse the release geometry and rose brand action. */
+/* Credential handoff only. */
 .custom-credential-form .row-actions { flex-wrap: wrap; }
 .custom-credential-form, .custom-credential-form > label, .custom-credential-form input, .custom-credential-form select { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .styx-modal:has(.custom-credential-form) { width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
@@ -92,3 +92,13 @@
   .accounts .account-actions button { padding-inline: 8px; }
 }
 .account-result { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.accounts .account-strategy { max-width: none; margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); gap: 8px; }
+.account-strategy .row-actions { align-items: flex-end; gap: 10px; }
+.account-strategy :is(label, input, select) { min-width: 0; max-width: 100%; }
+.account-strategy input { width: 10rem; }
+.account-rank { display: inline-flex; gap: 4px; white-space: nowrap; }
+.account-rank .btn-ghost { padding-inline: 7px; min-width: 32px; font-variant-numeric: tabular-nums; }
+.account-strategy, .account-strategy .row-actions { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .account-rank .btn-ghost, .account-strategy :is(input, select, button) { min-width: 44px; min-height: 44px; }
+}

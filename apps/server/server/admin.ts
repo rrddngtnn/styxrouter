@@ -43,8 +43,9 @@ import {
   updateProviderConnection,
 } from "../src/lib/db/providers.ts";
 import { cleanupComboConnectionRefs } from "../src/lib/db/combos.ts";
-import { getSettings, updateSettings } from "../src/lib/db/settings.ts";
-import { updateSettingsSchema } from "../src/shared/validation/settingsSchemas.ts";
+import { setAccountPriority, StaleAccountOrder } from "../src/lib/db/providers/deletion.ts";
+import { getSettings, setProviderStrategy, SettingsRevisionConflictError, updateSettings } from "../src/lib/db/settings.ts";
+import { accountStrategyOverrideSchema, updateSettingsSchema } from "../src/shared/validation/settingsSchemas.ts";
 import { validateProviderApiKey } from "../src/lib/providers/validation.ts";
 import { TOKEN_EXPIRY_BUFFER_MS, getAccessToken, getRefreshLeadMs } from "../open-sse/services/tokenRefresh.ts";
 import {
@@ -510,7 +511,8 @@ export function createAdminApi() {
     .object({
       isActive: z.boolean().optional(),
       name: z.string().trim().min(1).max(200).optional(),
-      priority: z.number().int().min(0).max(100000).optional(),
+      priority: z.number().int().min(1).max(100000).optional(),
+      expectedOrder: z.array(z.string().min(1).max(200)).min(1).max(100000).optional(),
       excludedModels: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
     })
     .strict();
@@ -519,7 +521,19 @@ export function createAdminApi() {
     const id = c.req.param("id");
     const v = validateBody(patchConnectionSchema, await bodyOf(c));
     if (isValidationFailure(v)) return bad(c, v.error);
-    const { excludedModels, ...rest } = v.data;
+    const { expectedOrder, ...changes } = v.data;
+    if (changes.priority !== undefined && Object.keys(changes).length === 1) {
+      if (expectedOrder && changes.priority > expectedOrder.length) return bad(c, "Priority exceeds account count");
+      try {
+        const result = setAccountPriority({ id, priority: changes.priority, expectedOrder });
+        return result ? c.json(result) : notFound(c, "Connection");
+      } catch (err) {
+        if (err instanceof StaleAccountOrder) return bad(c, "Account order changed. Reload and try again.", 409);
+        throw err;
+      }
+    }
+    if (expectedOrder) return bad(c, "Expected order requires a priority-only update");
+    const { excludedModels, ...rest } = changes;
     const updatePayload: Record<string, unknown> = { ...rest };
     if (excludedModels !== undefined) {
       const existing = (await getProviderConnectionById(id)) as any;
@@ -668,6 +682,26 @@ export function createAdminApi() {
   });
 
   // ── Settings and the management password ─────────────────────────────────
+  const strategySchema = z.object({
+    override: accountStrategyOverrideSchema.strict().nullable(),
+    expectedRevision: z.number().int().nonnegative(),
+  }).strict();
+  api.put("/providers/:id/strategy", async (c) => {
+    const id = c.req.param("id");
+    const parsed = validateBody(strategySchema, await bodyOf(c));
+    if (isValidationFailure(parsed)) return bad(c, parsed.error);
+    const { expectedRevision, override } = parsed.data;
+    const next = override && Object.keys(override).length ? override : null;
+    const builtIn = Object.hasOwn(REGISTRY, id) || Object.hasOwn(SPECIALTY_PROVIDERS, id);
+    try {
+      const result = setProviderStrategy(id, next, expectedRevision, builtIn);
+      return result ? c.json(result) : notFound(c, "Provider");
+    } catch (e) {
+      if (e instanceof SettingsRevisionConflictError) return bad(c, e.message, 409);
+      throw e;
+    }
+  });
+
   api.patch("/settings", async (c) => {
     // .strict(): the upstream schema silently drops unknown keys, which would turn a typo into a 200 that changed nothing.
     const v = validateBody(updateSettingsSchema.strict(), await bodyOf(c));

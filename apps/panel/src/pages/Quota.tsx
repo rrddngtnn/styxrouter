@@ -6,6 +6,7 @@ import {creditIdentity,beginCreditAttempt,readCreditAttempts,settleCreditAttempt
 import { quotaResetLabel } from "../lib/quota-reset-label";
 import { nextTabIndex } from "../lib/tab-navigation";
 import { ReadFreshness } from "../components/OperationalUI";
+import { ReloadButton } from "../components/PanelControls.tsx";
 import { usePreferences } from "../lib/preferences.tsx";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, UNSAFE_DataRouterContext, useBlocker, useSearchParams } from "react-router-dom";
@@ -349,7 +350,7 @@ export function Quota() {
         <button type="button" className="btn-add" disabled={syncingAll} onClick={syncAllNow}>
           {syncingAll ? tr("Syncing all…") : tr("Sync all quotas")}
         </button>
-        <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Reload cached view")}</button>
+        <ReloadButton label={tr("Reload cached view")} disabled={state.pending} onClick={state.reload} />
         {syncSummary && <span className="muted">{syncSummary}</span>}
       </div>
       <form className="toolbar" onSubmit={e => { e.preventDefault(); setTag(tagInput.trim()); }}>
@@ -584,7 +585,7 @@ export function QuotaPoolsSection({ active, onCount, onDirty }: { active: boolea
   return <div className="quota-pools-workspace">
     <p className="muted">{tr("Group accounts into named quota-share pools (auto-minting quotaShared-* routing combos).")}</p>
     <p className="muted">{tr("Pool definitions are not upstream remaining quota. Account tag and search filters do not apply here.")}</p>
-    <div className="toolbar"><button type="button" className="btn-ghost" disabled={loading || busy} onClick={() => void readPools()}>{tr("Reload pools")}</button><input type="search" aria-label={tr("Search pools")} placeholder={tr("Search pools")} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></div>
+    <div className="toolbar"><ReloadButton label={tr("Reload pools")} disabled={loading || busy} onClick={() => void readPools()} /><input type="search" aria-label={tr("Search pools")} placeholder={tr("Search pools")} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></div>
     {loading && <p role="status">{tr("Loading pools…")}</p>}
     {error && <p role="alert" className="bad">{tr(error)} {snapshot && tr("Stale pool definitions shown.")}</p>}
     {error && <button type="button" className="btn-ghost" disabled={loading || busy} onClick={() => void readPools()}>{tr("Retry pools")}</button>}

@@ -2,7 +2,7 @@ import { modelLookup } from "./Usage.tsx";
 import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { ReloadButton } from "../components/PanelControls.tsx";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "../lib/api.ts";
@@ -120,12 +120,7 @@ export function DashboardView({ range, onRange, now, health, stats, conns, provs
             </button>
           ))}
         </div>
-        {onRefresh && (
-          <button type="button" className="btn-ghost" onClick={onRefresh} title={tr("Refresh overview")}>
-            <RefreshCw size={14} />
-            <span>{tr("Refresh")}</span>
-          </button>
-        )}
+        {onRefresh && <ReloadButton label={tr("Refresh")} title={tr("Refresh overview")} onClick={onRefresh} />}
       </div>
     </div>
     {health.status === "error" && statusMessage(health)}

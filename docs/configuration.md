@@ -38,6 +38,31 @@ call those routes. `GET /v1/models` accepts a valid key or, for panel use, a
 session without a key. An invalid supplied key is not replaced by session access.
 Model, connection, and usage policies still apply to client keys.
 
+## Account priority and routing
+
+In **Routing → Failover & Aliases**, choose the global **Account fallback
+strategy**. The override list links to providers with their own settings. In
+**Providers → Accounts**, choose **Inherit global** and **Save strategy** to
+remove both the provider strategy and its local round-robin sticky limit.
+Deleting a custom provider also removes its override.
+
+For a provider with multiple accounts, click a rank to enter a position, use
+the arrows to move one position, or use the account menu to move to the top or
+bottom. Ranks start at 1 and include disabled accounts and both OAuth and API
+keys, even when a search or filter hides them. Moving an account keeps the
+other accounts in order and does not switch strategies.
+
+With `priority`, a new session prefers the first eligible account. Existing
+sessions can keep their account. Explicit pins, key restrictions, model
+availability, quota, cooldowns, pacing and capacity can change which account
+serves a request. The order of models in a combo is a separate setting.
+
+Use **Routing → Combos → Dry run** to preview account selection without a
+client session or an upstream request. It uses local state and cached quotas
+without advancing rotation. Where a choice depends on live routing, the preview
+lists candidates instead of predicting a winner. Use **Decision Trace** to
+inspect recent routing decisions in the current server process.
+
 ## Test a model in the panel
 
 Use **Test model** in the provider workspace to send a short prompt with your

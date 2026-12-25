@@ -10,10 +10,12 @@ import { Play, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { appendModelLine } from "../lib/model-selection.ts";
 import { api } from "../lib/api.ts";
+import { liveRoutingNote, previewReason, previewRouting, type RoutingPreview } from "../lib/routing-preview.ts";
 import { Modal, useAction } from "../lib/actions.tsx";
 import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
 import { ModelPicker } from "../components/ModelPicker.tsx";
+import { MoveButtons } from "../components/PanelControls.tsx";
 import {
   RoutingDecisionTracePanel,
   RoutingPoliciesPanel,
@@ -39,39 +41,6 @@ interface ComboRow {
   enabled?: boolean;
 }
 
-interface DryRunCandidate {
-  id: string;
-  name: string | null;
-  eligible: boolean;
-  reason: string;
-  tags: string[];
-  priority: number | null;
-}
-
-interface DryRunSimulationResult {
-  target: string;
-  isCombo: boolean;
-  strategy: string;
-  winner: {
-    stepIndex: number;
-    rawTarget: string;
-    provider: string;
-    model: string;
-    accountId: string;
-    accountName: string | null;
-  } | null;
-  steps: Array<{
-    stepIndex: number;
-    rawTarget: string;
-    provider: string;
-    model: string;
-    eligibleCount: number;
-    selectedAccountId: string | null;
-    selectedAccountName: string | null;
-    candidates: DryRunCandidate[];
-  }>;
-}
-
 export function Routing() {
   const confirmation = useConfirmation();
   const reviewLock = useRef(false);
@@ -86,7 +55,8 @@ export function Routing() {
   const lookup = modelLookup(useModelNames());
   const [addedModel, setAddedModel] = useState("");
   const [editing, setEditing] = useState<ComboRow | null>(null);
-  const [dryRunResult, setDryRunResult] = useState<DryRunSimulationResult | null>(null);
+  const [dryRunResult, setDryRunResult] = useState<RoutingPreview | null>(null);
+  const previewNote = dryRunResult && liveRoutingNote(dryRunResult);
   const [dryRunBusy, setDryRunBusy] = useState<string | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<"combos" | "policies" | "trace">("combos");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -156,8 +126,7 @@ export function Routing() {
   async function simulateCombo(comboName: string) {
     setDryRunBusy(comboName);
     try {
-      const res = await api.post<DryRunSimulationResult>("/api/routing/dry-run", { target: comboName });
-      setDryRunResult(res);
+      setDryRunResult(await previewRouting(comboName));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -393,19 +362,8 @@ export function Routing() {
                     </span>
                   </td>
                   <td className={r.enabled ? "ok" : "muted"}>{r.enabled ? tr("enabled") : tr("disabled")}</td>
-                  <td className="row-actions">
-                    <button type="button" className="btn-ghost" disabled={locked || rows.indexOf(r) === 0} onClick={() => move(i, -1)} aria-label={tr("Move up")}>
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      disabled={locked || rows.indexOf(r) === rows.length - 1}
-                      onClick={() => move(i, 1)}
-                      aria-label={tr("Move down")}
-                    >
-                      ↓
-                    </button>
+                  <td><div className="row-actions">
+                    <MoveButtons index={i} count={rows.length} disabled={locked} onMove={delta => move(i, delta)} />
                     <button
                       type="button"
                       className="btn-ghost"
@@ -437,7 +395,7 @@ export function Routing() {
                     >
                       {t("Delete")}
                     </button>
-                  </td>
+                  </div></td>
                 </tr>
               );})}
             </tbody>
@@ -452,7 +410,7 @@ export function Routing() {
           if (!open) setDryRunResult(null);
         }}
         title={tr("Routing dry-run — {0}", {0: String(dryRunResult?.target ?? "")})}
-        description={tr("Simulated candidate evaluation without contacting upstream providers.")}
+        description={tr("Preview without a client session. Existing sessions, key restrictions and live capacity can change the result.")}
         maxWidth="640px"
       >
         {dryRunResult && (
@@ -466,6 +424,8 @@ export function Routing() {
                   <strong>{dryRunResult.winner.accountName ?? dryRunResult.winner.accountId.slice(0, 8)}</strong>
                 </div>
               </div>
+            ) : previewNote ? (
+              <p className="muted">{tr(previewNote)}</p>
             ) : (
               <div className="card" style={{ padding: 12 }}>
                 <strong className="bad">{tr("No eligible upstream account available")}</strong>
@@ -482,21 +442,22 @@ export function Routing() {
                     <strong>
                       {tr("Step")} #{s.stepIndex}: <ModelName id={s.rawTarget} name={lookup(s.model, s.provider) ?? lookup(s.rawTarget)} />
                     </strong>
-                    <span className={s.eligibleCount > 0 ? "ok" : "bad"}>
+                    {!s.requiresLiveRouting && <span className={s.eligibleCount > 0 ? "ok" : "bad"}>
                       {s.eligibleCount} {tr("eligible")} / {s.candidates.length} {tr("total")}
-                    </span>
+                    </span>}
                   </div>
-                  {s.candidates.length === 0 ? (
+                  {!s.requiresLiveRouting && s.accountStrategy && <p className="muted">{tr("Account fallback strategy")}: <code>{s.accountStrategy}</code> · {tr(s.overridden ? "Provider override" : "Global")}</p>}
+                  {s.requiresLiveRouting ? <p className="muted">{tr("This target needs live routing to determine the account.")}</p> : s.candidates.length === 0 ? (
                     <p className="muted" style={{ margin: 0, fontSize: 14 }}>{tr("No connected accounts for provider")} <code>{s.provider}</code>.</p>
                   ) : (
                     <div style={{ display: "grid", gap: 4, fontSize: 14 }}>
                       {s.candidates.map((c) => (
                         <div key={c.id} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                           <span>
-                            <strong>{c.name ?? c.id.slice(0, 8)}</strong>
+                            {c.priority != null && `#${c.priority} `}<strong>{c.name ?? c.id.slice(0, 8)}</strong>
                             {c.tags.length > 0 ? ` (${c.tags.join(", ")})` : ""}
                           </span>
-                          <span className={c.eligible ? "ok" : "muted"}>{c.reason}</span>
+                          <span className={c.eligible ? "ok" : "muted"}>{s.selectedAccountId === c.id ? tr("Selected account") : previewReason(c.reason, tr)}</span>
                         </div>
                       ))}
                     </div>
@@ -557,12 +518,7 @@ function StepsEditor({ lookup, row, onSaved, onClose }: { lookup: ReturnType<typ
           <li key={`${i}-${stepLabel(s)}`}>
             <ModelName id={stepLabel(s)} name={lookup(stepId(s))} />
             <span className="row-actions">
-              <button type="button" className="btn-ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={tr("Move step up")}>
-                ↑
-              </button>
-              <button type="button" className="btn-ghost" disabled={i === steps.length - 1} onClick={() => move(i, 1)} aria-label={tr("Move step down")}>
-                ↓
-              </button>
+              <MoveButtons step index={i} count={steps.length} disabled={busy !== null} onMove={delta => move(i, delta)} />
               <button type="button" className="btn-danger" disabled={steps.length === 1} onClick={() => setSteps((cur) => cur.filter((_, j) => j !== i))}>
                 {t("Remove")}
               </button>

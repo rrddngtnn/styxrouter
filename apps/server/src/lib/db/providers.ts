@@ -5,6 +5,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { getDbInstance, rowToCamel, cleanNulls } from "./core";
 import { backupDbFile } from "./backup";
+import { auditAdminChange } from "./adminAudit";
 import {
   encrypt,
   decrypt,
@@ -285,7 +286,7 @@ export async function getRawProviderConnections(
   if (conditions.length > 0) {
     sql += " WHERE " + conditions.join(" AND ");
   }
-  sql += " ORDER BY priority ASC, updated_at DESC";
+  sql += " ORDER BY priority ASC, updated_at DESC, id ASC";
   if (limit !== undefined) {
     sql += " LIMIT @limit OFFSET @offset";
     params.limit = limit;
@@ -543,6 +544,7 @@ export async function createProviderConnection(data: JsonRecord) {
         });
       }
       _updateConnectionRow(db, existingId, encryptConnectionFields(persistence));
+      if (typeof data.priority === "number") normalizeWrittenPriority(db, existingId, merged);
     });
     invalidateDbCache("connections");
     backupDbFile("pre-write");
@@ -567,22 +569,12 @@ export async function createProviderConnection(data: JsonRecord) {
     // Otherwise leave null — UI will fall back to getAccountDisplayName() → "Account #<id>"
   }
 
-  // Auto-increment priority
-  let connectionPriority = data.priority;
-  if (!connectionPriority) {
-    const max = db
-      .prepare("SELECT MAX(priority) as maxP FROM provider_connections WHERE provider = ?")
-      .get(data.provider) as JsonRecord | undefined;
-    const maxPriority = toNumberOrZero(toRecord(max).maxP);
-    connectionPriority = maxPriority + 1;
-  }
-
   const connection: Record<string, unknown> = {
     id: uuidv4(),
     provider: data.provider,
     authType: data.authType || "oauth",
     name: connectionName,
-    priority: connectionPriority,
+    priority: data.priority,
     isActive: data.isActive !== undefined ? data.isActive : true,
     createdAt: now,
     updatedAt: now,
@@ -662,11 +654,15 @@ export async function createProviderConnection(data: JsonRecord) {
     connection.rateLimitOverrides = result.sanitized;
   }
 
-  _insertConnectionRow(db, encryptConnectionFields({ ...connection }));
   const providerId = toStringOrNull(data.provider);
-  if (providerId) {
-    reorderConnections(db, providerId);
-  }
+  (db as unknown as ReturnType<typeof getDbInstance>).immediate(() => {
+    if (!connection.priority) {
+      const max = db.prepare("SELECT MAX(priority) as maxP FROM provider_connections WHERE provider = ?").get(data.provider);
+      connection.priority = toNumberOrZero(toRecord(max).maxP) + 1;
+    }
+    _insertConnectionRow(db, encryptConnectionFields({ ...connection }));
+    if (providerId) normalizeWrittenPriority(db, String(connection.id), connection);
+  });
   backupDbFile("pre-write");
   invalidateDbCache("connections"); // Bust connections read cache
 
@@ -677,6 +673,15 @@ export async function createProviderConnection(data: JsonRecord) {
     ),
     connection
   );
+}
+
+// The requested position can collide with an existing rank or exceed the pool.
+// Keep the returned object in sync with the normalized row within the write lock.
+function normalizeWrittenPriority(db: DbLike, id: string, record: JsonRecord) {
+  const provider = toStringOrNull(record.provider);
+  if (!provider || typeof record.priority !== "number") return;
+  reorderConnections(db, provider, { id, priority: record.priority });
+  record.priority = db.prepare<{ priority: number }>("SELECT priority FROM provider_connections WHERE id = ?").get(id)!.priority;
 }
 
 function _insertConnectionRow(db: DbLike, conn: JsonRecord) {
@@ -847,8 +852,7 @@ function _updateConnectionRow(db: DbLike, id: string, data: JsonRecord) {
   ).run(_buildUpdateConnectionRowParams(id, data, now));
 }
 
-// A rename derives its new value and records its audit entry under the same
-// cross-process write lock. Do not read credentials or rewrite unrelated fields.
+// Derive the new value and record the audit entry under the same write lock.
 export function patchProviderConnectionTagsWithAudit(id: string, operation: "add" | "remove" | "replace", tags: string[]) {
   const db = getDbInstance();
   let result: { success: boolean; tags?: string[]; error?: string } = { success: false, error: "Connection not found" };
@@ -867,8 +871,7 @@ export function patchProviderConnectionTagsWithAudit(id: string, operation: "add
     data.tags = next;
     const now = new Date().toISOString();
     db.prepare("UPDATE provider_connections SET provider_specific_data = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(data), now, id);
-    db.prepare("INSERT INTO audit_log (timestamp, action, actor, target, details, resource_type, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(now, "connection.tags", "admin", id, JSON.stringify({ operation, tags: next }), "admin_api", "success", JSON.stringify({ operation, tags: next }));
+    auditAdminChange(db, "connection.tags", id, { operation, tags: next }, now);
     result = { success: true, tags: next };
   });
   if (result.success) {
@@ -886,9 +889,7 @@ export function setProviderConnectionActiveWithAudit(id: string, isActive: boole
     const now = new Date().toISOString();
     const updated = db.prepare("UPDATE provider_connections SET is_active = ?, updated_at = ? WHERE id = ?").run(isActive ? 1 : 0, now, id);
     if (!updated.changes) return;
-    const details = JSON.stringify({ isActive });
-    db.prepare("INSERT INTO audit_log (timestamp, action, actor, target, details, resource_type, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(now, "connection.update", "admin", id, details, "admin_api", "success", details);
+    auditAdminChange(db, "connection.update", id, { isActive }, now);
     success = true;
   });
   if (success) {
@@ -914,8 +915,7 @@ export function releaseProviderConnectionCooldownWithAudit(id: string, preserveT
       error_code = CASE WHEN ${terminalCondition} THEN error_code ELSE NULL END,
       rate_limited_until = NULL, updated_at = ? WHERE id = ?`).run(now, id);
     if (!updated.changes) return;
-    db.prepare("INSERT INTO audit_log (timestamp, action, actor, target, resource_type, status) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(now, "connection.release-cooldown", "admin", id, "admin_api", "success");
+    auditAdminChange(db, "connection.release-cooldown", id, undefined, now);
     success = true;
   });
   if (success) {
@@ -935,8 +935,7 @@ export function renameProviderConnectionWithAudit(id: string, pattern: string, i
     if (!name || name.length > 200) { result = { success: false, error: "Invalid resulting name" }; return; }
     const now = new Date().toISOString();
     db.prepare("UPDATE provider_connections SET name = ?, updated_at = ? WHERE id = ?").run(name, now, id);
-    db.prepare("INSERT INTO audit_log (timestamp, action, actor, target, details, resource_type, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(now, "connection.update", "admin", id, JSON.stringify({ name }), "admin_api", "success", JSON.stringify({ name }));
+    auditAdminChange(db, "connection.update", id, { name }, now);
     result = { success: true, name };
   });
   if (result.success) {
@@ -1028,6 +1027,7 @@ export async function updateProviderConnection(id: string, data: JsonRecord, opt
       merged,
     });
     _updateConnectionRow(db, id, encryptConnectionFields({ ...merged }));
+    if (typeof data.priority === "number") normalizeWrittenPriority(db, id, merged);
     if (data.isActive !== undefined && (existingRecord.provider === "codex" || merged.provider === "codex")) {
       if (normalizeBooleanColumn(data.isActive, true) !== normalizeBooleanColumn(existingCamel.isActive, true)) {
         (db as unknown as ReturnType<typeof getDbInstance>).prepare("DELETE FROM key_value WHERE namespace = 'codexSyncFence' AND key = ?").run(id);
@@ -1038,19 +1038,10 @@ export async function updateProviderConnection(id: string, data: JsonRecord, opt
   });
   const committed = result as { existing: unknown; merged: JsonRecord } | null;
   if (!committed) return null;
-  const { existing, merged } = committed;
+  const { merged } = committed;
   backupDbFile("pre-write");
   invalidateDbCache("connections"); // Bust connections read cache
   bumpProxyConfigGeneration();
-
-  if (data.priority !== undefined) {
-    const existingRecord = toRecord(existing);
-    const providerId =
-      typeof existingRecord.provider === "string"
-        ? existingRecord.provider
-        : String(existingRecord.provider || "");
-    reorderConnections(db, providerId);
-  }
 
   return withNullableRateLimitOverrides(
     withNullableQuotaWindowThresholds(

@@ -34,6 +34,7 @@ import {
   evictSessionAccountAffinityForConnection,
 } from "@/lib/db/sessionAccountAffinity";
 import { touchConnectionLastUsed } from "@/lib/db/providers";
+import { byPriority, leastRecentlyUsed } from "@/domain/accountRouting";
 import { isModelExcludedByConnection } from "@/domain/connectionModelRules";
 import { isAccountQuotaExhausted } from "@/domain/quotaCache";
 import {
@@ -74,71 +75,26 @@ export function formatSessionKeyForLog(sessionKey: string): string {
 }
 
 function compareLruConnections(a: SessionAffinityConnection, b: SessionAffinityConnection): number {
-  if (!a.lastUsedAt && !b.lastUsedAt) return (a.priority || 999) - (b.priority || 999);
-  if (!a.lastUsedAt) return -1;
-  if (!b.lastUsedAt) return 1;
-  const recencyDelta = new Date(a.lastUsedAt).getTime() - new Date(b.lastUsedAt).getTime();
-  if (recencyDelta !== 0) return recencyDelta;
+  const recencyDelta = leastRecentlyUsed(a, b);
+  if (recencyDelta !== 0 || !a.lastUsedAt) return recencyDelta;
   if ((a.consecutiveUseCount || 0) !== (b.consecutiveUseCount || 0)) {
     return (a.consecutiveUseCount || 0) - (b.consecutiveUseCount || 0);
   }
-  return (a.priority || 999) - (b.priority || 999);
+  return byPriority(a, b);
 }
 
-/**
- * Session-affinity account selection (moved from auth.ts alongside the #5903
- * pin-override so all session-affinity logic lives in one leaf). Reuses an
- * active pin when its connection is in the pool; otherwise picks the LRU
- * connection and creates a fresh pin. Behavior byte-identical to the original.
- */
+export type AccountSelectionPlan<T> = { connection: T; count?: number; commit?: () => void };
+
 export async function selectSessionAffinityConnection<T extends SessionAffinityConnection>(
   provider: string,
   sessionKey: string | null | undefined,
   connections: T[],
   ttlMs = 0
 ): Promise<T | null> {
-  if (!sessionKey || connections.length === 0 || ttlMs <= 0) return null;
-
-  const existing = getSessionAccountAffinity(sessionKey, provider, ttlMs);
-  if (existing) {
-    const connection = connections.find((candidate) => candidate.id === existing.connectionId);
-    if (connection) {
-      touchSessionAccountAffinity(sessionKey, provider, Date.now(), ttlMs);
-      const nextCount = (connection.consecutiveUseCount || 0) + 1;
-      await touchConnectionLastUsed(connection.id, nextCount);
-      connection.lastUsedAt = new Date().toISOString();
-      connection.consecutiveUseCount = nextCount;
-      log.info(
-        "AUTH",
-        `session_key=${formatSessionKeyForLog(sessionKey)} -> connection ${connection.id.slice(
-          0,
-          8
-        )} (affinity)`
-      );
-      return connection;
-    }
-
-    deleteSessionAccountAffinity(sessionKey, provider);
-    log.info(
-      "AUTH",
-      `affinity cleared for session_key=${formatSessionKeyForLog(sessionKey)} provider=${provider}`
-    );
-  }
-
-  const connection = [...connections].sort(compareLruConnections)[0] ?? null;
-  if (!connection) return null;
-
-  upsertSessionAccountAffinity(sessionKey, provider, connection.id, Date.now(), ttlMs);
-  await touchConnectionLastUsed(connection.id, 1);
-  connection.lastUsedAt = new Date().toISOString();
-  connection.consecutiveUseCount = 1;
-  log.info(
-    "AUTH",
-    `new affinity created for session_key=${formatSessionKeyForLog(
-      sessionKey
-    )} -> connection ${connection.id.slice(0, 8)}`
-  );
-  return connection;
+  const plan = planSessionAffinityConnection(provider, sessionKey, connections, ttlMs);
+  if (!plan) return null;
+  await plan.commit();
+  return plan.connection;
 }
 
 /**
@@ -149,31 +105,31 @@ export function planSessionAffinityConnection<T extends SessionAffinityConnectio
   provider: string,
   sessionKey: string | null | undefined,
   connections: T[],
-  ttlMs = 0
+  ttlMs = 0,
+  chooseNew?: () => AccountSelectionPlan<T>,
 ) {
   if (!sessionKey || connections.length === 0 || ttlMs <= 0) return null;
   const existing = getSessionAccountAffinity(sessionKey, provider, ttlMs);
   const existingConnection =
     existing && connections.find((candidate) => candidate.id === existing.connectionId);
-  const connection = existingConnection ?? [...connections].sort(compareLruConnections)[0] ?? null;
-  if (!connection) return null;
+  // Only evaluate a strategy (including a random draw) when a new pin is needed.
+  const selection = existingConnection ? null : chooseNew?.();
+  const connection = existingConnection ?? selection?.connection ?? [...connections].sort(compareLruConnections)[0];
 
   return {
     connection,
     commit: async () => {
-      if (existingConnection) {
-        touchSessionAccountAffinity(sessionKey, provider, Date.now(), ttlMs);
-        const nextCount = (connection.consecutiveUseCount || 0) + 1;
-        await touchConnectionLastUsed(connection.id, nextCount);
-        connection.lastUsedAt = new Date().toISOString();
-        connection.consecutiveUseCount = nextCount;
-        return;
+      const count = existingConnection ? (connection.consecutiveUseCount || 0) + 1 : selection?.count ?? 1;
+      if (existingConnection) touchSessionAccountAffinity(sessionKey, provider, Date.now(), ttlMs);
+      else {
+        if (existing) deleteSessionAccountAffinity(sessionKey, provider);
+        upsertSessionAccountAffinity(sessionKey, provider, connection.id, Date.now(), ttlMs);
       }
-      if (existing) deleteSessionAccountAffinity(sessionKey, provider);
-      upsertSessionAccountAffinity(sessionKey, provider, connection.id, Date.now(), ttlMs);
-      await touchConnectionLastUsed(connection.id, 1);
+      await touchConnectionLastUsed(connection.id, count);
+      selection?.commit?.();
       connection.lastUsedAt = new Date().toISOString();
-      connection.consecutiveUseCount = 1;
+      connection.consecutiveUseCount = count;
+      log.debug("AUTH", `${provider} session_key=${formatSessionKeyForLog(sessionKey)} -> ${connection.id.slice(0, 8)} (affinity)`);
     },
   };
 }

@@ -18,6 +18,7 @@ import {
   HealthAndVersionsSettings,
 } from "../components/settings/HealthAndVersionsSettings.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
+import { FilterSelect } from "../components/PanelControls.tsx";
 
 type SettingsBag = Record<string, unknown>;
 type SettingsTab = "health" | "security" | "backups" | "advanced";
@@ -361,8 +362,8 @@ function DatabaseBackupsSection() {
           <div className="row-actions" style={{ gap: 8 }}>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
               <span>{tr("Keep")}</span>
-              <select
-                aria-label={tr("Log retention days")}
+              <FilterSelect
+                label={tr("Log retention days")}
                 value={retentionDays}
                 onChange={(e) => setRetentionDays(Number(e.target.value))}
                 disabled={busy !== null}
@@ -372,7 +373,7 @@ function DatabaseBackupsSection() {
                     {d} {tr("days")}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
             </label>
             <button type="button" className="btn-ghost" disabled={busy !== null} onClick={pruneLogsAndVacuum}>
               <Trash2 size={14} />

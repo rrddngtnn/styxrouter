@@ -5,7 +5,9 @@ import { useConfirmation } from "../components/ConfirmationDialog";
 import { ReadFreshness } from "../components/OperationalUI";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, KeyRound, Layers, LayoutGrid, Link2, List, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, KeyRound, Layers, LayoutGrid, Link2, List, Plus, Settings2, Trash2 } from "lucide-react";
+import { MoveButtons, ReloadButton } from "../components/PanelControls.tsx";
+import { type AccountRouting, PriorityMenu, PriorityDialog, ProviderStrategy } from "../components/AccountRouting.tsx";
 import { toast } from "sonner";
 import { usePreferences } from "../lib/preferences.tsx";
 import {
@@ -52,6 +54,7 @@ interface Provider {
 
 interface ProvidersResponse {
   providers?: Provider[];
+  accountRouting?: AccountRouting;
 }
 
 // Expiry alone is not evidence of refresh capability or a scheduled refresh.
@@ -62,6 +65,7 @@ export function CredentialExpiryHint({ expiresAt }: { expiresAt?: string | null 
 }
 
 interface Account {
+  priority?: number | null;
   modelDiscoveryEligible?: boolean;
   id: string;
   provider: string;
@@ -554,6 +558,13 @@ export function ProviderDetail() {
     () => accountsForProvider(allAccounts, providerId, backTab),
     [allAccounts, providerId, backTab],
   );
+  // The rank belongs to the whole provider, never the current auth tab, search or tag filter.
+  const accountOrder = useMemo(() => allAccounts.filter(a => a.provider === providerId).map(a => a.id), [allAccounts, providerId]);
+  const positions = useMemo(() => new Map(accountOrder.map((id, i) => [id, i + 1])), [accountOrder]);
+  const [ranking, setRanking] = useState<Account | null>(null);
+  const routing = state.data?.accountRouting;
+  const canReorder = !!routing && accountOrder.length > 1;
+  useEffect(() => { setRanking(null); }, [providerId, backTab]);
   const activeCount = useMemo(
     () => providerAccounts.filter((a) => a.isActive && a.testStatus === "active").length,
     [providerAccounts],
@@ -617,6 +628,24 @@ export function ProviderDetail() {
   const { busy, error: actionError, run, confirmationDialog } = useAction(refresh);
   const inventoryReady = [state, accountsState, nodesState].every(reader => reader.status === "ok" && !reader.stale && !reader.pending);
   const locked = busy !== null || bulkBusy || !inventoryReady;
+  async function moveAccount(account: Account, priority: number) {
+    if (locked || !canReorder || !positions.has(account.id) || priority < 1 || priority > accountOrder.length || priority === positions.get(account.id)) return;
+    const result = await run(`rank-${account.id}`, async () => {
+      try {
+        return await api.patch<{success: boolean}>(`/api/connections/${encodeURIComponent(account.id)}`, { priority, expectedOrder: accountOrder });
+      } catch (error) {
+        if (error instanceof ApiError && [404, 409].includes(error.status)) {
+          setRanking(null);
+          refresh();
+        }
+        throw error;
+      }
+    });
+    if (result?.success) {
+      setRanking(null);
+      toast.success(tr("Moved {0} to priority #{1}", { 0: account.name ?? account.id.slice(0, 8), 1: priority }));
+    }
+  }
   const batchFocusFallback = () => {
     restoreBatchFocus.current = true;
     return document.getElementById("provider-connected-accounts-heading");
@@ -855,10 +884,7 @@ export function ProviderDetail() {
               </button>
             </>
           )}
-          <button type="button" className="btn-ghost" onClick={refresh}>
-            <RefreshCw size={14} />
-            <span>{tr("Reload")}</span>
-          </button>
+          <ReloadButton label={tr("Reload")} disabled={busy !== null || bulkBusy || state.pending || accountsState.pending} onClick={refresh} />
         </div>
       </div>
 
@@ -1093,6 +1119,10 @@ export function ProviderDetail() {
       {detailTab === "models" && <ProviderModels key={`${providerId}:${backTab}`} providerId={providerId} accounts={inventoryReady ? providerAccounts : undefined} />}
       {detailTab === "import" && <ProviderImport key={providerId} providerId={providerId} onSaved={refresh} />}
       {detailTab === "accounts" && <section className="accounts card" style={{ marginTop: 16 }}>
+        {routing && <ProviderStrategy key={`${providerId}:${routing.revision}`} routing={routing} provider={providerId} disabled={locked} reload={state.reload} />}
+        {ranking && positions.has(ranking.id) && <PriorityDialog key={ranking.id} account={ranking.name ?? ranking.id.slice(0, 8)}
+          position={positions.get(ranking.id)!} count={accountOrder.length} disabled={locked}
+          move={position => void moveAccount(ranking, position)} close={() => setRanking(null)} />}
         <div className="section-head" style={{ marginBottom: 12 }}>
           <h2 id="provider-connected-accounts-heading" tabIndex={-1} style={{ margin: 0 }}>{tr("Connected accounts")}<span className="tab-count">{providerAccounts.length}</span>
           </h2>
@@ -1187,6 +1217,7 @@ export function ProviderDetail() {
               <tr>
                 <th style={{ width: 36 }} />
                 <th>{tr("Account")}</th>
+                {canReorder && <th>{tr("Priority")}</th>}
                 <th>{tr("Auth")}</th>
                 <th>{tr("Status")}</th>
                 <th>{tr("Last result / error")}</th>
@@ -1198,6 +1229,7 @@ export function ProviderDetail() {
                 const failing = a.testStatus !== null && a.testStatus !== "active";
                 const isApiKey = a.authType === "apikey" || a.authType === "api_key";
                 const labelText = a.name ?? a.id.slice(0, 8);
+                const position = positions.get(a.id)!;
                 return (
                   <tr key={a.id} className={a.isActive ? "" : "row-off"}>
                     <td>
@@ -1235,6 +1267,13 @@ export function ProviderDetail() {
                         </div>
                       )}
                     </td>
+                    {canReorder && <td>
+                      <div className="account-rank" role="group" aria-label={tr("Priority for {0}", { 0: labelText })}>
+                        <button type="button" className="btn-ghost" disabled={locked} aria-label={tr("Set priority for {0}", { 0: labelText })}
+                          onClick={() => setRanking(a)}>#{position}</button>
+                        <MoveButtons index={position - 1} count={accountOrder.length} disabled={locked} onMove={delta => void moveAccount(a, position + delta)} />
+                      </div>
+                    </td>}
                     <td>
                       <span className="auth-type">{isApiKey ? "apikey" : a.authType ?? "oauth"}</span>
                     </td>
@@ -1269,6 +1308,8 @@ export function ProviderDetail() {
                                 <button type="button" className="btn-ghost" disabled={locked} aria-label={tr("More actions for {account}", { account: labelText })}>⋯</button>
                               </DropdownMenu.Trigger>
                               <DropdownMenu.Content align="end" collisionPadding={8} className="account-menu">
+                                {canReorder && <PriorityMenu position={position} count={accountOrder.length} disabled={locked}
+                                  move={target => void moveAccount(a, target)} edit={() => setRanking(a)} />}
                                 {isApiKey ? (
                                   <DropdownMenu.Item
                                     className="btn-ghost"

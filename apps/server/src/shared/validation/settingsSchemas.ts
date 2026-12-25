@@ -98,6 +98,11 @@ const transformObfuscateWordsSchema = z.object({
     .optional(),
 });
 
+export const accountStrategyOverrideSchema = z.object({
+  fallbackStrategy: z.enum(ACCOUNT_FALLBACK_STRATEGY_VALUES).optional(),
+  stickyRoundRobinLimit: z.number().int().min(1).max(1000).optional(),
+});
+
 export const updateSettingsSchema = z.object({
   /** #7784: opt-in optimistic concurrency — must match GET settingsRevision / ETag. */
   expectedRevision: z.number().int().nonnegative().optional(),
@@ -261,15 +266,7 @@ export const updateSettingsSchema = z.object({
   /** 9router parity: global combo expansion strategy (fallback vs round-robin). */
   comboStrategy: z.enum(["fallback", "round-robin"]).optional(),
   comboStickyRoundRobinLimit: z.number().int().min(1).max(100).nullable().optional(),
-  providerStrategies: z
-    .record(
-      z.string().trim().min(1),
-      z.object({
-        fallbackStrategy: z.enum(ACCOUNT_FALLBACK_STRATEGY_VALUES).optional(),
-        stickyRoundRobinLimit: z.number().int().min(1).max(1000).optional(),
-      })
-    )
-    .optional(),
+  providerStrategies: z.record(z.string().trim().min(1), accountStrategyOverrideSchema).optional(),
   /**
    * Operator-declared per-provider error rules. Consulted BEFORE the built-in
    * `providerRuleRegistry` in open-sse/config/providerErrorRules.ts so an

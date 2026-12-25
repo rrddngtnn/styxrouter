@@ -1,34 +1,21 @@
 import { useEffect, useState } from "react";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { LoadingState } from "../PageStates.tsx";
-import { TableScroll } from "../TableScroll.tsx";
+import { CountedFilter, ReloadButton, SectionHeading } from "../PanelControls.tsx";
+import { type AccountRouting, StrategySelect } from "../AccountRouting.tsx";
+import { RoutingTraceTable, useClearModelLocks, type RoutingTracePayload } from "../RoutingTrace.tsx";
 import { api, type JsonValue } from "../../lib/api.ts";
 import { ReadFreshness } from "../OperationalUI";
 import { useAction } from "../../lib/actions.tsx";
-import { when } from "../../lib/format.ts";
 import { useFetch } from "../../lib/useFetch.ts";
 import { usePreferences } from "../../lib/preferences.tsx";
 import { useTranslator } from "../../lib/useTranslator.ts";
 import {
-  type RoutingTracePayload,
-} from "./HealthAndVersionsSettings.tsx";
-import {
   formatProviderErrorRulesText,
   parseProviderErrorRulesText,
 } from "../../pages/Settings.tsx";
-
-const FALLBACK_STRATEGIES = [
-  "priority",
-  "weighted",
-  "fill-first",
-  "round-robin",
-  "p2c",
-  "random",
-  "least-used",
-  "cost-optimized",
-  "strict-random",
-] as const;
 
 interface WildcardAlias {
   pattern: string;
@@ -37,22 +24,31 @@ interface WildcardAlias {
 
 export function RoutingPoliciesPanel() {
   const tr = useTranslator();
-  const state = useFetch<Record<string, unknown>>("/api/settings");
+  const state = useFetch<Record<string, unknown> & {accountRouting?: AccountRouting}>("/api/settings");
   if (state.status === "loading") return <LoadingState label={tr("Loading routing policies")} />;
   if (state.status === "error") return <p className="bad">{state.error.message}</p>;
-  return <RoutingPoliciesForm initial={state.data ?? {}} onSaved={state.reload} />;
+  return <>
+    <ReadFreshness state={state} />
+    <RoutingPoliciesForm key={state.data.accountRouting?.revision} initial={state.data} disabled={state.stale || state.pending} onSaved={state.reload} />
+    {state.stale && <ReloadButton label={tr("Retry")} disabled={state.pending} onClick={state.reload} />}
+  </>;
 }
 
 export function RoutingPoliciesForm({
   initial,
   onSaved,
+  disabled = false,
 }: {
-  initial: Record<string, unknown>;
+  initial: Record<string, unknown> & {accountRouting?: AccountRouting};
   onSaved: () => void;
+  disabled?: boolean;
 }) {
   const tr = useTranslator();
   const { t } = usePreferences();
-  const [fallbackStrategy, setFallbackStrategy] = useState<string>(String(initial.fallbackStrategy ?? "priority"));
+  const routing = initial.accountRouting;
+  const initialStrategy = routing?.strategy ?? String(initial.fallbackStrategy ?? "fill-first");
+  const [fallbackStrategy, setFallbackStrategy] = useState(initialStrategy);
+  const overrides = Object.entries(routing?.overrides ?? {});
   const [comboStrategy, setComboStrategy] = useState<string>(String(initial.comboStrategy ?? "fallback"));
   const [requestRetry, setRequestRetry] = useState<number>(Number(initial.requestRetry ?? 2));
   const [maxRetryIntervalSec, setMaxRetryIntervalSec] = useState<number>(Number(initial.maxRetryIntervalSec ?? 30));
@@ -85,8 +81,6 @@ export function RoutingPoliciesForm({
       ? initStreamRec.throughputWatchdog
       : {}
   ) as Record<string, unknown>;
-  const [, setStreamRecoveryEnabled] = useState<boolean>(Boolean(initStreamRec.enabled));
-  const [, setContinueMidStream] = useState<boolean>(Boolean(initStreamRec.continueMidStream));
   const [watchdogEnabled, setWatchdogEnabled] = useState<boolean>(Boolean(initWatchdog.enabled));
 
   const [aliasesText, setAliasesText] = useState<string>(() => {
@@ -125,32 +119,9 @@ export function RoutingPoliciesForm({
     onSaved();
   });
 
-  useEffect(() => {
-    setFallbackStrategy(String(initial.fallbackStrategy ?? "priority"));
-    setComboStrategy(String(initial.comboStrategy ?? "fallback"));
-    setRequestRetry(Number(initial.requestRetry ?? 2));
-    setMaxRetryIntervalSec(Number(initial.maxRetryIntervalSec ?? 30));
-    setStickyLimit(Number(initial.stickyRoundRobinLimit ?? 0));
-    setSoftQuotaFloorPercent(Number(initial.softQuotaFloorPercent ?? 0));
-    setAccountMinSpacingMs(Number(initial.accountMinSpacingMs ?? 0));
-    setDisableStickiness(Boolean(initial.disableSessionStickiness));
-    setPromptCacheAffinity(initial.promptCacheAffinityEnabled !== false);
-    setLkgpEnabled(Boolean(initial.lkgpEnabled));
-    setAutoRefreshQuota(initial.autoRefreshProviderQuota !== false);
-    setHideHealthLogs(Boolean(initial.hideHealthCheckLogs));
-    setDebugMode(Boolean(initial.debugMode));
-    const rs = (initial.resilienceSettings && typeof initial.resilienceSettings === "object" ? initial.resilienceSettings : {}) as Record<string, unknown>;
-    const sr = (rs.streamRecovery && typeof rs.streamRecovery === "object" ? rs.streamRecovery : {}) as Record<string, unknown>;
-    const wd = (sr.throughputWatchdog && typeof sr.throughputWatchdog === "object" ? sr.throughputWatchdog : {}) as Record<string, unknown>;
-    setStreamRecoveryEnabled(Boolean(sr.enabled));
-    setContinueMidStream(Boolean(sr.continueMidStream));
-    setWatchdogEnabled(Boolean(wd.enabled));
-    const arr = Array.isArray(initial.wildcardAliases) ? (initial.wildcardAliases as WildcardAlias[]) : [];
-    setAliasesText(arr.map((a) => `${a.pattern} = ${a.target}`).join("\n"));
-  }, [initial]);
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || disabled) return;
     const wildcardAliases: { pattern: string; target: string }[] = [];
     for (const raw of aliasesText.split("\n")) {
       const line = raw.trim();
@@ -180,6 +151,7 @@ export function RoutingPoliciesForm({
 
     await run("save", () =>
       api.patch("/api/settings", {
+        ...(routing && { expectedRevision: routing.revision }),
         fallbackStrategy,
         comboStrategy,
         requestRetry: Math.max(0, Math.min(10, Math.round(requestRetry))),
@@ -218,24 +190,23 @@ export function RoutingPoliciesForm({
             <h2 style={{ margin: 0 }}>{t("Failover, Pacing & Stream Recovery")}</h2>
             <div className="two-col" style={{ gap: 12 }}>
               <label>
-                {t("Account fallback strategy")}
-                <select value={fallbackStrategy} onChange={(e) => setFallbackStrategy(e.target.value)}>
-                  {FALLBACK_STRATEGIES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
                 {t("Combo expansion strategy")}
                 <select value={comboStrategy} onChange={(e) => setComboStrategy(e.target.value)}>
                   <option value="fallback">{tr("fallback (in order)")}</option>
                   <option value="round-robin">round-robin</option>
                 </select>
               </label>
+              <StrategySelect choices={routing?.choices ?? [initialStrategy]} value={fallbackStrategy}
+                disabled={!routing || disabled} onChange={setFallbackStrategy} />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, alignItems: "end" }}>
+            {routing && <div className="provider-overrides">
+              <small className="muted">{overrides.length ? tr("Provider overrides ({0})", { 0: overrides.length }) : tr("All providers inherit the global account strategy.")}</small>
+              {overrides.map(([id, override]) => <Link key={id} to={`/providers/${encodeURIComponent(id)}`}>
+                {id} · {override.fallbackStrategy ?? initialStrategy}
+                {override.stickyRoundRobinLimit != null && ` · ${tr("Sticky limit")}: ${override.stickyRoundRobinLimit}`}
+              </Link>)}
+            </div>}
+            <div className="settings-fields">
               <label>
                 {t("Request retries (0–10)")}
                 <input type="number" min={0} max={10} value={requestRetry} onChange={(e) => setRequestRetry(Number(e.target.value))} />
@@ -266,7 +237,7 @@ export function RoutingPoliciesForm({
               </label>
               <label className="check">
                 <input type="checkbox" checked={disableStickiness} onChange={(e) => setDisableStickiness(e.target.checked)} />
-                <span>{tr("Disable session stickiness globally")}</span>
+                <span>{tr("Disable combo session stickiness globally")}</span>
               </label>
               <label className="check">
                 <input type="checkbox" checked={lkgpEnabled} onChange={(e) => setLkgpEnabled(e.target.checked)} />
@@ -374,9 +345,9 @@ export function RoutingPoliciesForm({
             </label>
           </div>
         </div>
-        {error && <div className="bad">{error}</div>}
+        {error && <div className="bad" role="alert">{error} <ReloadButton label={tr("Reload saved policies")} disabled={busy !== null || disabled} onClick={onSaved} /></div>}
         <div style={{ paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
-          <button type="submit" className="btn-add" disabled={busy !== null}>
+          <button type="submit" className="btn-add" disabled={busy !== null || disabled}>
             {busy ? "…" : tr("Save routing policies")}
           </button>
         </div>
@@ -392,53 +363,22 @@ export function RoutingDecisionTracePanel() {
   const [busy, setBusy] = useState(false);
 
   const allEvents = (trace.status === "ok" ? trace.data.events ?? [] : []).slice().reverse();
-  const reasons = [...new Set(allEvents.map((e) => e.reason))].sort();
-  const filtered = allEvents
-    .filter((e) => reasonFilter === "all" || e.reason === reasonFilter)
-    .slice(0, 100);
-
-  async function clearLocks() {
-    setBusy(true);
-    try {
-      const res = await api.post<{ cleared: number }>("/api/process-health/clear-model-locks");
-      toast.success(tr("Cleared {0} in-memory model lock(s)", { 0: res.cleared }));
-      trace.reload();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const filtered = allEvents.filter(e => reasonFilter === "all" || e.reason === reasonFilter);
+  const clearLocks = useClearModelLocks(setBusy, trace.reload);
 
   return (
     <section className="settings-card">
-      <div className="section-head" style={{ marginBottom: 12 }}>
-        <div>
-          <h2 style={{ marginBottom: 4 }}>{tr("Live Routing Decision Trace")}</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            {tr("Inspect real-time candidate selection, cooldown skips, quota policy filters, and model lockouts across requests.")}
-          </p>
-        </div>
-        <div className="row-actions" style={{ gap: 8, flexWrap: "wrap" }}>
-          <select
-            aria-label={tr("Filter trace by reason")}
-            value={reasonFilter}
-            onChange={(e) => setReasonFilter(e.target.value)}
-          >
-            <option value="all">{tr("All reasons")} ({allEvents.length})</option>
-            {reasons.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="btn-ghost" disabled={busy} onClick={clearLocks}>
+      <SectionHeading title={tr("Live Routing Decision Trace")}
+        description={tr("Inspect real-time candidate selection, cooldown skips, quota policy filters, and model lockouts across requests.")} />
+      <div className="toolbar">
+        <CountedFilter label={tr("Filter trace by reason")} allLabel={tr("All reasons")}
+          values={allEvents.map(event => event.reason)} value={reasonFilter} onChange={setReasonFilter} />
+        {filtered.length > 100 && <small className="muted">{tr("Latest {0} of {1} events", { 0: 100, 1: filtered.length })}</small>}
+        <div className="row-actions">
+          <button type="button" className="btn-ghost" disabled={busy || trace.pending} onClick={clearLocks}>
             <span>{tr("Clear all process model locks")}</span>
           </button>
-          <button type="button" className="btn-ghost" onClick={trace.reload}>
-            <RefreshCw size={14} />
-            <span>{tr("Refresh")}</span>
-          </button>
+          <ReloadButton label={tr("Refresh")} disabled={busy || trace.pending} onClick={trace.reload} />
         </div>
       </div>
 
@@ -447,48 +387,7 @@ export function RoutingDecisionTracePanel() {
       {trace.status === "ok" && filtered.length === 0 && (
         <p className="muted" style={{ margin: 0 }}>{tr("No routing trace events recorded matching this filter.")}</p>
       )}
-      {trace.status === "ok" && filtered.length > 0 && (
-        <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-          <TableScroll label={tr("Routing decision trace table")} stickyPrimary>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{tr("Time")}</th>
-                  <th>{tr("Kind")}</th>
-                  <th>{tr("Reason")}</th>
-                  <th>{tr("Status")}</th>
-                  <th>{tr("Cooldown")}</th>
-                  <th>{tr("Request ID")}</th>
-                  <th>{tr("Provider / Account")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((ev, idx) => (
-                  <tr key={`${ev.time}-${idx}`}>
-                    <td className="muted">{when(new Date(ev.time).toISOString())}</td>
-                    <td>
-                      <span className="vendor-badge">{ev.kind}</span>
-                    </td>
-                    <td>
-                      <code>{ev.reason}</code>
-                    </td>
-                    <td>{ev.status ?? "—"}</td>
-                    <td>{ev.cooldownMs != null ? `${Math.round(ev.cooldownMs / 1000)}s` : "—"}</td>
-                    <td>
-                      <code>{ev.requestId ?? "—"}</code>
-                    </td>
-                    <td>
-                      <code>
-                        {ev.provider.slice(0, 8)} / {ev.account.slice(0, 8)}
-                      </code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        </div>
-      )}
+      {trace.status === "ok" && filtered.length > 0 && <RoutingTraceTable events={filtered.slice(0, 100)} />}
     </section>
   );
 }
@@ -684,7 +583,7 @@ export function ModelDefaultsPanel() {
 
 export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
   const tr = useTranslator();
-  const state = useFetch<Record<string, unknown>>("/api/settings");
+  const state = useFetch<Record<string, unknown> & { accountRouting?: AccountRouting }>("/api/settings");
   const [errorRulesText, setErrorRulesText] = useState("");
   const [savedRules, setSavedRules] = useState<string | null>(null);
   const [ruleProvider, setRuleProvider] = useState("");
@@ -694,16 +593,17 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
   const [ruleReason, setRuleReason] = useState("quota_exhausted");
   const [ruleCooldownSec, setRuleCooldownSec] = useState("300");
 
+  const serverRules = state.status === "ok" ? formatProviderErrorRulesText(state.data.providerErrorRules) : null;
+  const edited = savedRules !== null && errorRulesText !== savedRules;
+  const conflict = edited && serverRules !== null && serverRules !== savedRules && serverRules !== errorRulesText;
   useEffect(() => {
-    if (state.status === "ok" && (savedRules === null || errorRulesText === savedRules)) {
-      const text = formatProviderErrorRulesText(state.data.providerErrorRules);
-      setErrorRulesText(text);
-      setSavedRules(text);
-    }
-  }, [state.status, state.data]);
+    if (serverRules === null || (edited && errorRulesText !== serverRules)) return;
+    setErrorRulesText(serverRules);
+    setSavedRules(serverRules);
+  }, [state.data]);
   useEffect(() => {
-    onDirtyChange?.((savedRules !== null && errorRulesText !== savedRules) || !!ruleProvider || !!ruleMatch || ruleStatus !== "400" || ruleScope !== "model" || ruleReason !== "quota_exhausted" || ruleCooldownSec !== "300");
-  }, [errorRulesText, savedRules, ruleProvider, ruleMatch, ruleStatus, ruleScope, ruleReason, ruleCooldownSec, onDirtyChange]);
+    onDirtyChange?.(edited || !!ruleProvider || !!ruleMatch || ruleStatus !== "400" || ruleScope !== "model" || ruleReason !== "quota_exhausted" || ruleCooldownSec !== "300");
+  }, [edited, ruleProvider, ruleMatch, ruleStatus, ruleScope, ruleReason, ruleCooldownSec, onDirtyChange]);
 
   const { busy, error, run } = useAction(() => {
     toast.success(tr("Custom provider error rules saved"));
@@ -724,15 +624,19 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
     setRuleMatch("");
   }
 
+  const canSave = edited && !conflict && !busy && !state.pending && !state.stale && state.status === "ok";
   async function saveRules(e: React.FormEvent) {
     e.preventDefault();
+    if (!canSave) return;
     const parsed = parseProviderErrorRulesText(errorRulesText, tr);
     if (parsed.ok === false) {
       toast.error(parsed.error);
       return;
     }
+    const revision = state.data?.accountRouting?.revision;
     await run("save-rules", () =>
       api.patch("/api/settings", {
+        ...(revision !== undefined && { expectedRevision: revision }),
         providerErrorRules: parsed.rules as unknown as JsonValue,
       }),
     );
@@ -742,19 +646,22 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
     <div style={{ display: "grid", gap: 16 }}>
       {state.status === "loading" && <LoadingState label={tr("Loading error rules")} />}
       {state.status === "error" && <p role="alert" className="bad">{state.error.message} <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Retry")}</button></p>}
-      <button type="button" className="btn-ghost" disabled={busy !== null} onClick={state.reload}>{tr("Reload rules")}</button>
       {savedRules !== null && <section className="settings-card">
-        <div className="section-head" style={{ marginBottom: 12 }}>
-          <div>
-            <h2 style={{ marginBottom: 4 }}>{tr("Custom Provider Error Rules")}</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              {tr("Provider-wide rule configuration. Lock scope determines the cooldown target (model, connection or provider), not which account owns the rule.")}
-            </p>
+        <SectionHeading title={tr("Custom Provider Error Rules")}
+          description={tr("Provider-wide rule configuration. Lock scope determines the cooldown target (model, connection or provider), not which account owns the rule.")}
+          actions={<ReloadButton label={tr("Reload rules")} disabled={busy !== null || state.pending} onClick={state.reload} />} />
+        {state.stale && <ReadFreshness resource="Provider error rules" state={state} />}
+        {conflict && <div role="alert">
+          <p>{tr("Saved rules changed. Review them before replacing them with your draft.")}</p>
+          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{serverRules || tr("No saved rules")}</pre>
+          <div className="row-actions">
+            <button type="button" className="btn-ghost" onClick={() => setSavedRules(serverRules)}>{tr("Keep my draft")}</button>
+            <button type="button" className="btn-ghost" onClick={() => { setErrorRulesText(serverRules); setSavedRules(serverRules); }}>{tr("Use saved rules")}</button>
           </div>
-        </div>
+        </div>}
 
         <form onSubmit={saveRules} className="stack-form">
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, alignItems: "end" }}>
+          <div className="settings-fields">
             <label>
               {tr("Provider ID")}
               <input type="text" placeholder="codebuddy-cn" value={ruleProvider} onChange={(e) => setRuleProvider(e.target.value)} />
@@ -810,7 +717,7 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
           </label>
           {error && <p className="bad">{error}</p>}
           <div>
-            <button type="submit" className="btn-add" disabled={busy !== null}>
+            <button type="submit" className="btn-add" disabled={!canSave}>
               {busy ? "…" : tr("Save error rules")}
             </button>
           </div>

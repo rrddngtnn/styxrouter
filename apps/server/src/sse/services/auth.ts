@@ -29,6 +29,7 @@ import { getSettings } from "@/lib/db/settings";
 import { buildJinaEnvCredentials } from "@/lib/providers/jina";
 import { buildGeminiEnvCredentials } from "@/lib/providers/gemini";
 import { toNumber } from "@/shared/utils/numeric";
+import { accountPolicy, byPriority, planAccountChoice } from "@/domain/accountRouting";
 import {
   createLazyConnectionView,
   toProviderConnection,
@@ -123,10 +124,9 @@ import {
 import { isFreeModel } from "@/shared/utils/freeModels";
 import {
   applySessionAffinityPin,
-  formatSessionKeyForLog,
+  type AccountSelectionPlan,
   resolveForcedConnectionForCredentialPool,
   resolveSessionAffinityTtlMs,
-  selectSessionAffinityConnection,
   planSessionAffinityConnection,
   syncSessionAffinityRuntimeFields,
 } from "./sessionAffinityPin";
@@ -674,7 +674,7 @@ function getP2CConnectionScore(
 
   return { score, quotaHeadroomPercent };
 }
-function compareP2CConnections(
+export function compareP2CConnections(
   provider: string,
   a: ProviderConnectionView,
   b: ProviderConnectionView,
@@ -693,11 +693,7 @@ function compareP2CConnections(
     return bHeadroom - aHeadroom;
   }
 
-  if ((a.priority || 999) !== (b.priority || 999)) {
-    return (a.priority || 999) - (b.priority || 999);
-  }
-
-  return a.id.localeCompare(b.id);
+  return byPriority(a, b) || a.id.localeCompare(b.id);
 }
 
 /**
@@ -801,7 +797,7 @@ async function loadNoAuthProviderSpecificData(providerId: string): Promise<JsonR
     return {};
   }
 }
-function providerCanUseSyntheticNoAuthFallback(providerId: string): boolean {
+export function providerCanUseSyntheticNoAuthFallback(providerId: string): boolean {
   const providerDef = getProviderById(providerId) as
     AnonymousFallbackProviderDefinition | undefined;
   const noAuthProviderDef = (
@@ -994,7 +990,7 @@ function createSelectionLock(key: string) {
 const markMutexes = new Map<string, Promise<void>>();
 
 // Strict-Random shuffle deck moved to src/shared/utils/shuffleDeck.ts
-// auth.ts uses getNextFromDeckSync inside the provider-scoped selection mutex.
+// auth.ts plans the next entry inside the provider-scoped selection mutex.
 // Re-export for backwards compat with existing test imports.
 export { fisherYatesShuffle, getNextFromDeckSync as getNextFromDeck };
 // Re-export readHeaderValue and AuthRequestHeaders from headerReader.ts for
@@ -1018,12 +1014,13 @@ const PROVIDER_SEARCH_PAIRS: string[][] = [
 /**
  * Resolve provider aliases (e.g., nvidia -> nvidia_nim) for DB lookup
  */
-async function getProviderSearchPool(provider: string): Promise<string[]> {
+export async function getProviderSearchPool(provider: string) {
   const canonicalProvider = resolveProviderId(provider);
   const canonicalAlias = getProviderAlias(canonicalProvider);
+  let policyId = canonicalProvider;
 
   const group = PROVIDER_SEARCH_PAIRS.find((aliases) => aliases.includes(provider));
-  if (group) return [provider, ...group.filter((id) => id !== provider)];
+  if (group) return { ids: [provider, ...group.filter((id) => id !== provider)], policyId };
 
   const searchPool = new Set([provider, canonicalProvider, canonicalAlias].filter(Boolean));
 
@@ -1031,7 +1028,7 @@ async function getProviderSearchPool(provider: string): Promise<string[]> {
   // compatible/custom providers need provider_nodes expansion back to the
   // generated internal connection ids. (#3058)
   if (getProviderById(canonicalProvider)) {
-    return Array.from(searchPool);
+    return { ids: Array.from(searchPool), policyId };
   }
 
   // Custom provider nodes are referenced by user-facing prefixes in combos
@@ -1061,6 +1058,7 @@ async function getProviderSearchPool(provider: string): Promise<string[]> {
           nodePrefix === canonicalAlias)
       ) {
         searchPool.add(nodeId);
+        policyId = nodeId;
       }
 
       // #10085: bridge the concrete uuid node id (what the chat path resolves,
@@ -1096,6 +1094,7 @@ async function getProviderSearchPool(provider: string): Promise<string[]> {
             derivedType === canonicalAlias
           ) {
             searchPool.add(nodeId);
+            policyId = nodeId;
           }
         }
       }
@@ -1104,7 +1103,7 @@ async function getProviderSearchPool(provider: string): Promise<string[]> {
     // Best-effort alias expansion only.
   }
 
-  return Array.from(searchPool);
+  return { ids: Array.from(searchPool), policyId };
 }
 
 function invalidateManagedLease(
@@ -1226,6 +1225,86 @@ export async function loadAdvertisedModelsForSelfHostedConnections(
   return advertised;
 }
 
+/** Local catalog, cooldown and lock checks shared by dispatch and Dry Run. */
+export async function prepareAccountChecks(
+  provider: string, requestedModel: string | null, connections: ProviderConnectionView[],
+  options: CredentialSelectionOptions = {},
+) {
+  const advertised = await loadAdvertisedModelsForSelfHostedConnections(connections, requestedModel);
+  const isAgy = provider === "antigravity" || provider === "agy";
+  // Exact spelling is determined across all active accounts, before filtering by a caller's pin.
+  const exact = requestedModel && (isAgy || provider === "codex")
+    ? await (await import("@/lib/db/models/activeSyncedCatalog")).getActiveSyncedCatalog(provider)
+        .then(catalog => (isAgy || catalog.authoritative) && catalog.models.some(item => item.id === requestedModel))
+        .catch(() => false)
+    : false;
+  const preserveCodexExactModel = provider === "codex" && exact;
+  const agyWireModel = isAgy && requestedModel
+    ? options.antigravityWireModel ?? await (await import("@styxrouter/open-sse/services/antigravityModelResolution.ts"))
+        .resolveAntigravityWireModel(requestedModel, exact)
+    : undefined;
+  function status(c: ProviderConnectionView) {
+    if (requestedModel && (isModelExcludedByConnection(requestedModel, c.providerSpecificData) ||
+        (agyWireModel && isModelExcludedByConnection(agyWireModel, c.providerSpecificData)))) return "modelExcluded";
+    if (requestedModel && !isModelAdvertisedByConnection(isAgy ? agyWireModel : requestedModel,
+      advertised.get(c.id), c.provider, preserveCodexExactModel, isAgy)) return "modelNotAdvertised";
+    if (options.allowSuppressedConnections) return "available";
+    if (!options.allowRateLimitedConnections && isAccountUnavailable(c.rateLimitedUntil)) return "rateLimited";
+    if (isTerminalConnectionStatusForModel(c, provider, requestedModel)) return "terminalStatus";
+    if (provider === "codex" && isCodexChildUnavailable(c, requestedModel)) return "codexScopeLimited";
+    if (requestedModel && (isModelLocked(provider, c.id, requestedModel) ||
+        isAlibabaModelFreeDrained(provider, c.providerSpecificData, requestedModel))) return "modelLocked";
+    return "available";
+  }
+  const preferProjects = (pool: ProviderConnectionView[]) => isAgy ? preferAntigravityConnectionsWithStoredProject(pool) : pool;
+  return { status, preferProjects, preserveCodexExactModel, agyWireModel };
+}
+
+/** After cooldown, keep 429 streaks until a successful request proves recovery. */
+export function canResetBackoff(c: ProviderConnectionView) {
+  return c.backoffLevel > 0 && String(c.errorCode) !== "429" && c.lastErrorType !== "rate_limited" &&
+    !isTerminalConnectionStatus(c) && !isAccountUnavailable(c.rateLimitedUntil);
+}
+
+/** Pure ordering of an already eligible pool. Dry runs never reserve a slot or touch usage. */
+export function orderEligibleAccounts(
+  accounts: ProviderConnectionView[], provider: string, requestedModel: string | null,
+  settings: Record<string, unknown>, sessionKey?: string | null
+) {
+  const ordered = [...accounts].sort((a, b) => {
+    if (a.authType !== "oauth" || b.authType !== "oauth") return 0;
+    return byPriority(a, b) || getOAuthSessionAvailability(b.id, sessionKey) - getOAuthSessionAvailability(a.id, sessionKey);
+  });
+  const floor = Math.max(0, Math.min(50, toNumber(settings.softQuotaFloorPercent)));
+  const spacing = Math.max(0, Math.min(60_000, toNumber(settings.accountMinSpacingMs)));
+  if (ordered.length <= 1 || (!floor && !spacing)) return ordered;
+  const now = Date.now();
+  const penalty = (account: ProviderConnectionView) => {
+    const headroom = floor ? getConnectionQuotaHeadroomPercent(provider, account, requestedModel) : null;
+    const recent = spacing > 0 && account.lastUsedAt && now - Date.parse(account.lastUsedAt) < spacing;
+    return (recent ? 2 : 0) + (headroom !== null && headroom < floor ? 1 : 0);
+  };
+  // Stable order: spacing first, then floor, then the original account order.
+  return ordered.map(account => ({ account, penalty: penalty(account) }))
+    .sort((a, b) => a.penalty - b.penalty).map(row => row.account);
+}
+
+function availableOAuthPeer(selected: ProviderConnectionView, pool: ProviderConnectionView[], options: CredentialSelectionOptions) {
+  if (!options.reserveOAuthSession || selected.authType !== "oauth") return selected;
+  let best = selected;
+  let availability = getOAuthSessionAvailability(selected.id, options.sessionKey);
+  for (const candidate of pool) {
+    if (availability === 1) break;
+    if (candidate.authType !== "oauth" || byPriority(candidate, selected) > 1) continue;
+    const free = getOAuthSessionAvailability(candidate.id, options.sessionKey);
+    if (free > availability) {
+      best = candidate;
+      availability = free;
+    }
+  }
+  return best;
+}
+
 /**
  * Get provider credentials from localDb
  * Filters out unavailable accounts and returns the selected account based on strategy
@@ -1303,7 +1382,7 @@ export async function getProviderCredentials(
     const sessionAffinityTtlMs = resolveSessionAffinityTtlMs(provider, options, settings);
 
     // Fix #922: Check for aliases (nvidia/nvidia_nim) to ensure credentials are found
-    const providersToSearch = await getProviderSearchPool(provider);
+    const { ids: providersToSearch, policyId } = await getProviderSearchPool(provider);
     const connectionResults = await Promise.all(
       providersToSearch.map((p) => getCachedRawProviderConnections({ provider: p, isActive: true }))
     );
@@ -1488,15 +1567,7 @@ export async function getProviderCredentials(
     // after the rate limit window expires, creating a deadlock where the account
     // needs a successful request to reset but never gets selected.
     for (const c of connections) {
-      if (
-        c.backoffLevel > 0 &&
-        // A rate-limit cooldown expiring permits selection; it does not prove
-        // recovery. Keep the streak until a successful request clears it.
-        String(c.errorCode) !== "429" &&
-        c.lastErrorType !== "rate_limited" &&
-        !isTerminalConnectionStatus(c) &&
-        !isAccountUnavailable(c.rateLimitedUntil)
-      ) {
+      if (canResetBackoff(c)) {
         c.backoffLevel = 0;
         resetConnectionBackoff(c.id).catch(() => {});
       }
@@ -1505,96 +1576,17 @@ export async function getProviderCredentials(
     let modelLockedCount = 0;
     let familyLockedCount = 0;
     const connectionFilterStatus = new Map<string, string>();
-    // #11089: multi-host self-hosted providers keep a per-connection synced
-    // inventory. Without it, a request can be routed to a host that never had
-    // the model, producing a spurious model-not-found instead of pinning to
-    // the host that does. Empty map = no inventory known = no filtering.
-    const advertisedModelsByConnection = await loadAdvertisedModelsForSelfHostedConnections(
-      connections,
-      requestedModel
-    );
-    const codexExactModel = provider === "codex" && requestedModel
-      ? (await import("@/lib/db/models/activeSyncedCatalog")).getActiveSyncedCatalog("codex")
-          .then((catalog) => catalog.authoritative && catalog.models.some((item) => item.id === requestedModel))
-          .catch(() => false)
-      : Promise.resolve(false);
-    // Resolve against all active accounts before applying caller allowlists or affinity:
-    // the same spelling must not mean a literal on one account and an alias on another.
-    const preserveCodexExactModel = await codexExactModel;
-    const isAgy = provider === "antigravity" || provider === "agy";
-    const agyExactModel = isAgy && requestedModel
-      ? await (await import("@/lib/db/models/activeSyncedCatalog")).getActiveSyncedCatalog(provider)
-          .then((catalog) => catalog.models.some((item) => item.id === requestedModel))
-          .catch(() => false)
-      : false;
-    const agyWireModel = isAgy && requestedModel
-      ? options.antigravityWireModel ?? await (await import("@styxrouter/open-sse/services/antigravityModelResolution.ts"))
-          .resolveAntigravityWireModel(requestedModel, agyExactModel)
-      : undefined;
-    // Filter out unavailable accounts and excluded connection
-    let availableConnections = connections.filter((c) => {
-      if (excludedConnectionIds.has(c.id)) {
-        connectionFilterStatus.set(c.id, "excluded");
-        return false;
+    const checks = await prepareAccountChecks(provider, requestedModel, connections, options);
+    const { preserveCodexExactModel, agyWireModel } = checks;
+    const availableConnections = checks.preferProjects(connections.filter(c => {
+      const status = excludedConnectionIds.has(c.id) ? "excluded" : checks.status(c);
+      connectionFilterStatus.set(c.id, status);
+      if (status === "modelLocked") {
+        if (provider === "antigravity" && getQuotaScopeLabelForProvider(provider, requestedModel) === "family") familyLockedCount++;
+        else modelLockedCount++;
       }
-      if (requestedModel && (isModelExcludedByConnection(requestedModel, c.providerSpecificData) ||
-          (isAgy && agyWireModel && isModelExcludedByConnection(agyWireModel, c.providerSpecificData)))) {
-        connectionFilterStatus.set(c.id, "modelExcluded");
-        return false;
-      }
-      if (
-        requestedModel &&
-        !isModelAdvertisedByConnection(isAgy ? agyWireModel : requestedModel, advertisedModelsByConnection.get(c.id), c.provider, preserveCodexExactModel, isAgy)
-      ) {
-        connectionFilterStatus.set(c.id, "modelNotAdvertised");
-        return false;
-      }
-      if (!allowSuppressedConnections) {
-        if (!allowRateLimitedConnections && isAccountUnavailable(c.rateLimitedUntil)) {
-          connectionFilterStatus.set(c.id, "rateLimited");
-          return false;
-        }
-        if (isTerminalConnectionStatusForModel(c, provider, requestedModel)) {
-          connectionFilterStatus.set(c.id, "terminalStatus");
-          return false;
-        }
-        if (provider === "codex" && isCodexScopeUnavailable(c, requestedModel)) {
-          connectionFilterStatus.set(c.id, "codexScopeLimited");
-          return false;
-        }
-        // Per-model lockout: if this specific model/family is locked on this connection, skip it
-        if (
-          requestedModel &&
-          (isModelLocked(provider, c.id, requestedModel) ||
-            isAlibabaModelFreeDrained(
-              provider,
-              c.providerSpecificData as Record<string, unknown>,
-              requestedModel
-            ))
-        ) {
-          connectionFilterStatus.set(c.id, "modelLocked");
-          if (
-            provider === "antigravity" &&
-            getQuotaScopeLabelForProvider(provider, requestedModel) === "family"
-          ) {
-            familyLockedCount += 1;
-          } else {
-            modelLockedCount += 1;
-          }
-          return false;
-        }
-      }
-      connectionFilterStatus.set(c.id, "available");
-      return true;
-    });
-
-    if (provider === "antigravity" || provider === "agy") {
-      const projectAwareConnections =
-        preferAntigravityConnectionsWithStoredProject(availableConnections);
-      if (projectAwareConnections.length > 0) {
-        availableConnections = projectAwareConnections;
-      }
-    }
+      return status === "available";
+    }));
 
     log.debug(
       "AUTH",
@@ -1901,265 +1893,53 @@ export async function getProviderCredentials(
         : null;
     }
 
-    const orderedConnections = [...leasePolicy.connections].sort((a, b) => {
-      if (a.authType !== "oauth" || b.authType !== "oauth") return 0;
-      const priorityDelta = (a.priority || 999) - (b.priority || 999);
-      if (priorityDelta !== 0) return priorityDelta;
-      return (
-        getOAuthSessionAvailability(b.id, options.sessionKey) -
-        getOAuthSessionAvailability(a.id, options.sessionKey)
-      );
-    });
-
-    const softQuotaFloorPercent = Math.max(
-      0,
-      Math.min(50, toNumber((settings as Record<string, unknown>).softQuotaFloorPercent, 0)),
-    );
-    const accountMinSpacingMs = Math.max(
-      0,
-      Math.min(60_000, toNumber((settings as Record<string, unknown>).accountMinSpacingMs, 0)),
-    );
-
-    if (softQuotaFloorPercent > 0 && orderedConnections.length > 1) {
-      const aboveFloor = orderedConnections.filter((c) => {
-        const headroom = getConnectionQuotaHeadroomPercent(provider, c, requestedModel);
-        return headroom === null || headroom >= softQuotaFloorPercent;
-      });
-      if (aboveFloor.length > 0 && aboveFloor.length < orderedConnections.length) {
-        const belowFloor = orderedConnections.filter((c) => !aboveFloor.includes(c));
-        orderedConnections.splice(0, orderedConnections.length, ...aboveFloor, ...belowFloor);
+    const orderedConnections = orderEligibleAccounts(leasePolicy.connections, provider, requestedModel, settings, options.sessionKey);
+    const policy = accountPolicy(settings, policyId);
+    const chooseAvailable = (selected: ProviderConnectionView) => availableOAuthPeer(selected, orderedConnections, options);
+    const chooseNew = (): AccountSelectionPlan<ProviderConnectionView> => {
+      const fallback = excludeConnectionId !== null || excludedConnectionIds.size > 0;
+      const compare = (a: ProviderConnectionView, b: ProviderConnectionView) =>
+        compareP2CConnections(provider, a, b, requestedModel, quotaResults);
+      const choice = planAccountChoice(orderedConnections, policy, compare, fallback);
+      if (choice) {
+        const connection = chooseAvailable(choice.connection);
+        return { connection, count: choice.count && connection !== choice.connection ? 1 : choice.count };
       }
-    }
-
-    if (accountMinSpacingMs > 0 && orderedConnections.length > 1) {
-      const nowMs = Date.now();
-      const spacedReady = orderedConnections.filter((c) => {
-        if (!c.lastUsedAt) return true;
-        const usedAt = new Date(c.lastUsedAt).getTime();
-        return !Number.isFinite(usedAt) || nowMs - usedAt >= accountMinSpacingMs;
-      });
-      if (spacedReady.length > 0 && spacedReady.length < orderedConnections.length) {
-        const spacedCooling = orderedConnections.filter((c) => !spacedReady.includes(c));
-        orderedConnections.splice(0, orderedConnections.length, ...spacedReady, ...spacedCooling);
+      if (policy.strategy === "p2c") {
+        // Only pools larger than two require a sample.
+        const i = parseInt(randomUUID().slice(0, 8), 16) % orderedConnections.length;
+        let j = parseInt(randomUUID().slice(0, 8), 16) % (orderedConnections.length - 1);
+        if (j >= i) j++;
+        const a = orderedConnections[i];
+        const b = orderedConnections[j];
+        return { connection: chooseAvailable(compare(a, b) <= 0 ? a : b) };
       }
-    }
-
-    const providerStrategyOverrides = (settings.providerStrategies || {}) as Record<
-      string,
-      { fallbackStrategy?: string; stickyRoundRobinLimit?: number }
-    >;
-    const providerOverride = providerStrategyOverrides[resolvedId] || {};
-    const strategy = providerOverride.fallbackStrategy || settings.fallbackStrategy || "fill-first";
+      if (policy.strategy === "strict-random") {
+        const plan = planNextFromDeckSync(`conn:${provider}`, orderedConnections.map(c => c.id));
+        const selected = orderedConnections.find(c => c.id === plan.selectedId) ?? orderedConnections[0];
+        return { connection: chooseAvailable(selected), commit: plan.commit };
+      }
+      const index = parseInt(randomUUID().slice(0, 8), 16) % orderedConnections.length;
+      return { connection: chooseAvailable(orderedConnections[index]) };
+    };
 
     let commitSelectionSideEffects: (() => Promise<void> | void) | undefined;
-    let connection = leasePolicy.activeLease
-      ? orderedConnections.find(
-          (candidate) => candidate.id === leasePolicy.activeLease?.connectionId
-        )
-      : undefined;
-    const affinityPlan =
-      options.lease && !connection
-        ? planSessionAffinityConnection(
-            provider,
-            options.sessionKey,
-            orderedConnections,
-            sessionAffinityTtlMs
-          )
-        : null;
-    const affinityConnection = connection
-      ? connection
-      : options.lease
-        ? affinityPlan?.connection
-        : await selectSessionAffinityConnection(
-            provider,
-            options.sessionKey,
-            orderedConnections,
-            sessionAffinityTtlMs
-          );
-    if (affinityConnection) {
-      connection = affinityConnection;
-      if (options.lease) commitSelectionSideEffects = affinityPlan?.commit;
-      else syncSessionAffinityRuntimeFields(connectionsRaw, connection);
-    } else if (options.sessionKey) {
-      log.info(
-        "AUTH",
-        `session_key=${formatSessionKeyForLog(options.sessionKey)} has no available affinity target`
-      );
-    }
-
-    if (connection) {
-      // Session affinity selected a connection before global sticky routing.
-    } else if (strategy === "round-robin") {
-      const stickyLimit = toNumber(
-        providerOverride.stickyRoundRobinLimit ??
-          (settings as Record<string, unknown>).stickyRoundRobinLimit,
-        3
-      );
-
-      // If excluding account(s) (fallback scenario), skip sticky logic and go straight to LRU.
-      // This prevents same-model retries from getting stuck on a failed account.
-      const isFallbackScenario = excludeConnectionId !== null || excludedConnectionIds.size > 0;
-
-      if (!isFallbackScenario) {
-        // Sort by lastUsed (most recent first) to find current candidate
-        const byRecency = [...orderedConnections].sort((a: any, b: any) => {
-          if (!a.lastUsedAt && !b.lastUsedAt) return (a.priority || 999) - (b.priority || 999);
-          if (!a.lastUsedAt) return 1;
-          if (!b.lastUsedAt) return -1;
-          return new Date(b.lastUsedAt).getTime() - new Date(a.lastUsedAt).getTime();
-        });
-
-        const current = byRecency[0];
-        const currentCount = current?.consecutiveUseCount || 0;
-
-        if (current && current.lastUsedAt && currentCount < stickyLimit) {
-          // Stay with current account
-          connection = current;
-          log.debug(
-            "AUTH",
-            `${provider} round-robin: staying with ${current.id?.slice(0, 8)}... (count=${currentCount}/${stickyLimit})`
-          );
-          // Update lastUsedAt and increment count (await to ensure persistence)
-          const nextCount = (connection.consecutiveUseCount || 0) + 1;
-          const commit = planLastUsedCommit(connection, connectionsRaw, nextCount);
-          if (options.lease) commitSelectionSideEffects = commit;
-          else await commit();
-        } else {
-          // Pick the least recently used (excluding current if possible)
-          // Also penalize accounts with high backoffLevel (previously rate-limited)
-          // so they don't get immediately re-selected after cooldown (#340)
-          const sortedByOldest = [...orderedConnections].sort((a: any, b: any) => {
-            // Penalize previously rate-limited accounts (backoffLevel > 0)
-            const aBackoff = a.backoffLevel || 0;
-            const bBackoff = b.backoffLevel || 0;
-            if (aBackoff !== bBackoff) return aBackoff - bBackoff; // lower backoff first
-            if (!a.lastUsedAt && !b.lastUsedAt) return (a.priority || 999) - (b.priority || 999);
-            if (!a.lastUsedAt) return -1;
-            if (!b.lastUsedAt) return 1;
-            return new Date(a.lastUsedAt).getTime() - new Date(b.lastUsedAt).getTime();
-          });
-
-          connection = sortedByOldest[0];
-          log.debug(
-            "AUTH",
-            `${provider} round-robin: switching to LRU ${connection.id?.slice(0, 8)}... (current count=${currentCount} >= limit=${stickyLimit} or no lastUsedAt)`
-          );
-
-          // Update lastUsedAt and reset count to 1 (await to ensure persistence)
-          const commit = planLastUsedCommit(connection, connectionsRaw, 1);
-          if (options.lease) commitSelectionSideEffects = commit;
-          else await commit();
-        }
+    let connection = leasePolicy.activeLease && orderedConnections.find(c => c.id === leasePolicy.activeLease.connectionId);
+    if (!connection) {
+      const affinity = planSessionAffinityConnection(provider, options.sessionKey, orderedConnections, sessionAffinityTtlMs, chooseNew);
+      if (affinity) {
+        connection = affinity.connection;
+        commitSelectionSideEffects = async () => {
+          await affinity.commit();
+          syncSessionAffinityRuntimeFields(connectionsRaw, affinity.connection);
+        };
       } else {
-        // Fallback scenario: excluded an account due to failure
-        // Always pick the least recently used to ensure proper cycling
-        // Also penalize accounts with high backoffLevel (#340)
-        const sortedByOldest = [...orderedConnections].sort((a: any, b: any) => {
-          const aBackoff = a.backoffLevel || 0;
-          const bBackoff = b.backoffLevel || 0;
-          if (aBackoff !== bBackoff) return aBackoff - bBackoff;
-          if (!a.lastUsedAt && !b.lastUsedAt) return (a.priority || 999) - (b.priority || 999);
-          if (!a.lastUsedAt) return -1;
-          if (!b.lastUsedAt) return 1;
-          return new Date(a.lastUsedAt).getTime() - new Date(b.lastUsedAt).getTime();
-        });
-
-        connection = sortedByOldest[0];
-        log.info(
-          "AUTH",
-          `${provider} round-robin: FALLBACK MODE - excluded_count=${excludedConnectionIds.size} excluded=${formatConnectionPrefixesForLog(excludedConnectionIds)} picked_lru=${connection.id?.slice(0, 8)}...`
-        );
-
-        // Update lastUsedAt and reset count to 1 (await to ensure persistence)
-        const commit = planLastUsedCommit(connection, connectionsRaw, 1);
-        if (options.lease) commitSelectionSideEffects = commit;
-        else await commit();
+        const choice = chooseNew();
+        connection = choice.connection;
+        commitSelectionSideEffects = choice.count === undefined ? choice.commit : planLastUsedCommit(connection, connectionsRaw, choice.count);
       }
-    } else if (strategy === "p2c") {
-      const candidatePool = orderedConnections;
-      // Power of Two Choices: sample from the quota-eligible pool and compare
-      // health instead of defaulting to random-first selection.
-      if (candidatePool.length <= 2) {
-        connection = [...candidatePool].sort((a, b) =>
-          compareP2CConnections(provider, a, b, requestedModel, quotaResults)
-        )[0];
-      } else {
-        const i =
-          parseInt(randomUUID().replace(/-/g, "").substring(0, 8), 16) % candidatePool.length;
-        let j =
-          parseInt(randomUUID().replace(/-/g, "").substring(0, 8), 16) % (candidatePool.length - 1);
-        if (j >= i) j++;
-        const a = candidatePool[i];
-        const b = candidatePool[j];
-        connection =
-          compareP2CConnections(provider, a, b, requestedModel, quotaResults) <= 0 ? a : b;
-      }
-    } else if (strategy === "random") {
-      // Random: Fisher-Yates-inspired random pick
-      const idx =
-        parseInt(randomUUID().replace(/-/g, "").substring(0, 8), 16) % orderedConnections.length;
-      connection = orderedConnections[idx];
-    } else if (strategy === "least-used") {
-      // Least Used: pick the one with oldest lastUsedAt
-      const sorted = [...orderedConnections].sort((a, b) => {
-        if (!a.lastUsedAt && !b.lastUsedAt) return (a.priority || 999) - (b.priority || 999);
-        if (!a.lastUsedAt) return -1;
-        if (!b.lastUsedAt) return 1;
-        return new Date(a.lastUsedAt).getTime() - new Date(b.lastUsedAt).getTime();
-      });
-      connection = sorted[0];
-      // Record the use (#10945). This strategy sorts on the very field it was
-      // not writing, so on a pool where every lastUsedAt is null the tie-break
-      // fell through to `priority` and returned the SAME connection on every
-      // call, forever — the opposite of the documented behaviour, and silent.
-      // round-robin is the only other strategy that reads lastUsedAt and it has
-      // always committed here; least-used now does the same.
-      const commit = planLastUsedCommit(connection, connectionsRaw, 1);
-      if (options.lease) commitSelectionSideEffects = commit;
-      else await commit();
-    } else if (strategy === "cost-optimized") {
-      // Cost Optimized: sort by priority ascending (lower = cheaper/preferred)
-      // Future: can be enhanced with actual cost data per provider
-      const sorted = [...orderedConnections].sort(
-        (a, b) => (a.priority || 999) - (b.priority || 999)
-      );
-      connection = sorted[0];
-    } else if (strategy === "strict-random") {
-      // Strict Random: shuffle deck — uses each account once before reshuffling
-      const ids = orderedConnections.map((c) => c.id);
-      if (options.lease) {
-        const plan = planNextFromDeckSync(`conn:${provider}`, ids);
-        connection =
-          orderedConnections.find((c) => c.id === plan.selectedId) || orderedConnections[0];
-        commitSelectionSideEffects = plan.commit;
-      } else {
-        const selectedId = getNextFromDeckSync(`conn:${provider}`, ids);
-        connection = orderedConnections.find((c) => c.id === selectedId) || orderedConnections[0];
-      }
-    } else {
-      // Default: fill-first (already sorted by priority in getProviderConnections)
-      connection = orderedConnections[0];
     }
-
-    if (options.reserveOAuthSession === true && connection?.authType === "oauth") {
-      const selectedPriority = connection.priority || 999;
-      const selectedAvailability = getOAuthSessionAvailability(connection.id, options.sessionKey);
-      const moreAvailablePeer = [...orderedConnections]
-        .filter(
-          (candidate) =>
-            candidate.authType === "oauth" && (candidate.priority || 999) <= selectedPriority + 1
-        )
-        .sort(
-          (a, b) =>
-            getOAuthSessionAvailability(b.id, options.sessionKey) -
-            getOAuthSessionAvailability(a.id, options.sessionKey)
-        )
-        .find(
-          (candidate) =>
-            getOAuthSessionAvailability(candidate.id, options.sessionKey) > selectedAvailability
-        );
-      if (moreAvailablePeer) connection = moreAvailablePeer;
-    }
+    if (!options.lease && commitSelectionSideEffects) await commitSelectionSideEffects();
 
     let exclusiveLease: ExclusiveConnectionLease | undefined;
     if (options.lease) {

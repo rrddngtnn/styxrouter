@@ -934,6 +934,7 @@ td.row-actions {
 .editor textarea,
 .toolbar input[type="search"],
 .toolbar select,
+.filter-select,
 .version-pin-input {
   background: rgba(var(--surface-tint), 0.03);
   border: 1px solid var(--border);
@@ -974,6 +975,7 @@ td.row-actions {
 .editor textarea:focus,
 .toolbar input[type="search"]:focus,
 .toolbar select:focus,
+.filter-select:focus,
 .version-pin-input:focus {
   outline: none;
   border-color: var(--accent-bright);
@@ -1099,6 +1101,32 @@ td.row-actions {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+.section-heading { align-items: flex-start; margin-bottom: 16px; }
+.section-heading > div:first-child { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.section-heading h2 { margin: 0 0 4px; }
+.section-heading > .row-actions, .toolbar > .row-actions { margin-inline-start: auto; }
+.reload-button { max-width: 100%; flex-shrink: 0; }
+.reload-button svg { flex-shrink: 0; }
+.filter-select, .toolbar > .row-actions > button, .section-heading .reload-button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+}
+.filter-select { text-overflow: ellipsis; cursor: pointer; }
+.filter-select option { background: var(--panel); color: var(--fg); }
+.toolbar > .row-actions { min-width: 0; max-width: 100%; gap: 8px; }
+.toolbar > .row-actions > button { overflow-wrap: anywhere; }
+.settings-fields { display: grid; gap: 12px; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.settings-fields > label, .settings-fields :is(input, select), .settings-card .stack-form { min-width: 0; max-width: 100%; }
+.provider-overrides { display: grid; gap: 4px; overflow-wrap: anywhere; font-size: 14px; }
+@media (max-width: 600px) {
+  .toolbar > .filter-select { flex: 1 1 100%; }
+  .toolbar > .row-actions { margin-inline-start: 0; }
+  .section-heading > .row-actions { align-self: flex-start; }
+}
+@media (pointer: coarse) {
+  .toolbar :is(select, button), .settings-fields :is(input, select), .reload-button { min-height: 44px; }
 }
 .two-col {
   display: grid;
