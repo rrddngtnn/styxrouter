@@ -1381,6 +1381,8 @@ td.grow {
 @media (max-width: 380px) {
   .shell-breadcrumbs { display: none; }
 }
-.settings-conflict { display: grid; gap: 8px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); }
-.settings-conflict p, .settings-conflict ul { margin: 0; }
-.settings-conflict ul { padding-left: 20px; }
+.settings-conflict { display: grid; gap: 10px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--warn); border-radius: 8px; overflow-wrap: anywhere; }
+.settings-conflict p { margin: 0; }
+.settings-conflict-row { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.settings-conflict-row :is(small, code) { display: block; white-space: pre-wrap; }
+.settings-conflict button { white-space: normal; }

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { Modal } from "../lib/actions.tsx";
 import { api } from "../lib/api.ts";
 import { usePreferences } from "../lib/preferences.tsx";
@@ -31,21 +31,20 @@ export function canRefreshCatalog(account: Account, capability: string) {
     && (capability === "supported" || capability === "may-refresh-credentials");
 }
 
-export function AccountAvailability({ account, disabled, onUpdated, renderTrigger }: {
+export function AccountAvailability({ account, disabled, onUpdated, close }: {
   account: Account;
   disabled: boolean;
   onUpdated: () => void;
-  renderTrigger?: (open: () => void) => ReactNode;
+  close: () => void;
 }) {
   const { t } = usePreferences();
-  const [open, setOpen] = useState(false);
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [notice, setNotice] = useState("");
   const path = `/api/providers/${encodeURIComponent(account.provider)}/model-availability?connectionId=${encodeURIComponent(account.id)}`;
-  const catalog = useFetch<Observation & { modelIds: string[] }>(open ? path : null);
-  const check = useFetch<Observation>(open && model ? `${path}&model=${encodeURIComponent(model)}` : null);
+  const catalog = useFetch<Observation & { modelIds: string[] }>(path);
+  const check = useFetch<Observation>(model ? `${path}&model=${encodeURIComponent(model)}` : null);
   const current = model ? check : catalog;
   const refreshable = catalog.data && canRefreshCatalog(account, catalog.data.modelDiscovery);
   const blocked = disabled || busy || catalog.pending || catalog.stale;
@@ -62,28 +61,22 @@ export function AccountAvailability({ account, disabled, onUpdated, renderTrigge
     } catch { setNotice("Catalog update was not completed."); }
     finally { lock.current = false; setBusy(false); }
   }
-  const openDialog = () => { setNotice(""); setModel(""); setOpen(true); };
-  return <>
-    {renderTrigger
-      ? renderTrigger(openDialog)
-      : <button type="button" className="btn-ghost" disabled={disabled} onClick={openDialog}>{t("Model availability")}</button>}
-    <Modal open={open} onOpenChange={value => { if (!lock.current) setOpen(value); }} title={t("Model availability")} description={account.name || account.id}>
-      <div className="stack-form account-availability">
-        <ReadFreshness state={catalog} />
-        {catalog.data && <>
-          <p className="muted">{t("Provider models and cached account checks do not verify access or inference.")}</p>
-          <label>{t("Model")}<select value={model} disabled={busy} onChange={e => setModel(e.target.value)}>
-            <option value="">{t("Choose a model")}</option>
-            {catalog.data.modelIds.map(id => <option key={id} value={id}>{id}</option>)}
-          </select></label>
-          {model && <ReadFreshness state={check} />}
-          {current.data && <CatalogObservation data={current.data} selected={!!model} />}
-          {refreshable && catalog.data.modelDiscovery === "may-refresh-credentials" && <p>{t("Fetching may refresh and save this account’s credentials.")}</p>}
-          {refreshable && <button type="button" className="btn-add" disabled={blocked} onClick={() => void sync()}>{t(busy ? "Fetching models…" : "Refresh catalog")}</button>}
-        </>}
-        {notice && <p role="status">{t(notice)}</p>}
-        <button type="button" className="btn-ghost" disabled={busy || current.pending} onClick={() => { setModel(""); catalog.reload(); }}>{t("Reload")}</button>
-      </div>
-    </Modal>
-  </>;
+  return <Modal open onOpenChange={value => { if (!value && !lock.current) close(); }} title={t("Model availability")} description={account.name || account.id}>
+    <div className="stack-form account-availability">
+      <ReadFreshness state={catalog} />
+      {catalog.data && <>
+        <p className="muted">{t("Provider models and cached account checks do not verify access or inference.")}</p>
+        <label>{t("Model")}<select value={model} disabled={busy} onChange={e => setModel(e.target.value)}>
+          <option value="">{t("Choose a model")}</option>
+          {catalog.data.modelIds.map(id => <option key={id} value={id}>{id}</option>)}
+        </select></label>
+        {model && <ReadFreshness state={check} />}
+        {current.data && <CatalogObservation data={current.data} selected={!!model} />}
+        {refreshable && catalog.data.modelDiscovery === "may-refresh-credentials" && <p>{t("Fetching may refresh and save this account’s credentials.")}</p>}
+        {refreshable && <button type="button" className="btn-add" disabled={blocked} onClick={() => void sync()}>{t(busy ? "Fetching models…" : "Refresh catalog")}</button>}
+      </>}
+      {notice && <p role="status">{t(notice)}</p>}
+      <button type="button" className="btn-ghost" disabled={busy || current.pending} onClick={() => { setModel(""); catalog.reload(); }}>{t("Reload")}</button>
+    </div>
+  </Modal>;
 }

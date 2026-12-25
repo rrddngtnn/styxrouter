@@ -574,6 +574,9 @@ export function ProviderDetail() {
   // rather than displaying synthetic positions as the damaged stored ranks.
   const canReorder = !!routing && accountOrder.length > 1 && rankChanges.length === 0;
   useEffect(() => { setRanking(null); }, [providerId, backTab]);
+  const [availabilityId, setAvailabilityId] = useState<string | null>(null);
+  useEffect(() => { setAvailabilityId(null); }, [providerId, backTab, detailTab]);
+  const availabilityAccount = providerAccounts.find(a => a.id === availabilityId);
   const activeCount = useMemo(
     () => providerAccounts.filter((a) => a.isActive && a.testStatus === "active").length,
     [providerAccounts],
@@ -1161,6 +1164,8 @@ export function ProviderDetail() {
         {ranking && positions.has(ranking.id) && <PriorityDialog key={ranking.id} account={ranking.name ?? ranking.id.slice(0, 8)}
           position={positions.get(ranking.id)!} count={accountOrder.length} disabled={locked}
           move={position => void moveAccount(ranking, position)} close={() => setRanking(null)} />}
+        {availabilityAccount && <AccountAvailability key={availabilityAccount.id} account={availabilityAccount} disabled={locked}
+          onUpdated={accountsState.reload} close={() => setAvailabilityId(null)} />}
         <div className="section-head" style={{ marginBottom: 12 }}>
           <h2 id="provider-connected-accounts-heading" tabIndex={-1} style={{ margin: 0 }}>{tr("Connected accounts")}<span className="tab-count">{providerAccounts.length}</span>
           </h2>
@@ -1377,16 +1382,9 @@ export function ProviderDetail() {
                                 >
                                   {tr("Model rules")}
                                 </DropdownMenu.Item>
-                                <AccountAvailability
-                                  account={a}
-                                  disabled={locked}
-                                  onUpdated={accountsState.reload}
-                                  renderTrigger={(open) => (
-                                    <DropdownMenu.Item className="btn-ghost" disabled={locked} onSelect={open}>
-                                      {tr("Model availability")}
-                                    </DropdownMenu.Item>
-                                  )}
-                                />
+                                <DropdownMenu.Item className="btn-ghost" disabled={locked} onSelect={() => setAvailabilityId(a.id)}>
+                                  {tr("Model availability")}
+                                </DropdownMenu.Item>
                                 <DropdownMenu.Item
                                   className="btn-ghost"
                                   disabled={locked}
