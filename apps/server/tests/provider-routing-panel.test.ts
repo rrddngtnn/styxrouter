@@ -1,7 +1,5 @@
 import "./helpers/test-secrets";
 import { expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { join } from "node:path";
 import { startTestServer } from "./helpers/start-test-server";
 import { stopTestProcess } from "./helpers/stop-test-process";
 
@@ -39,10 +37,10 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     }
     // A legacy gap is visible before repair. Cancelling the confirmation must
     // never mutate the database, even when an account search hides that row.
-    const fixtureDb = new Database(join(process.env.STYX_DATA_DIR!, "storage.sqlite"), { create: false });
-    try {
-      expect(fixtureDb.query("UPDATE provider_connections SET priority=17 WHERE provider=? AND name='Delta'").run(provider).changes).toBe(1);
-    } finally { fixtureDb.close(); }
+    const inventory = await (await http.get(`${base}/api/connections`)).json() as { connections: Array<{ id: string; name: string | null }> };
+    const delta = inventory.connections.find(connection => connection.name === "Delta");
+    expect(delta).toBeTruthy();
+    expect((await http.patch(`${base}/api/connections/${delta!.id}`, { data: { priority: 17 } })).status()).toBe(200);
     const goto = (path: string) => page.goto(`${base}/panel/${path}`);
     await goto(`providers/${provider}?tab=custom`);
     const rows = page.locator(".accounts tbody tr");
