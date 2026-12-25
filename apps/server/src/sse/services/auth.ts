@@ -672,7 +672,7 @@ function getP2CConnectionScore(
     quotaPenalty +
     Math.min(12, (connection.consecutiveUseCount || 0) * 2) +
     getConnectionRecencyPenalty(connection) +
-    Math.min(6, Math.max(0, connection.priority || 0) - 1);
+    Math.min(6, Math.max(0, connection.priority ?? 999) - 1);
 
   return { score, quotaHeadroomPercent };
 }
