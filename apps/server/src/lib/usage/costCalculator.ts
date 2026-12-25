@@ -82,10 +82,6 @@ function normalizeServiceTier(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-function stripCodexEffortSuffix(model: string): string {
-  return model.replace(/-(?:persistent|ultra|max|xhigh|high|medium|low|none)$/i, "");
-}
-
 export function getCodexFastCostMultiplier(
   provider: string | null | undefined,
   model: string | null | undefined,
@@ -194,13 +190,6 @@ export async function calculateCost(
       const normalized = normalizeModelName(model);
       if (normalized !== model) {
         pricing = await getPricingForModel(provider, normalized);
-      }
-      const providerKey = normalizeServiceTier(provider);
-      if (!pricing && (providerKey === "codex" || providerKey === "cx")) {
-        const effortlessModel = stripCodexEffortSuffix(normalized);
-        if (effortlessModel !== normalized) {
-          pricing = await getPricingForModel(provider, effortlessModel);
-        }
       }
     }
     if (!pricing) return 0;

@@ -3,7 +3,7 @@ import {
   normalizeCodexServiceTier,
   type CodexServiceTier,
 } from "./requestDefaults";
-import { CODEX_EFFORT_ORDER } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
+import { stripCodexEffortSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -36,8 +36,6 @@ export const CODEX_FLEX_TIER_DEFAULT_SUPPORTED_MODELS: readonly string[] =
     (model) => !CODEX_FLEX_UNSUPPORTED_MODELS.has(model)
   );
 
-const EFFORTS = CODEX_EFFORT_ORDER.join("|");
-const EFFORT_SUFFIX = new RegExp(`(?:-(?:${EFFORTS})|\\((?:${EFFORTS})\\))$`);
 const DATE_SUFFIX = /-\d{4}-?\d{2}-?\d{2}$/;
 
 export interface CodexGlobalFastServiceTierResolved {
@@ -141,7 +139,7 @@ export function modelMatchesSupportedList(
   if (typeof model !== "string") return false;
   const id = model.trim().toLowerCase().split("/").pop() || "";
   if (!id) return false;
-  const base = id.replace(EFFORT_SUFFIX, "");
+  const base = stripCodexEffortSuffix(id);
   const forms = new Set([id, base, base.replace(DATE_SUFFIX, "")]);
   return supportedModels.some((supported) => forms.has(supported.trim().toLowerCase()));
 }

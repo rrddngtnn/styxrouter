@@ -26,19 +26,27 @@ export const GPT_5_6_SOL_PRICING = {
 };
 
 export const GPT_5_6_TERRA_PRICING = {
+  input: 2.0,
+  output: 12.0,
+  cached: 0.2,
+  reasoning: 12.0,
+  cache_creation: 2.5,
+};
+
+export const GPT_5_6_LUNA_PRICING = {
+  input: 0.2,
+  output: 1.2,
+  cached: 0.02,
+  reasoning: 1.2,
+  cache_creation: 0.25,
+};
+
+// Models without a separate cache write price bill writes at the input rate.
+export const GPT_5_4_PRICING = {
   input: 2.5,
   output: 15.0,
   cached: 0.25,
   reasoning: 15.0,
-  cache_creation: 3.125,
-};
-
-export const GPT_5_6_LUNA_PRICING = {
-  input: 1.0,
-  output: 6.0,
-  cached: 0.1,
-  reasoning: 6.0,
-  cache_creation: 1.25,
 };
 
 // Gemini 3.7 Flash introductory pricing through 2026-12-31. Google and
