@@ -1,15 +1,18 @@
 /* Only the account model-rules portal: keep its intrinsic title/form inside the viewport. */
-.styx-modal:has(.provider-model-rules) {
+.styx-modal:has(.account-availability), .styx-modal:has(.provider-model-rules) {
   width: calc(100vw - 32px);
   min-width: 0;
   box-sizing: border-box;
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
 }
+.account-availability, .account-availability label, .account-availability select,
+.styx-modal:has(.account-availability) .styx-modal-head > div,
 .styx-modal:has(.provider-model-rules) .styx-modal-head > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.account-availability :is(select, button) { max-width: 100%; min-height: 44px; white-space: normal; }
 .styx-modal:has(.provider-model-rules) .styx-icon-btn { flex-shrink: 0; }
 .provider-model-rules, .provider-model-rules > label, .provider-model-rules textarea {
   min-width: 0;

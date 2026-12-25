@@ -31,6 +31,7 @@ import { useFetch } from "../lib/useFetch.ts";
 import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { ProviderIcon } from "../components/ProviderIcon.tsx";
 import { AccountModelTest } from "../components/AccountModelTest.tsx";
+import { AccountAvailability } from "../components/AccountAvailability.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
 import "./providers.css";
 import { filterProviders } from "../lib/provider-search.ts";
@@ -1376,6 +1377,16 @@ export function ProviderDetail() {
                                 >
                                   {tr("Model rules")}
                                 </DropdownMenu.Item>
+                                <AccountAvailability
+                                  account={a}
+                                  disabled={locked}
+                                  onUpdated={accountsState.reload}
+                                  renderTrigger={(open) => (
+                                    <DropdownMenu.Item className="btn-ghost" disabled={locked} onSelect={open}>
+                                      {tr("Model availability")}
+                                    </DropdownMenu.Item>
+                                  )}
+                                />
                                 <DropdownMenu.Item
                                   className="btn-ghost"
                                   disabled={locked}
