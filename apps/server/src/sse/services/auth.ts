@@ -154,7 +154,7 @@ import {
   type CredentialLeaseSelectionContext,
 } from "./exclusiveConnectionLeasePolicy";
 import { readHeaderValue, type AuthRequestHeaders } from "./headerReader.ts";
-import { recordRoutingTrace } from "./routingDecisionTrace.ts";
+import { recordRoutingTrace, type SelectionSource } from "./routingDecisionTrace.ts";
 import {
   getOAuthSessionAvailability,
   reserveOAuthSession,
@@ -188,6 +188,8 @@ export interface CredentialSelectionOptions {
   _leaseRetryWithLockHeld?: boolean;
   /** Internal: freeze the original policy-valid candidate set across lease race/preflight retry. */
   _leaseCandidateIds?: string[];
+  /** Diagnostic only. Exclusions alone do not establish why a retry happened. */
+  traceFallback?: "cooldown-failover" | "quota-filter";
 }
 export type ExclusiveLeaseSelectionResult = {
   exclusiveLease: ExclusiveConnectionLease;
@@ -1451,7 +1453,11 @@ export async function getProviderCredentials(
     });
 
     if (forcedConnectionId) {
-      connections = connections.filter((conn) => conn.id === forcedConnectionId);
+      connections = connections.filter((conn) => {
+        if (conn.id === forcedConnectionId) return true;
+        recordRoutingTrace({ kind: "selection", provider, account: conn.id, reason: "outsidePin" });
+        return false;
+      });
     }
     const activeConnectionsCount = connections.length;
     const rawConnectionsCount = connectionsRaw.length;
@@ -1578,7 +1584,7 @@ export async function getProviderCredentials(
     const connectionFilterStatus = new Map<string, string>();
     const checks = await prepareAccountChecks(provider, requestedModel, connections, options);
     const { preserveCodexExactModel, agyWireModel } = checks;
-    const availableConnections = checks.preferProjects(connections.filter(c => {
+    const passingChecks = connections.filter(c => {
       const status = excludedConnectionIds.has(c.id) ? "excluded" : checks.status(c);
       connectionFilterStatus.set(c.id, status);
       if (status === "modelLocked") {
@@ -1586,7 +1592,12 @@ export async function getProviderCredentials(
         else modelLockedCount++;
       }
       return status === "available";
-    }));
+    });
+    const availableConnections = checks.preferProjects(passingChecks);
+    if (availableConnections.length !== passingChecks.length) {
+      const preferred = new Set(availableConnections);
+      for (const c of passingChecks) if (!preferred.has(c)) connectionFilterStatus.set(c.id, "projectPreference");
+    }
 
     log.debug(
       "AUTH",
@@ -1600,7 +1611,10 @@ export async function getProviderCredentials(
     }
     connections.forEach((c) => {
       const status = connectionFilterStatus.get(c.id);
-      if (status) recordRoutingTrace({ kind: "selection", provider, account: c.id, reason: status });
+      if (status) recordRoutingTrace({
+        kind: "selection", provider, account: c.id, reason: status,
+        cooldownMs: status === "rateLimited" ? cooldownUntilMs(c.rateLimitedUntil) - Date.now() : undefined,
+      });
       const excluded = status === "excluded";
       const rateLimited = status === "rateLimited";
       const terminalStatus = status === "terminalStatus";
@@ -1765,6 +1779,7 @@ export async function getProviderCredentials(
           reasons: evaluation.reasons,
           resetAt: evaluation.resetAt,
         });
+        connectionFilterStatus.set(connection.id, "quotaPolicy");
         recordRoutingTrace({ kind: "selection", provider, account: connection.id, reason: "quotaPolicy" });
         return false;
       });
@@ -1836,6 +1851,7 @@ export async function getProviderCredentials(
         withQuota.push(c);
       } else {
         exhaustedQuota.push(c);
+        connectionFilterStatus.set(c.id, "quotaExhausted");
         recordRoutingTrace({ kind: "selection", provider, account: c.id, reason: "quotaExhausted" });
       }
     }
@@ -1879,6 +1895,12 @@ export async function getProviderCredentials(
       options
     );
     if (leasePolicy.error) return { [leasePolicy.error]: true };
+    if (leasePolicy.connections.length !== policyValidLeaseCandidates.length) {
+      const leaseEligible = new Set(leasePolicy.connections);
+      for (const candidate of policyValidLeaseCandidates) {
+        if (!leaseEligible.has(candidate)) recordRoutingTrace({ kind: "selection", provider, account: candidate.id, reason: "leaseUnavailable" });
+      }
+    }
     if (leasePolicy.connections.length === 0) {
       if (options.lease?.mode === "request" && leasePolicy.activeLease) {
         invalidateManagedLease(options, "CONNECTION_INELIGIBLE");
@@ -1895,7 +1917,15 @@ export async function getProviderCredentials(
 
     const orderedConnections = orderEligibleAccounts(leasePolicy.connections, provider, requestedModel, settings, options.sessionKey);
     const policy = accountPolicy(settings, policyId);
-    const chooseAvailable = (selected: ProviderConnectionView) => availableOAuthPeer(selected, orderedConnections, options);
+    let capacityOverride = false;
+    const chooseAvailable = (selected: ProviderConnectionView) => {
+      const peer = availableOAuthPeer(selected, orderedConnections, options);
+      if (peer !== selected) {
+        capacityOverride = true;
+        recordRoutingTrace({ kind: "selection", provider, account: selected.id, reason: "oauthCapacity" });
+      }
+      return peer;
+    };
     const chooseNew = (): AccountSelectionPlan<ProviderConnectionView> => {
       const fallback = excludeConnectionId !== null || excludedConnectionIds.size > 0;
       const compare = (a: ProviderConnectionView, b: ProviderConnectionView) =>
@@ -1925,21 +1955,45 @@ export async function getProviderCredentials(
 
     let commitSelectionSideEffects: (() => Promise<void> | void) | undefined;
     let connection = leasePolicy.activeLease && orderedConnections.find(c => c.id === leasePolicy.activeLease.connectionId);
-    if (!connection) {
-      const affinity = planSessionAffinityConnection(provider, options.sessionKey, orderedConnections, sessionAffinityTtlMs, chooseNew);
-      if (affinity) {
-        connection = affinity.connection;
-        commitSelectionSideEffects = async () => {
-          await affinity.commit();
-          syncSessionAffinityRuntimeFields(connectionsRaw, affinity.connection);
-        };
-      } else {
-        const choice = chooseNew();
-        connection = choice.connection;
-        commitSelectionSideEffects = choice.count === undefined ? choice.commit : planLastUsedCommit(connection, connectionsRaw, choice.count);
-      }
+    const affinity = connection ? null : planSessionAffinityConnection(provider, options.sessionKey, orderedConnections, sessionAffinityTtlMs, chooseNew);
+    if (affinity) {
+      connection = affinity.connection;
+      commitSelectionSideEffects = async () => {
+        await affinity.commit();
+        syncSessionAffinityRuntimeFields(connectionsRaw, affinity.connection);
+      };
+    } else if (!connection) {
+      const choice = chooseNew();
+      connection = choice.connection;
+      commitSelectionSideEffects = choice.count === undefined ? choice.commit : planLastUsedCommit(connection, connectionsRaw, choice.count);
     }
     if (!options.lease && commitSelectionSideEffects) await commitSelectionSideEffects();
+
+    const selectionSource = (): SelectionSource => {
+      if (options.lease) return "exclusive-lease";
+      if (options.explicitConnectionPin && forcedConnectionId) return "explicit-pin";
+      if (affinity?.reused) return "existing-session-affinity";
+      if (forcedConnectionId) return "forced-connection";
+      if (capacityOverride) return "oauth-capacity";
+      if (options.traceFallback) return options.traceFallback;
+
+      // A skipped sibling isn't necessarily the cause. Only attribute a filter to
+      // a displaced pin or the head of a priority pool without live reordering.
+      const priorityOrder = (policy.strategy === "priority" || policy.strategy === "fill-first") &&
+        connection === leasePolicy.connections[0] && !(toNumber(settings.accountMinSpacingMs) > 0) &&
+        !(toNumber(settings.softQuotaFloorPercent) > 0);
+      const displaced = affinity?.replacedConnectionId ?? (priorityOrder && byPriority(connections[0], connection) < 0 ? connections[0].id : null);
+      const skip = displaced && connectionFilterStatus.get(displaced);
+      if (skip === "quotaPolicy" || skip === "quotaExhausted") return "quota-filter";
+      if (skip === "rateLimited" || skip === "codexScopeLimited") return "cooldown-failover";
+      if (!priorityOrder) return "account-strategy";
+      return affinity && !affinity.replacedConnectionId && !excludedConnectionIds.size ? "new-session-priority" : "priority";
+    };
+    const publish = () => recordRoutingTrace({
+      kind: "selection", provider, account: connection.id, reason: "selected",
+      effectiveStrategy: policy.strategy, selectedPriority: connection.priority,
+      pinAgeMs: affinity?.pinAgeMs, pinTtlMs: affinity?.pinTtlMs, source: selectionSource(),
+    });
 
     let exclusiveLease: ExclusiveConnectionLease | undefined;
     if (options.lease) {
@@ -1953,7 +2007,10 @@ export async function getProviderCredentials(
         });
       if (options.deferLeaseClaim) {
         return materializeConnection(connection, options, {
-          commitSelectionSideEffects,
+          commitSelectionSideEffects: async () => {
+            await commitSelectionSideEffects?.();
+            publish(); // Deferred lease candidates aren't winners until the claim succeeds.
+          },
           selectNextLeaseCandidate,
           ...(provider === "codex" ? { codexExactModel: preserveCodexExactModel ? requestedModel ?? undefined : undefined } : {}),
           ...(agyWireModel && requestedModel ? { antigravityResolvedFor: requestedModel, antigravityWireModel: agyWireModel } : {}),
@@ -1965,6 +2022,7 @@ export async function getProviderCredentials(
         options.lease
       );
       if (claim.kind === "LOST") {
+        recordRoutingTrace({ kind: "selection", provider, account: connection.id, reason: "leaseUnavailable" });
         return getProviderCredentials(provider, null, allowedConnections, requestedModel, {
           ...options,
           excludeConnectionIds: [...excludedConnectionIds, connection.id],
@@ -1976,6 +2034,7 @@ export async function getProviderCredentials(
       exclusiveLease = claim.lease;
       await commitSelectionSideEffects?.();
       if (options.materializeCredentials === false) {
+        publish();
         return { exclusiveLease, connectionId: connection.id, provider: connection.provider };
       }
     }
@@ -1987,7 +2046,7 @@ export async function getProviderCredentials(
       );
     }
 
-    recordRoutingTrace({ kind: "selection", provider, account: connection.id, reason: "selected" });
+    publish();
     return materializeConnection(connection, options, {
       exclusiveLease,
       ...(provider === "codex" ? { codexExactModel: preserveCodexExactModel ? requestedModel ?? undefined : undefined } : {}),
@@ -2052,6 +2111,7 @@ export async function getProviderCredentialsWithQuotaPreflight(
       pendingCredentialSelection ??
       (await getProviderCredentials(provider, null, allowedConnections, requestedModel, {
         ...options,
+        traceFallback: blockedByPreflight.length ? "quota-filter" : options.traceFallback,
         excludeConnectionIds: Array.from(excludedConnectionIds),
         ...(options.lease ? { deferLeaseClaim: true } : {}),
       }));
@@ -2100,6 +2160,7 @@ export async function getProviderCredentialsWithQuotaPreflight(
         options.lease
       );
       if (claim.kind === "LOST") {
+        recordRoutingTrace({ kind: "selection", provider, account: connectionId, reason: "leaseUnavailable" });
         selectedCredentials.releaseOAuthSession?.();
         excludedConnectionIds.add(connectionId);
         pendingCredentialSelection =
@@ -2216,6 +2277,7 @@ export async function getProviderCredentialsWithQuotaPreflight(
 
     selectedCredentials.releaseOAuthSession?.();
 
+    recordRoutingTrace({ kind: "selection", provider, account: connectionId, reason: "quotaPreflight" });
     const unavailableUntil = await markQuotaPreflightAccountUnavailable(
       provider,
       connectionId,

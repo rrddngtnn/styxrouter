@@ -118,6 +118,11 @@ export function planSessionAffinityConnection<T extends SessionAffinityConnectio
 
   return {
     connection,
+    reused: Boolean(existingConnection),
+    replacedConnectionId: existingConnection ? undefined : existing?.connectionId,
+    // Age is measured from creation; the inactivity TTL renews on each touch.
+    pinAgeMs: existingConnection && existing ? Math.max(0, Date.now() - Date.parse(existing.createdAt)) : 0,
+    pinTtlMs: ttlMs,
     commit: async () => {
       const count = existingConnection ? (connection.consecutiveUseCount || 0) + 1 : selection?.count ?? 1;
       if (existingConnection) touchSessionAccountAffinity(sessionKey, provider, Date.now(), ttlMs);
