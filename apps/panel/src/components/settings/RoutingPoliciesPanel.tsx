@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -22,6 +22,42 @@ interface WildcardAlias {
   target: string;
 }
 
+type RoutingPolicySnapshot = {
+  fallbackStrategy: string;
+  comboStrategy: string;
+  requestRetry: number;
+  maxRetryIntervalSec: number;
+  stickyLimit: number;
+  softQuotaFloorPercent: number;
+  accountMinSpacingMs: number;
+  disableStickiness: boolean;
+  promptCacheAffinity: boolean;
+  lkgpEnabled: boolean;
+  autoRefreshQuota: boolean;
+  hideHealthLogs: boolean;
+  debugMode: boolean;
+  watchdogEnabled: boolean;
+  aliasesText: string;
+};
+
+const routingPolicyLabels: Record<keyof RoutingPolicySnapshot, string> = {
+  fallbackStrategy: "Account fallback strategy",
+  comboStrategy: "Combo expansion strategy",
+  requestRetry: "Request retries",
+  maxRetryIntervalSec: "Max retry seconds",
+  stickyLimit: "Sticky limit",
+  softQuotaFloorPercent: "Soft quota floor",
+  accountMinSpacingMs: "Minimum account pacing",
+  disableStickiness: "Combo session stickiness",
+  promptCacheAffinity: "Provider prompt cache affinity",
+  lkgpEnabled: "Last Known Good Provider memory",
+  autoRefreshQuota: "Provider quota auto-refresh",
+  hideHealthLogs: "Health-check requests in call logs",
+  debugMode: "Debug logging",
+  watchdogEnabled: "Stream throughput watchdog",
+  aliasesText: "Wildcard model aliases",
+};
+
 export function RoutingPoliciesPanel() {
   const tr = useTranslator();
   const state = useFetch<Record<string, unknown> & {accountRouting?: AccountRouting}>("/api/settings");
@@ -29,7 +65,7 @@ export function RoutingPoliciesPanel() {
   if (state.status === "error") return <p className="bad">{state.error.message}</p>;
   return <>
     <ReadFreshness state={state} />
-    <RoutingPoliciesForm key={state.data.accountRouting?.revision} initial={state.data} disabled={state.stale || state.pending} onSaved={state.reload} />
+    <RoutingPoliciesForm initial={state.data} disabled={state.stale || state.pending} onSaved={state.reload} />
     {state.stale && <ReloadButton label={tr("Retry")} disabled={state.pending} onClick={state.reload} />}
   </>;
 }
@@ -65,6 +101,56 @@ export function RoutingPoliciesForm({
   const [autoRefreshQuota, setAutoRefreshQuota] = useState<boolean>(initial.autoRefreshProviderQuota !== false);
   const [hideHealthLogs, setHideHealthLogs] = useState<boolean>(Boolean(initial.hideHealthCheckLogs));
   const [debugMode, setDebugMode] = useState<boolean>(Boolean(initial.debugMode));
+  const [savedConflict, setSavedConflict] = useState<(Record<string, unknown> & { accountRouting?: AccountRouting }) | null>(null);
+  const baseline = useRef(initial);
+
+  function draftSnapshot(source: Record<string, unknown> = initial) {
+    return JSON.stringify({ fallbackStrategy, comboStrategy, requestRetry, maxRetryIntervalSec, stickyLimit,
+      softQuotaFloorPercent, accountMinSpacingMs, disableStickiness, promptCacheAffinity, lkgpEnabled,
+      autoRefreshQuota, hideHealthLogs, debugMode, watchdogEnabled, aliasesText,
+      resilienceSettings: source.resilienceSettings });
+  }
+
+  function savedSnapshot(source: Record<string, unknown>) {
+    const resilience = source.resilienceSettings && typeof source.resilienceSettings === "object" ? source.resilienceSettings : {};
+    const stream = (resilience as Record<string, unknown>).streamRecovery;
+    const watchdog = stream && typeof stream === "object" ? (stream as Record<string, unknown>).throughputWatchdog : {};
+    const aliases = Array.isArray(source.wildcardAliases) ? (source.wildcardAliases as WildcardAlias[]) : [];
+    return JSON.stringify({ fallbackStrategy: source.accountRouting?.strategy ?? String(source.fallbackStrategy ?? "fill-first"),
+      comboStrategy: String(source.comboStrategy ?? "fallback"), requestRetry: Number(source.requestRetry ?? 2),
+      maxRetryIntervalSec: Number(source.maxRetryIntervalSec ?? 30), stickyLimit: Number(source.stickyRoundRobinLimit ?? 0),
+      softQuotaFloorPercent: Number(source.softQuotaFloorPercent ?? 0), accountMinSpacingMs: Number(source.accountMinSpacingMs ?? 0),
+      disableStickiness: Boolean(source.disableSessionStickiness), promptCacheAffinity: source.promptCacheAffinityEnabled !== false,
+      lkgpEnabled: Boolean(source.lkgpEnabled), autoRefreshQuota: source.autoRefreshProviderQuota !== false,
+      hideHealthLogs: Boolean(source.hideHealthCheckLogs), debugMode: Boolean(source.debugMode),
+      watchdogEnabled: Boolean((watchdog as Record<string, unknown>)?.enabled),
+      aliasesText: aliases.map((a) => `${a.pattern} = ${a.target}`).join("\n"), resilienceSettings: source.resilienceSettings });
+  }
+
+  useEffect(() => {
+    if (savedSnapshot(initial) === draftSnapshot(baseline.current)) {
+      baseline.current = initial;
+      setSavedConflict(null);
+      return;
+    }
+    if (draftSnapshot() !== savedSnapshot(baseline.current)) setSavedConflict(initial);
+  }, [initial]);
+
+  function applySaved(source: Record<string, unknown> & { accountRouting?: AccountRouting }) {
+    const resilience = source.resilienceSettings && typeof source.resilienceSettings === "object" ? source.resilienceSettings : {};
+    const stream = (resilience as Record<string, unknown>).streamRecovery;
+    const watchdog = stream && typeof stream === "object" ? (stream as Record<string, unknown>).throughputWatchdog : {};
+    const aliases = Array.isArray(source.wildcardAliases) ? (source.wildcardAliases as WildcardAlias[]) : [];
+    setFallbackStrategy(source.accountRouting?.strategy ?? String(source.fallbackStrategy ?? "fill-first"));
+    setComboStrategy(String(source.comboStrategy ?? "fallback")); setRequestRetry(Number(source.requestRetry ?? 2));
+    setMaxRetryIntervalSec(Number(source.maxRetryIntervalSec ?? 30)); setStickyLimit(Number(source.stickyRoundRobinLimit ?? 0));
+    setSoftQuotaFloorPercent(Number(source.softQuotaFloorPercent ?? 0)); setAccountMinSpacingMs(Number(source.accountMinSpacingMs ?? 0));
+    setDisableStickiness(Boolean(source.disableSessionStickiness)); setPromptCacheAffinity(source.promptCacheAffinityEnabled !== false);
+    setLkgpEnabled(Boolean(source.lkgpEnabled)); setAutoRefreshQuota(source.autoRefreshProviderQuota !== false);
+    setHideHealthLogs(Boolean(source.hideHealthCheckLogs)); setDebugMode(Boolean(source.debugMode));
+    setWatchdogEnabled(Boolean((watchdog as Record<string, unknown>)?.enabled)); setAliasesText(aliases.map((a) => `${a.pattern} = ${a.target}`).join("\n"));
+    baseline.current = source; setSavedConflict(null);
+  }
 
   const initResilience = (
     initial.resilienceSettings && typeof initial.resilienceSettings === "object"
