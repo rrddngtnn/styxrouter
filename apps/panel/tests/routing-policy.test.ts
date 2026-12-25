@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mergePolicy, policySnapshot } from "../src/lib/routing-policy.ts";
+import { codexSpeed, mergePolicy, policySnapshot } from "../src/lib/routing-policy.ts";
 
 const base = policySnapshot({ requestRetry: 2, maxRetryIntervalSec: 30, debugMode: false });
 
@@ -28,4 +28,12 @@ test("merge keeps both sides and never sends untouched fields back", () => {
 test("the same change on both sides is not a conflict", () => {
   const same = { ...base, requestRetry: 4 };
   expect(mergePolicy(base, same, same)).toMatchObject({ edits: [], needsReview: false });
+});
+
+test("Codex speed reads stored aliases the way the server applies them", () => {
+  expect(codexSpeed({ enabled: true, tier: "fast" })).toBe("priority");
+  expect(codexSpeed({ enabled: true })).toBe("priority");
+  expect(codexSpeed({ enabled: false })).toBe("default");
+  expect(codexSpeed({ enabled: true, tier: "flex" })).toBe("flex");
+  expect(codexSpeed(undefined)).toBe("default");
 });

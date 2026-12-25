@@ -40,3 +40,11 @@ export function mergePolicy(base: RoutingPolicy, draft: RoutingPolicy, latest: R
   const adopted = keys.filter((key) => draft[key] === base[key] && latest[key] !== base[key]);
   return { merged, edits, conflicts, adopted, needsReview: edits.length > 0 && conflicts.length + adopted.length > 0 };
 }
+
+/** Mirrors the server: "fast" is an alias of "priority", and an enabled override without a known tier means Fast. */
+export function codexSpeed(stored: unknown): "default" | "priority" | "flex" {
+  const { enabled, tier } = record(stored);
+  const value = typeof tier === "string" ? tier.trim().toLowerCase() : "";
+  if (value === "default" || value === "flex") return value;
+  return enabled || value === "priority" || value === "fast" ? "priority" : "default";
+}

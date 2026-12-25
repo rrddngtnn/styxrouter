@@ -142,6 +142,16 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     expect(await settings()).toMatchObject({ requestRetry: 7, maxRetryIntervalSec: 90 });
     expect(await banner.count()).toBe(0);
     await page.setViewportSize({ width: 1360, height: 920 });
+    const speed = { enabled: false, supportedModels: ["gpt-5.5"] };
+    expect((await http.patch(`${base}/api/settings`, { data: { codexServiceTier: speed } })).status()).toBe(200);
+    await goto("models");
+    await page.getByRole("tab", { name: "Thinking & Modality Defaults" }).click();
+    await page.getByLabel("Override Codex speed (Fast mode)").check();
+    await page.getByRole("combobox", { name: "Codex speed", exact: true }).selectOption({ label: "Fast" });
+    reread = settled();
+    await button("Save AI & modality defaults").click();
+    await reread;
+    expect((await settings()).codexServiceTier).toEqual({ enabled: true, tier: "priority", supportedModels: ["gpt-5.5"] });
     for (const [language, theme, width] of [["en", "dark", 1360], ["id", "light", 320]] as const) {
       const id = language === "id";
       await page.evaluate(prefs => localStorage.setItem("styx-panel-preferences", JSON.stringify(prefs)), { theme, language });
