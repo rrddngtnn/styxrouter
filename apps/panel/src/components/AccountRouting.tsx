@@ -6,6 +6,25 @@ import { Modal, useAction } from "../lib/actions.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 
 type StrategyOverride = { fallbackStrategy?: string; stickyRoundRobinLimit?: number };
+export interface OrderHealth {
+  provider: string; total: number; healthy: boolean; changes: number; order: string; revision: string;
+  issues: { nulls: number; zeros: number; invalid: number; duplicates: number; gaps: number };
+}
+
+export function OrderStatus({ health, disabled, repair }: {
+  health: OrderHealth; disabled: boolean; repair: () => void;
+}) {
+  const tr = useTranslator();
+  const { nulls, zeros, invalid, duplicates, gaps } = health.issues;
+  return <div className="account-order-status">
+    <div role="status">{health.healthy ? tr("Priorities are in order") : <>
+      <strong>{tr("{0} of {1} priorities need repair", { 0: health.changes, 1: health.total })}</strong>
+      <div className="muted">{tr("Unset: {0} · Zero: {1} · Invalid: {2} · Duplicate: {3} · Missing ranks: {4}",
+        { 0: nulls, 1: zeros, 2: invalid, 3: duplicates, 4: gaps })}</div>
+    </>}</div>
+    {!health.healthy && <button type="button" className="btn-ghost" disabled={disabled} onClick={repair}>{tr("Repair priorities")}</button>}
+  </div>;
+}
 export interface AccountRouting {
   strategy: string;
   stickyLimit: number;

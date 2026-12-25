@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, KeyRound, Layers, LayoutGrid, Link2, List, Plus, Settings2, Trash2 } from "lucide-react";
 import { MoveButtons, ReloadButton } from "../components/PanelControls.tsx";
-import { type AccountRouting, PriorityMenu, PriorityDialog, ProviderStrategy } from "../components/AccountRouting.tsx";
+import { type AccountRouting, type OrderHealth, OrderStatus, PriorityMenu, PriorityDialog, ProviderStrategy } from "../components/AccountRouting.tsx";
 import { toast } from "sonner";
 import { usePreferences } from "../lib/preferences.tsx";
 import {
@@ -516,6 +516,8 @@ export function ProviderDetail() {
   const location = useLocation();
   const navigate = useNavigate();
   const handoff = location.state as { createdNode?: Node; addKeyFor?: string } | null;
+  const healthPath = `/api/providers/${encodeURIComponent(providerId)}/order-health`;
+  const orderState = useFetch<OrderHealth>(healthPath);
 
   const state = useFetch<ProvidersResponse>("/api/providers");
   const accountsState = useFetch<{ connections?: Account[] }>("/api/connections");
@@ -532,6 +534,7 @@ export function ProviderDetail() {
   const loading = state.status === "loading" || accountsState.status === "loading" || nodesState.status === "loading";
 
   const refresh = () => {
+    orderState.reload();
     state.reload();
     accountsState.reload();
     nodesState.reload();
@@ -628,6 +631,25 @@ export function ProviderDetail() {
   const { busy, error: actionError, run, confirmationDialog } = useAction(refresh);
   const inventoryReady = [state, accountsState, nodesState].every(reader => reader.status === "ok" && !reader.stale && !reader.pending);
   const locked = busy !== null || bulkBusy || !inventoryReady;
+  const health = orderState.data;
+  async function repairOrder() {
+    if (!health || health.healthy || locked || orderState.pending || orderState.stale) return;
+    const result = await run("repair-priorities", async () => {
+      if (currentProviderId.current !== health.provider) return;
+      try {
+        return await api.post<{ changed: boolean }>(`${healthPath}/repair`, { order: health.order, revision: health.revision });
+      } catch (error) {
+        refresh();
+        throw new Error(tr(error instanceof ApiError && error.status === 409
+          ? "Account order changed. Review the refreshed priorities."
+          : "Repair was not confirmed. Check priorities before retrying."));
+      }
+    }, {
+      title: tr("Repair priorities?"), resource: target?.label ?? providerId, action: tr("Repair priorities"),
+      description: tr("Renumber all {0} accounts in the current provider order, including disabled accounts and all sign-in methods. Only priorities change.", { 0: health.total }),
+    });
+    if (result && currentProviderId.current === providerId) toast.success(tr("Priorities are in order"));
+  }
   async function moveAccount(account: Account, priority: number) {
     if (locked || !canReorder || !positions.has(account.id) || priority < 1 || priority > accountOrder.length || priority === positions.get(account.id)) return;
     const result = await run(`rank-${account.id}`, async () => {
@@ -1120,6 +1142,10 @@ export function ProviderDetail() {
       {detailTab === "import" && <ProviderImport key={providerId} providerId={providerId} onSaved={refresh} />}
       {detailTab === "accounts" && <section className="accounts card" style={{ marginTop: 16 }}>
         {routing && <ProviderStrategy key={`${providerId}:${routing.revision}`} routing={routing} provider={providerId} disabled={locked} reload={state.reload} />}
+        {orderState.error || (health && health.total !== accountOrder.length && !orderState.pending && inventoryReady)
+          ? <div className="account-order-status"><span role="status">{tr("Priority check unavailable")}</span>
+            <ReloadButton label={tr("Retry")} disabled={orderState.pending || busy !== null || bulkBusy} onClick={refresh} /></div>
+          : health && health.total > 0 && <OrderStatus health={health} disabled={locked || orderState.pending || orderState.stale} repair={repairOrder} />}
         {ranking && positions.has(ranking.id) && <PriorityDialog key={ranking.id} account={ranking.name ?? ranking.id.slice(0, 8)}
           position={positions.get(ranking.id)!} count={accountOrder.length} disabled={locked}
           move={position => void moveAccount(ranking, position)} close={() => setRanking(null)} />}

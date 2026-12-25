@@ -44,6 +44,7 @@ import {
 } from "../src/lib/db/providers.ts";
 import { cleanupComboConnectionRefs } from "../src/lib/db/combos.ts";
 import { setAccountPriority, StaleAccountOrder } from "../src/lib/db/providers/deletion.ts";
+import { accountOrderHealth, repairAccountOrder } from "../src/lib/db/providers/orderHealth.ts";
 import { getSettings, setProviderStrategy, SettingsRevisionConflictError, updateSettings } from "../src/lib/db/settings.ts";
 import { accountStrategyOverrideSchema, updateSettingsSchema } from "../src/shared/validation/settingsSchemas.ts";
 import { validateProviderApiKey } from "../src/lib/providers/validation.ts";
@@ -327,7 +328,7 @@ export function createAdminApi() {
     ),
     name: r.name || r.display_name || null,
     email: r.email ?? null,
-    priority: r.priority ?? null,
+    priority: Number.isFinite(r.priority) ? r.priority : null,
     isActive: Boolean(r.is_active ?? r.isActive),
     testStatus: r.test_status ?? r.testStatus ?? null,
     lastError: r.last_error ?? r.lastError ?? null,
@@ -355,6 +356,28 @@ export function createAdminApi() {
     );
     const connections = rows.map((row) => connectionView(row, customNodeTypesById));
     return c.json({ connections: tag === undefined ? connections : connections.filter((row) => row.tags.includes(tag)) });
+  });
+
+  const orderPath = "/providers/:provider/order-health";
+  api.get(orderPath, (c) => {
+    c.header("Cache-Control", "no-store");
+    try {
+      return c.json(accountOrderHealth(c.req.param("provider")));
+    } catch { return c.json({ error: "Could not inspect account order" }, 500); }
+  });
+  const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
+  const repairSchema = z.object({ order: fingerprint, revision: fingerprint }).strict();
+  api.post(`${orderPath}/repair`, async (c) => {
+    c.header("Cache-Control", "no-store");
+    const input = repairSchema.safeParse(await bodyOf(c));
+    if (!input.success) return bad(c, "Invalid order snapshot");
+    try {
+      const result = repairAccountOrder(c.req.param("provider"), input.data);
+      return result ? c.json(result) : notFound(c, "Provider accounts");
+    } catch (error) {
+      if (error instanceof StaleAccountOrder) return bad(c, "Account order changed", 409);
+      return c.json({ error: "Could not repair account order" }, 500);
+    }
   });
 
   // Import preview never persists credentials. The request is resubmitted for

@@ -102,3 +102,16 @@
 @media (pointer: coarse) {
   .account-rank .btn-ghost, .account-strategy :is(input, select, button) { min-width: 44px; min-height: 44px; }
 }
+.account-order-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+@media (max-width: 540px) {
+  .account-order-status button { width: 100%; white-space: normal; }
+}
