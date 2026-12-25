@@ -143,6 +143,8 @@ type StreamCompletePayload = {
   itlMs?: number | null;
   /** True when the stream was interrupted (timeout/abort/error) before a clean finish. */
   interrupted?: boolean;
+  /** `service_tier` of the upstream terminal Responses event. Never sent to clients. */
+  serviceTier?: string;
 };
 
 type StreamOptions = {
@@ -2602,6 +2604,7 @@ export function createSSEStream(options: StreamOptions = {}) {
                   status: 200,
                   usage,
                   responseBody,
+                  serviceTier: providerPayloadCollector.getServiceTier(),
                   ttft: timing.ttftMs(),
                   itlMs: timing.avgItlMs(),
                   interrupted: timing.interrupted,
@@ -2945,6 +2948,7 @@ export function createSSEStream(options: StreamOptions = {}) {
                 status: 200,
                 usage: state?.usage,
                 responseBody,
+                serviceTier: providerPayloadCollector.getServiceTier(),
                 // Same OPENAI_RESPONSES carve-out as the passthrough branch above —
                 // the synthesized chat-shaped responseBody drops the `response` object,
                 // and (like the passthrough branch) never carries an `object` marker at

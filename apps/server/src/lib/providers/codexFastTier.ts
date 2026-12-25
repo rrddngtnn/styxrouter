@@ -3,6 +3,7 @@ import {
   normalizeCodexServiceTier,
   type CodexServiceTier,
 } from "./requestDefaults";
+import { CODEX_EFFORT_ORDER } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -14,11 +15,30 @@ export type CodexFastTierValue = CodexServiceTier;
 export type CodexGlobalServiceMode = "none" | CodexServiceTier;
 
 export const CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS: readonly string[] = [
+  "gpt-6.3-astra",
+  "gpt-6.2-astra",
+  "gpt-6.2-sol",
+  "gpt-6.1-sol",
+  "gpt-6.1-terra",
+  "gpt-6-astra",
+  "gpt-6-sol",
+  "gpt-6-luna",
   "gpt-5.6-sol",
   "gpt-5.6-terra",
   "gpt-5.6-luna",
   "gpt-5.5",
+  "gpt-5.4",
 ];
+
+const CODEX_FLEX_UNSUPPORTED_MODELS = new Set(["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"]);
+export const CODEX_FLEX_TIER_DEFAULT_SUPPORTED_MODELS: readonly string[] =
+  CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS.filter(
+    (model) => !CODEX_FLEX_UNSUPPORTED_MODELS.has(model)
+  );
+
+const EFFORTS = CODEX_EFFORT_ORDER.join("|");
+const EFFORT_SUFFIX = new RegExp(`(?:-(?:${EFFORTS})|\\((?:${EFFORTS})\\))$`);
+const DATE_SUFFIX = /-\d{4}-?\d{2}-?\d{2}$/;
 
 export interface CodexGlobalFastServiceTierResolved {
   enabled: boolean;
@@ -35,8 +55,7 @@ export interface CodexGlobalFastServiceTierResolved {
  *
  * Defaults when fields are absent on an enabled config:
  *  - tier            = "priority"  (back-compat: PR #2440 only injected priority)
- *  - supportedModels = CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS
- *    (OpenAI Fast-eligible per models_cache.json)
+ *  - supportedModels = the Fast or Flex default list, matching the tier
  */
 export function resolveCodexGlobalFastServiceTier(
   settings: unknown
@@ -46,7 +65,7 @@ export function resolveCodexGlobalFastServiceTier(
 
   let enabled = false;
   let tier: CodexFastTierValue = "priority";
-  let supportedModels: readonly string[] = CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS;
+  let supportedModels: readonly string[] | null = null;
 
   if (typeof raw === "boolean") {
     enabled = raw;
@@ -54,12 +73,7 @@ export function resolveCodexGlobalFastServiceTier(
     const obj = raw as JsonRecord;
     if (obj.enabled === true) enabled = true;
 
-    if (typeof obj.tier === "string") {
-      const t = obj.tier.trim().toLowerCase();
-      if (t === "default" || t === "priority" || t === "flex") {
-        tier = t;
-      }
-    }
+    tier = normalizeCodexServiceTier(obj.tier) ?? tier;
 
     if (Array.isArray(obj.supportedModels)) {
       const list = obj.supportedModels
@@ -71,6 +85,11 @@ export function resolveCodexGlobalFastServiceTier(
   } else if (record.codexFastServiceTier === true) {
     enabled = true;
   }
+
+  supportedModels ??=
+    tier === "flex"
+      ? CODEX_FLEX_TIER_DEFAULT_SUPPORTED_MODELS
+      : CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS;
 
   return { enabled, tier, supportedModels };
 }
@@ -111,21 +130,20 @@ export function getCodexEffectiveFastServiceTier(
   );
 }
 
-function modelMatchesSupportedList(
+/**
+ * Exact model id, optionally followed by a reasoning effort and/or a release date.
+ * Other suffixes (notably `-pro`) are different models.
+ */
+export function modelMatchesSupportedList(
   model: string | null | undefined,
   supportedModels: readonly string[]
 ): boolean {
-  if (typeof model !== "string" || model.length === 0) return false;
-  const normalizedModel = model.trim().toLowerCase().split("/").pop() || "";
-  if (!normalizedModel) return false;
-  for (const supported of supportedModels) {
-    const candidate = supported.trim().toLowerCase();
-    if (!candidate) continue;
-    if (normalizedModel === candidate || normalizedModel.startsWith(candidate)) {
-      return true;
-    }
-  }
-  return false;
+  if (typeof model !== "string") return false;
+  const id = model.trim().toLowerCase().split("/").pop() || "";
+  if (!id) return false;
+  const base = id.replace(EFFORT_SUFFIX, "");
+  const forms = new Set([id, base, base.replace(DATE_SUFFIX, "")]);
+  return supportedModels.some((supported) => forms.has(supported.trim().toLowerCase()));
 }
 
 export interface ApplyCodexGlobalFastServiceTierOptions {
@@ -136,8 +154,7 @@ export interface ApplyCodexGlobalFastServiceTierOptions {
    */
   model?: string | null;
   /**
-   * Outbound request body. A valid per-request body.service_tier is left untouched
-   * when already set.
+   * Outbound request body. A per-request body.service_tier is never overridden.
    */
   body?: Record<string, unknown> | null;
 }
@@ -170,12 +187,10 @@ export function applyCodexGlobalFastServiceTier<T extends JsonRecord | null | un
 
   const body = options.body;
   const rawBodyTier = body && typeof body === "object" ? (body as JsonRecord).service_tier : null;
-  const normalizedBodyTier =
-    typeof rawBodyTier === "string" ? normalizeCodexServiceTier(rawBodyTier) : null;
-  if (normalizedBodyTier) {
-    if (body && typeof body === "object" && !Array.isArray(body)) {
-      (body as JsonRecord).service_tier = normalizedBodyTier;
-    }
+  // Any explicit client tier wins, including ones we don't know about.
+  if (typeof rawBodyTier === "string" && rawBodyTier.trim()) {
+    const normalizedBodyTier = normalizeCodexServiceTier(rawBodyTier);
+    if (normalizedBodyTier) (body as JsonRecord).service_tier = normalizedBodyTier;
     return credentials;
   }
 

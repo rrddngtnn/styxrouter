@@ -364,6 +364,7 @@ import {
 } from "../utils/cacheControlPolicy.ts";
 import { getCachedSettings } from "@/lib/db/readCache";
 import { applyCodexGlobalFastServiceTier } from "@/lib/providers/codexFastTier";
+import { bindRoutingTrace } from "../../src/sse/services/routingDecisionTrace.ts";
 import { buildUpstreamHeadersForExecute as buildUpstreamHeadersForExecuteFor } from "./chatCore/upstreamExecuteHeaders.ts";
 import {
   resolveEffectiveServiceTier as resolveEffectiveServiceTierFor,
@@ -694,6 +695,16 @@ export async function handleChatCore({
     payload?: unknown,
     maxDepth = 3
   ): EffectiveServiceTier | null => resolveReportedServiceTierFor(provider, payload, maxDepth);
+  const recordServiceTierTrace = bindRoutingTrace();
+  const applyReportedServiceTier = (payload: unknown) => {
+    const reported = resolveReportedServiceTier(payload);
+    if (!reported) return;
+    const account = getCurrentConnectionId();
+    if (effectiveServiceTier === "priority" && reported === "default" && account) {
+      recordServiceTierTrace({ kind: "outcome", provider: "codex", account, reason: "fastDowngraded" });
+    }
+    effectiveServiceTier = reported;
+  };
   // Failure usage record building extracted to chatCore/failureUsage.ts (#3501); the handler keeps
   // the fire-and-forget save + computes latencyMs, so the call sites stay byte-identical.
   const persistFailureUsage = (statusCode: number, errorCode?: string | null) => {
@@ -4872,7 +4883,9 @@ export async function handleChatCore({
       finalBody || translatedBody || body,
       responsePayloadFormat
     );
-    effectiveServiceTier = resolveReportedServiceTier(responseBody) ?? effectiveServiceTier;
+    applyReportedServiceTier(responseBody);
+    // The SSE bridge keeps the tier only for accounting.
+    if (parsed.looksLikeSSE) delete (responseBody as Record<string, unknown>).service_tier;
     // Notify success - caller can clear error status if needed
     if (onRequestSuccess) {
       await onRequestSuccess();
@@ -5459,6 +5472,7 @@ export async function handleChatCore({
     ttft,
     itlMs: streamItlMs,
     interrupted: streamInterrupted,
+    serviceTier: streamServiceTier,
   }) => {
     const normalizedStreamStatus = streamStatus || 200;
     if (streamCompletionRecorded) return;
@@ -5510,7 +5524,9 @@ export async function handleChatCore({
         // Cache capture is non-critical — never block the stream
       }
     }
-    effectiveServiceTier = resolveReportedServiceTier(streamResponseBody) ?? effectiveServiceTier;
+    applyReportedServiceTier(
+      streamServiceTier ? { service_tier: streamServiceTier } : streamResponseBody
+    );
 
     // Context Editing telemetry (streaming): the reconstructed stream body now carries
     // context_management.applied_edits from the final message_delta snapshot. Mirror the
