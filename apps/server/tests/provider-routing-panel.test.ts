@@ -1,5 +1,6 @@
 import "./helpers/test-secrets";
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { startTestServer } from "./helpers/start-test-server";
 import { stopTestProcess } from "./helpers/stop-test-process";
@@ -36,11 +37,36 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
       const created = await http.post(`${base}/api/connections`, { data: { name, provider, apiKey: `fixture-only-${name}` } });
       expect(created.status()).toBe(201);
     }
+    // A legacy gap is visible before repair. Cancelling the confirmation must
+    // never mutate the database, even when an account search hides that row.
+    const fixtureDb = new Database(join(process.env.STYX_DATA_DIR!, "storage.sqlite"), { create: false });
+    try {
+      expect(fixtureDb.query("UPDATE provider_connections SET priority=17 WHERE provider=? AND name='Delta'").run(provider).changes).toBe(1);
+    } finally { fixtureDb.close(); }
     const goto = (path: string) => page.goto(`${base}/panel/${path}`);
     await goto(`providers/${provider}?tab=custom`);
     const rows = page.locator(".accounts tbody tr");
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const order = () => rows.locator(".table-identity").allTextContents();
+    await rows.nth(2).waitFor();
+    expect(await order()).toEqual(["Zulu", "Alpha", "Delta"]);
+    const healthUrl = `${base}/api/providers/${provider}/order-health`;
+    await page.getByLabel("Search accounts", { exact: true }).fill("Alpha");
+    await page.getByText("Preview priority changes", { exact: true }).click();
+    const preview = page.locator(".account-order-status li");
+    expect(await preview.textContent()).toContain("Delta");
+    expect(await preview.textContent()).toContain("#17 → #3");
+    const confirm = page.getByRole("dialog", { name: "Repair priorities?" });
+    await button("Repair priorities").click();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    expect((await (await http.get(healthUrl)).json()).changes).toBe(1);
+    await button("Repair priorities").click();
+    const repaired = page.waitForResponse(r => r.url() === `${healthUrl}/repair` && r.request().method() === "POST");
+    await confirm.getByRole("button", { name: "Repair priorities" }).click();
+    expect((await repaired).status()).toBe(200);
+    await page.locator(".account-order-status").waitFor({ state: "hidden" });
+    expect((await (await http.get(healthUrl)).json()).healthy).toBe(true);
+    await button("Clear search").click();
     await rows.nth(2).waitFor();
     expect(await order()).toEqual(["Zulu", "Alpha", "Delta"]);
     await rows.first().getByRole("button", { name: "Move down", exact: true }).click();

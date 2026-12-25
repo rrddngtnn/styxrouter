@@ -52,6 +52,12 @@ bottom. Ranks start at 1 and include disabled accounts and both OAuth and API
 keys, even when a search or filter hides them. Moving an account keeps the
 other accounts in order and does not switch strategies.
 
+If stored ranks are missing, duplicated or invalid, open **Preview priority
+changes** before choosing **Repair priorities**. The preview covers the whole
+provider, including rows hidden by a filter. Repair assigns consecutive ranks
+in the current order. It does not enable accounts or change credentials. If
+someone changes the order after your preview, review the refreshed list first.
+
 With `priority`, a new session prefers the first eligible account. Existing
 sessions can keep their account. Explicit pins, key restrictions, model
 availability, quota, cooldowns, pacing and capacity can change which account

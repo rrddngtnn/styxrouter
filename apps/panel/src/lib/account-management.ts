@@ -135,6 +135,13 @@ export function filterProviderAccounts<T extends Pick<AccountIdentity, "id" | "n
   return query ? accounts.filter((account) => (account.name ?? account.id.slice(0, 8)).toLocaleLowerCase().includes(query)) : accounts;
 }
 
+// Use the same unfiltered inventory as the move controls. Older servers and
+// fixtures without priority metadata cannot provide a repair snapshot.
+export function changedPriorities(accounts: AccountIdentity[]) {
+  return accounts.flatMap((account, index) => account.priority === undefined || account.priority === index + 1
+    ? [] : [{ id: account.id, from: account.priority, to: index + 1 }]);
+}
+
 export function groupAccounts<T extends AccountIdentity>(accounts: T[], providers: ProviderIdentity[], nodes: NodeIdentity[], tab: AccountTab) {
   const groups = new Map<string, { id: string; label: string; accounts: T[] }>();
   for (const account of accounts) {

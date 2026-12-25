@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { usePreferences } from "../lib/preferences.tsx";
 import {
   accountsForProvider,
+  changedPriorities,
   filterProviderAccounts,
   formatCredentialExpiryHint,
   normalizeAccountAuthBucket,
@@ -516,8 +517,6 @@ export function ProviderDetail() {
   const location = useLocation();
   const navigate = useNavigate();
   const handoff = location.state as { createdNode?: Node; addKeyFor?: string } | null;
-  const healthPath = `/api/providers/${encodeURIComponent(providerId)}/order-health`;
-  const orderState = useFetch<OrderHealth>(healthPath);
 
   const state = useFetch<ProvidersResponse>("/api/providers");
   const accountsState = useFetch<{ connections?: Account[] }>("/api/connections");
@@ -562,11 +561,17 @@ export function ProviderDetail() {
     [allAccounts, providerId, backTab],
   );
   // The rank belongs to the whole provider, never the current auth tab, search or tag filter.
-  const accountOrder = useMemo(() => allAccounts.filter(a => a.provider === providerId).map(a => a.id), [allAccounts, providerId]);
+  const orderRows = useMemo(() => allAccounts.filter(a => a.provider === providerId), [allAccounts, providerId]);
+  const accountOrder = useMemo(() => orderRows.map(a => a.id), [orderRows]);
+  const rankChanges = useMemo(() => changedPriorities(orderRows), [orderRows]);
+  const healthPath = `/api/providers/${encodeURIComponent(providerId)}/order-health`;
+  const orderState = useFetch<OrderHealth>(detailTab === "accounts" && rankChanges.length ? healthPath : null);
   const positions = useMemo(() => new Map(accountOrder.map((id, i) => [id, i + 1])), [accountOrder]);
   const [ranking, setRanking] = useState<Account | null>(null);
   const routing = state.data?.accountRouting;
-  const canReorder = !!routing && accountOrder.length > 1;
+  // A normal move also renumbers its peers. Require a reviewed repair first
+  // rather than displaying synthetic positions as the damaged stored ranks.
+  const canReorder = !!routing && accountOrder.length > 1 && rankChanges.length === 0;
   useEffect(() => { setRanking(null); }, [providerId, backTab]);
   const activeCount = useMemo(
     () => providerAccounts.filter((a) => a.isActive && a.testStatus === "active").length,
@@ -632,8 +637,13 @@ export function ProviderDetail() {
   const inventoryReady = [state, accountsState, nodesState].every(reader => reader.status === "ok" && !reader.stale && !reader.pending);
   const locked = busy !== null || bulkBusy || !inventoryReady;
   const health = orderState.data;
+  const matchingSnapshot = health?.provider === providerId && health.total === accountOrder.length &&
+    health.preview?.length === rankChanges.length && health.preview.every((entry, index) => {
+      const rank = rankChanges[index];
+      return entry.id === rank.id && entry.to === rank.to && (entry.from === "invalid" ? null : entry.from) === rank.from;
+    });
   async function repairOrder() {
-    if (!health || health.healthy || locked || orderState.pending || orderState.stale) return;
+    if (!health || !matchingSnapshot || health.healthy || locked || orderState.pending || orderState.stale) return;
     const result = await run("repair-priorities", async () => {
       if (currentProviderId.current !== health.provider) return;
       try {
@@ -1142,10 +1152,11 @@ export function ProviderDetail() {
       {detailTab === "import" && <ProviderImport key={providerId} providerId={providerId} onSaved={refresh} />}
       {detailTab === "accounts" && <section className="accounts card" style={{ marginTop: 16 }}>
         {routing && <ProviderStrategy key={`${providerId}:${routing.revision}`} routing={routing} provider={providerId} disabled={locked} reload={state.reload} />}
-        {orderState.error || (health && health.total !== accountOrder.length && !orderState.pending && inventoryReady)
+        {orderState.error || (health && !matchingSnapshot && !orderState.pending && inventoryReady)
           ? <div className="account-order-status"><span role="status">{tr("Priority check unavailable")}</span>
             <ReloadButton label={tr("Retry")} disabled={orderState.pending || busy !== null || bulkBusy} onClick={refresh} /></div>
-          : health && health.total > 0 && <OrderStatus health={health} disabled={locked || orderState.pending || orderState.stale} repair={repairOrder} />}
+          : health && matchingSnapshot && <OrderStatus health={health} names={new Map(orderRows.map(a => [a.id, a.name ?? ""]))}
+            disabled={locked || orderState.pending || orderState.stale} repair={repairOrder} />}
         {ranking && positions.has(ranking.id) && <PriorityDialog key={ranking.id} account={ranking.name ?? ranking.id.slice(0, 8)}
           position={positions.get(ranking.id)!} count={accountOrder.length} disabled={locked}
           move={position => void moveAccount(ranking, position)} close={() => setRanking(null)} />}

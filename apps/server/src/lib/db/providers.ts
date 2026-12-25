@@ -65,6 +65,8 @@ function normalizeConnectionProviderSpecificData(
   );
 }
 import {
+  ACCOUNT_ORDER_SQL,
+  ACCOUNT_RANK_SQL,
   withNullableMaxConcurrent,
   withNullableQuotaWindowThresholds,
   withNullableRateLimitOverrides,
@@ -264,7 +266,7 @@ export async function getRawProviderConnections(
     }
     // "group" is a reserved SQL keyword — the schema declares it quoted, so
     // it must be re-quoted here too or the generated SELECT is a syntax error.
-    selectCols = columns.map((col) => (col === "group" ? `"group"` : col)).join(", ");
+    selectCols = columns.map(col => col === "priority" ? ACCOUNT_RANK_SQL : col === "group" ? `"group"` : col).join(", ");
   }
   let sql = `SELECT ${selectCols} FROM provider_connections`;
   const conditions: string[] = [];
@@ -286,7 +288,7 @@ export async function getRawProviderConnections(
   if (conditions.length > 0) {
     sql += " WHERE " + conditions.join(" AND ");
   }
-  sql += " ORDER BY priority ASC, updated_at DESC, id ASC";
+  sql += ` ${ACCOUNT_ORDER_SQL}`;
   if (limit !== undefined) {
     sql += " LIMIT @limit OFFSET @offset";
     params.limit = limit;

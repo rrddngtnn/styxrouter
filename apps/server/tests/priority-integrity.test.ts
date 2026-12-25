@@ -34,6 +34,15 @@ test("order health and concurrent repair preserve every non-rank field and audit
       const preview = await read();
       expect(preview).toMatchObject({ healthy: false, total: 8, changes: 8, issues: { nulls: 1, zeros: 1, invalid: 3, duplicates: 1, gaps: 7 } });
       expect(JSON.stringify(preview)).not.toContain("secret");
+      expect(preview.preview[0]).toEqual({ id: "c0", from: null, to: 1 });
+      expect(preview.preview[7]).toEqual({ id: "c7", from: "invalid", to: 8 });
+      db.exec("UPDATE provider_connections SET priority=9223372036854775807 WHERE id='c6'");
+      const unsafe = await read();
+      expect(unsafe.preview[6]).toEqual({ id: "c6", from: "invalid", to: 7 });
+      const inventory = await (await fetch(a.base + "/api/connections", { headers: { cookie } })).json() as any;
+      expect(inventory.connections.filter(c => c.provider === "openai").map(c => c.id)).toEqual(preview.preview.map(c => c.id));
+      expect(inventory.connections.find(c => c.id === "c6").priority).toBeNull();
+      db.exec("UPDATE provider_connections SET priority=99 WHERE id='c6'");
       const body = { order: preview.order, revision: preview.revision };
       expect((await repair(body, a.base, a.base, "")).status).toBe(401);
       expect((await repair(body, a.base, "https://evil.example")).status).toBe(403);
@@ -58,7 +67,7 @@ test("order health and concurrent repair preserve every non-rank field and audit
       expect(responses.map(r => r.status)).toEqual([200, 200]);
       const results = await Promise.all(responses.map(r => r.json() as Promise<any>));
       expect(results.map(r => r.changed).sort()).toEqual([false, true]);
-      expect(await read()).toMatchObject({ healthy: true, changes: 0 });
+      expect(await read()).toMatchObject({ healthy: true, changes: 0, preview: [] });
       expect(await (await repair(body)).json()).toMatchObject({ changed: false });
       expect(snapshot()).toEqual(before.map((row, i) => row.provider === "openai" ? { ...row, priority: i + 1 } : row));
       expect(audits()).toHaveLength(1);

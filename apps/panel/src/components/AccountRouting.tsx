@@ -8,11 +8,12 @@ import { useTranslator } from "../lib/useTranslator.ts";
 type StrategyOverride = { fallbackStrategy?: string; stickyRoundRobinLimit?: number };
 export interface OrderHealth {
   provider: string; total: number; healthy: boolean; changes: number; order: string; revision: string;
+  preview: Array<{ id: string; from: number | null | "invalid"; to: number }>;
   issues: { nulls: number; zeros: number; invalid: number; duplicates: number; gaps: number };
 }
 
-export function OrderStatus({ health, disabled, repair }: {
-  health: OrderHealth; disabled: boolean; repair: () => void;
+export function OrderStatus({ health, disabled, repair, names }: {
+  health: OrderHealth; disabled: boolean; repair: () => void; names: ReadonlyMap<string, string>;
 }) {
   const tr = useTranslator();
   const { nulls, zeros, invalid, duplicates, gaps } = health.issues;
@@ -23,6 +24,13 @@ export function OrderStatus({ health, disabled, repair }: {
         { 0: nulls, 1: zeros, 2: invalid, 3: duplicates, 4: gaps })}</div>
     </>}</div>
     {!health.healthy && <button type="button" className="btn-ghost" disabled={disabled} onClick={repair}>{tr("Repair priorities")}</button>}
+    {health.preview.length > 0 && <details>
+      <summary>{tr("Preview priority changes")}</summary>
+      <ul>{health.preview.map(({ id, from, to }) => <li key={id}>
+        <span>{names.get(id) || id.slice(0, 8)}</span>
+        <span>{from === null ? tr("Unset") : from === "invalid" ? tr("Invalid priority") : `#${from}`} → #{to}</span>
+      </li>)}</ul>
+    </details>}
   </div>;
 }
 export interface AccountRouting {
