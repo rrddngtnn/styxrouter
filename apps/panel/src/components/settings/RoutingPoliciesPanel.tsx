@@ -104,19 +104,12 @@ export function RoutingPoliciesForm({
   const [savedConflict, setSavedConflict] = useState<(Record<string, unknown> & { accountRouting?: AccountRouting }) | null>(null);
   const baseline = useRef(initial);
 
-  function draftSnapshot(source: Record<string, unknown> = initial) {
-    return JSON.stringify({ fallbackStrategy, comboStrategy, requestRetry, maxRetryIntervalSec, stickyLimit,
-      softQuotaFloorPercent, accountMinSpacingMs, disableStickiness, promptCacheAffinity, lkgpEnabled,
-      autoRefreshQuota, hideHealthLogs, debugMode, watchdogEnabled, aliasesText,
-      resilienceSettings: source.resilienceSettings });
-  }
-
-  function savedSnapshot(source: Record<string, unknown>) {
+  function savedSnapshot(source: Record<string, unknown>): RoutingPolicySnapshot {
     const resilience = source.resilienceSettings && typeof source.resilienceSettings === "object" ? source.resilienceSettings : {};
     const stream = (resilience as Record<string, unknown>).streamRecovery;
     const watchdog = stream && typeof stream === "object" ? (stream as Record<string, unknown>).throughputWatchdog : {};
     const aliases = Array.isArray(source.wildcardAliases) ? (source.wildcardAliases as WildcardAlias[]) : [];
-    return JSON.stringify({ fallbackStrategy: source.accountRouting?.strategy ?? String(source.fallbackStrategy ?? "fill-first"),
+    return { fallbackStrategy: (source.accountRouting as AccountRouting | undefined)?.strategy ?? String(source.fallbackStrategy ?? "fill-first"),
       comboStrategy: String(source.comboStrategy ?? "fallback"), requestRetry: Number(source.requestRetry ?? 2),
       maxRetryIntervalSec: Number(source.maxRetryIntervalSec ?? 30), stickyLimit: Number(source.stickyRoundRobinLimit ?? 0),
       softQuotaFloorPercent: Number(source.softQuotaFloorPercent ?? 0), accountMinSpacingMs: Number(source.accountMinSpacingMs ?? 0),
@@ -124,16 +117,44 @@ export function RoutingPoliciesForm({
       lkgpEnabled: Boolean(source.lkgpEnabled), autoRefreshQuota: source.autoRefreshProviderQuota !== false,
       hideHealthLogs: Boolean(source.hideHealthCheckLogs), debugMode: Boolean(source.debugMode),
       watchdogEnabled: Boolean((watchdog as Record<string, unknown>)?.enabled),
-      aliasesText: aliases.map((a) => `${a.pattern} = ${a.target}`).join("\n"), resilienceSettings: source.resilienceSettings });
+      aliasesText: aliases.map((a) => `${a.pattern} = ${a.target}`).join("\n") };
+  }
+
+  function draftSnapshot(): RoutingPolicySnapshot {
+    return { fallbackStrategy, comboStrategy, requestRetry, maxRetryIntervalSec, stickyLimit,
+      softQuotaFloorPercent, accountMinSpacingMs, disableStickiness, promptCacheAffinity, lkgpEnabled,
+      autoRefreshQuota, hideHealthLogs, debugMode, watchdogEnabled, aliasesText };
+  }
+
+  function snapshotText(snapshot: RoutingPolicySnapshot) {
+    return JSON.stringify(snapshot);
+  }
+
+  function formatSnapshotValue(key: keyof RoutingPolicySnapshot, value: RoutingPolicySnapshot[keyof RoutingPolicySnapshot]) {
+    if (key === "aliasesText") return String(value) || tr("None");
+    if (typeof value === "boolean") return value ? tr("Enabled") : tr("Disabled");
+    if (key === "softQuotaFloorPercent") return `${value}%`;
+    if (key === "accountMinSpacingMs") return `${value} ms`;
+    if (key === "maxRetryIntervalSec") return `${value} s`;
+    return String(value);
+  }
+
+  function changedSnapshotFields(saved: RoutingPolicySnapshot): (keyof RoutingPolicySnapshot)[] {
+    const draft = draftSnapshot();
+    return (Object.keys(draft) as (keyof RoutingPolicySnapshot)[]).filter((key) => draft[key] !== saved[key]);
   }
 
   useEffect(() => {
-    if (savedSnapshot(initial) === draftSnapshot(baseline.current)) {
+    const saved = savedSnapshot(initial);
+    const draft = draftSnapshot();
+    const previousSaved = savedSnapshot(baseline.current);
+    const revisionChanged = initial.accountRouting?.revision !== baseline.current.accountRouting?.revision;
+    if (snapshotText(saved) === snapshotText(draft) && !revisionChanged) {
       baseline.current = initial;
       setSavedConflict(null);
       return;
     }
-    if (draftSnapshot() !== savedSnapshot(baseline.current)) setSavedConflict(initial);
+    if (revisionChanged || snapshotText(saved) !== snapshotText(previousSaved)) setSavedConflict(initial);
   }, [initial]);
 
   function applySaved(source: Record<string, unknown> & { accountRouting?: AccountRouting }) {
@@ -152,14 +173,13 @@ export function RoutingPoliciesForm({
     baseline.current = source; setSavedConflict(null);
   }
 
-  const conflictFields = savedConflict
-    ? (Object.keys(routingPolicyLabels) as Array<keyof RoutingPolicySnapshot>).filter((key) => {
-      const draft = draftSnapshot();
-      const saved = savedSnapshot(savedConflict);
-      return draft !== saved && key !== "aliasesText" || key === "aliasesText" && aliasesText !== (Array.isArray(savedConflict.wildcardAliases)
-        ? (savedConflict.wildcardAliases as WildcardAlias[]).map((a) => `${a.pattern} = ${a.target}`).join("\n") : "");
-    })
-    : [];
+  function keepDraftAgainstSaved() {
+    if (!savedConflict) return;
+    // Advance the revision and saved baseline, but leave every local control untouched.
+    // The next save merges the draft fields onto this latest snapshot.
+    baseline.current = savedConflict;
+    setSavedConflict(null);
+  }
 
   const initResilience = (
     initial.resilienceSettings && typeof initial.resilienceSettings === "object"
@@ -231,9 +251,12 @@ export function RoutingPoliciesForm({
         target: line.slice(eq + 1).trim(),
       });
     }
+    const latestSaved = baseline.current;
+    const saved = savedSnapshot(latestSaved);
+    const draft = draftSnapshot();
     const existingResilience =
-      initial.resilienceSettings && typeof initial.resilienceSettings === "object" && !Array.isArray(initial.resilienceSettings)
-        ? (initial.resilienceSettings as Record<string, JsonValue>)
+      latestSaved.resilienceSettings && typeof latestSaved.resilienceSettings === "object" && !Array.isArray(latestSaved.resilienceSettings)
+        ? (latestSaved.resilienceSettings as Record<string, JsonValue>)
         : {};
     const existingStreamRecovery =
       existingResilience.streamRecovery && typeof existingResilience.streamRecovery === "object" && !Array.isArray(existingResilience.streamRecovery)
@@ -244,50 +267,60 @@ export function RoutingPoliciesForm({
         ? (existingStreamRecovery.throughputWatchdog as Record<string, JsonValue>)
         : {};
 
-    await run("save", () =>
-      api.patch("/api/settings", {
-        ...(routing && { expectedRevision: routing.revision }),
-        fallbackStrategy,
-        comboStrategy,
-        requestRetry: Math.max(0, Math.min(10, Math.round(requestRetry))),
-        maxRetryIntervalSec: Math.max(0, Math.min(300, Math.round(maxRetryIntervalSec))),
-        stickyRoundRobinLimit: Math.max(0, Math.min(1000, Math.round(stickyLimit))),
-        softQuotaFloorPercent: Math.max(0, Math.min(50, Math.round(softQuotaFloorPercent))),
-        accountMinSpacingMs: Math.max(0, Math.min(60000, Math.round(accountMinSpacingMs))),
-        disableSessionStickiness: disableStickiness,
-        promptCacheAffinityEnabled: promptCacheAffinity,
-        lkgpEnabled,
-        autoRefreshProviderQuota: autoRefreshQuota,
-        hideHealthCheckLogs: hideHealthLogs,
-        debugMode,
-        resilienceSettings: {
-          ...existingResilience,
-          streamRecovery: {
-            ...existingStreamRecovery,
-            enabled: false,
-            continueMidStream: false,
-            throughputWatchdog: {
-              ...existingWatchdog,
-              enabled: watchdogEnabled,
-            },
-          },
-        },
-        wildcardAliases,
-      }),
-    );
+    const updates: Record<string, JsonValue> = {
+      ...(latestSaved.accountRouting && { expectedRevision: latestSaved.accountRouting.revision }),
+    };
+    if (draft.fallbackStrategy !== saved.fallbackStrategy) updates.fallbackStrategy = fallbackStrategy;
+    if (draft.comboStrategy !== saved.comboStrategy) updates.comboStrategy = comboStrategy;
+    if (draft.requestRetry !== saved.requestRetry) updates.requestRetry = Math.max(0, Math.min(10, Math.round(requestRetry)));
+    if (draft.maxRetryIntervalSec !== saved.maxRetryIntervalSec) updates.maxRetryIntervalSec = Math.max(0, Math.min(300, Math.round(maxRetryIntervalSec)));
+    if (draft.stickyLimit !== saved.stickyLimit) updates.stickyRoundRobinLimit = Math.max(0, Math.min(1000, Math.round(stickyLimit)));
+    if (draft.softQuotaFloorPercent !== saved.softQuotaFloorPercent) updates.softQuotaFloorPercent = Math.max(0, Math.min(50, Math.round(softQuotaFloorPercent)));
+    if (draft.accountMinSpacingMs !== saved.accountMinSpacingMs) updates.accountMinSpacingMs = Math.max(0, Math.min(60000, Math.round(accountMinSpacingMs)));
+    if (draft.disableStickiness !== saved.disableStickiness) updates.disableSessionStickiness = disableStickiness;
+    if (draft.promptCacheAffinity !== saved.promptCacheAffinity) updates.promptCacheAffinityEnabled = promptCacheAffinity;
+    if (draft.lkgpEnabled !== saved.lkgpEnabled) updates.lkgpEnabled = lkgpEnabled;
+    if (draft.autoRefreshQuota !== saved.autoRefreshQuota) updates.autoRefreshProviderQuota = autoRefreshQuota;
+    if (draft.hideHealthLogs !== saved.hideHealthLogs) updates.hideHealthCheckLogs = hideHealthLogs;
+    if (draft.debugMode !== saved.debugMode) updates.debugMode = debugMode;
+    if (draft.watchdogEnabled !== saved.watchdogEnabled) updates.resilienceSettings = {
+      ...existingResilience,
+      streamRecovery: {
+        ...existingStreamRecovery,
+        enabled: false,
+        continueMidStream: false,
+        throughputWatchdog: { ...existingWatchdog, enabled: watchdogEnabled },
+      },
+    } as JsonValue;
+    if (draft.aliasesText !== saved.aliasesText) updates.wildcardAliases = wildcardAliases;
+    await run("save", () => api.patch("/api/settings", updates));
   }
 
   return (
     <section className="settings-card">
-      {savedConflict && <div className="settings-conflict" role="alert">
-        <strong>{tr("Saved routing policies changed elsewhere")}</strong>
-        <p>{tr("Your draft is preserved. Review the changed fields before choosing a resolution.")}</p>
-        {conflictFields.length > 0 && <ul>{conflictFields.map(key => <li key={key}>{tr(routingPolicyLabels[key])}</li>)}</ul>}
-        <div className="row-actions">
-          <button type="button" className="btn-ghost" onClick={() => applySaved(savedConflict)}>{tr("Use saved policies")}</button>
-          <button type="button" className="btn-add" onClick={() => setSavedConflict(null)}>{tr("Keep my draft")}</button>
-        </div>
-      </div>}
+      {savedConflict && (() => {
+        const saved = savedSnapshot(savedConflict);
+        const changed = changedSnapshotFields(saved);
+        return <div role="alert" style={{ display: "grid", gap: 10, marginBottom: 16, padding: 14, border: "1px solid var(--warning, #c98a18)", borderRadius: 8 }}>
+          <strong>{tr("Saved routing policies changed while you were editing.")}</strong>
+          <p className="muted" style={{ margin: 0 }}>{tr("Your draft is preserved. Review each difference before choosing how to continue.")}</p>
+          <div style={{ display: "grid", gap: 6 }}>
+            {changed.length === 0 && <span className="muted">{tr("Only unrelated settings changed; your draft can be saved safely.")}</span>}
+            {changed.map((key) => {
+              const draft = draftSnapshot()[key];
+              return <div key={key} style={{ display: "grid", gridTemplateColumns: "minmax(180px, 1fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
+                <strong>{tr(routingPolicyLabels[key])}</strong>
+                <span><small className="muted">{tr("Saved")}</small><br /><code style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{formatSnapshotValue(key, saved[key])}</code></span>
+                <span><small className="muted">{tr("Your draft")}</small><br /><code style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{formatSnapshotValue(key, draft)}</code></span>
+              </div>;
+            })}
+          </div>
+          <div className="row-actions">
+            <button type="button" className="btn-add" onClick={keepDraftAgainstSaved}>{tr("Keep my draft and merge with saved")}</button>
+            <button type="button" className="btn-ghost" onClick={() => applySaved(savedConflict)}>{tr("Use all saved policies")}</button>
+          </div>
+        </div>;
+      })()}
       <form className="stack-form" onSubmit={submit}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 24, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 14 }}>
