@@ -47,7 +47,7 @@ docker run -d --name styxrouter \
   -p 127.0.0.1:20128:20128 \
   --env-file .env \
   -v styx-data:/data \
-  ghcr.io/rrddngtnn/styxrouter:v0.5.8
+  ghcr.io/rrddngtnn/styxrouter:v0.5.9
 ```
 
 This publishes the router only on this machine. For other devices, follow
