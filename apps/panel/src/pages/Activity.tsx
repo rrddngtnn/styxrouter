@@ -2,7 +2,8 @@ import { modelLookup } from "./Usage.tsx";
 import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Play, Radio, RefreshCw, Terminal } from "lucide-react";
+import { Copy, Play, Radio, Terminal } from "lucide-react";
+import { FilterSelect, ReloadButton } from "../components/PanelControls.tsx";
 import { useFilterQuery } from "../lib/filter-query.ts";
 import { useSearchParams } from "react-router-dom";
 import { pollEligible } from "../lib/polling.ts";
@@ -14,7 +15,7 @@ import { TableScroll } from "../components/TableScroll.tsx";
 import { Pagination } from "../components/Pagination.tsx";
 import { WebhookAlertsSection } from "../components/settings/HealthAndVersionsSettings.tsx";
 import { Modal } from "../lib/actions.tsx";
-import { api } from "../lib/api.ts";
+import { liveRoutingNote, previewRouting } from "../lib/routing-preview.ts";
 import { decodeUpstreamError } from "../lib/error-decoder.ts";
 import { DASH, int, ms, when } from "../lib/format.ts";
 import { paginationState } from "../lib/pagination.ts";
@@ -145,10 +146,7 @@ export function Activity() {
                 <Radio size={14} />
                 <span>{liveTail ? tr("Live tail: ON") : tr("Live tail")}</span>
               </button>
-              <button type="button" className="btn-ghost" onClick={state.reload}>
-                <RefreshCw size={14} />
-                <span>{tr("Refresh")}</span>
-              </button>
+              <ReloadButton label={tr("Refresh")} disabled={state.pending} onClick={state.reload} />
             </>
           )}
         </div>
@@ -194,18 +192,18 @@ export function Activity() {
         />
         <label className="check">
           <input type="checkbox" checked={onlyErrors} onChange={(e) => toggleErrors(e.target.checked)} />{tr("errors only")}</label>
-        <select
+        <FilterSelect
           value={limit}
           onChange={(e) => {
             query.commit({ limit: e.target.value }, true);
             setPage(1);
           }}
-          aria-label={tr("Fetch window")}
+          label={tr("Fetch window")}
         >
           {[100, 250, 500].map((n) => (
             <option key={n} value={n}>{tr("Last {0} requests", {0: String(n)})}</option>
           ))}
-        </select>
+        </FilterSelect>
         <span className="muted" style={{ marginLeft: "auto" }}>
           {rows.length} {tr(rows.length === 1 ? "request" : "requests")}
         </span>
@@ -442,14 +440,14 @@ export function Activity() {
                   setDryRunBusy(true);
                   setDryRunNote(null);
                   try {
-                    const res = await api.post<{
-                      winner: { provider: string; model: string; accountName: string | null; accountId: string } | null;
-                      steps: Array<{ eligibleCount: number; candidates: unknown[] }>;
-                    }>("/api/routing/dry-run", { target });
+                    const res = await previewRouting(target);
+                    const note = liveRoutingNote(res);
                     if (res.winner) {
                       setDryRunNote(
                         tr("Dry-run winner for {0}: {1} → {2}", { 0: describe(target), 1: describe(`${res.winner.provider}/${res.winner.model}`), 2: res.winner.accountName ?? res.winner.accountId.slice(0, 8) }),
                       );
+                    } else if (note) {
+                      setDryRunNote(tr(note));
                     } else {
                       setDryRunNote(tr("Dry-run for {0}: 0 eligible accounts currently available.", { 0: describe(target) }));
                     }

@@ -3,7 +3,7 @@
 ## Published image
 
 Follow the [Docker quick start](README.md#quick-start) to run
-`ghcr.io/rrddngtnn/styxrouter:v0.5.7` on `linux/amd64` and send a request.
+`ghcr.io/rrddngtnn/styxrouter:v0.5.8` on `linux/amd64` and send a request.
 There is no published ARM64 image. Pin a version or digest for predictable
 updates; `latest` tracks approved releases from `main`.
 
@@ -53,7 +53,7 @@ but requests return `400 unsupported_provider`. The listener on `20130` and
 For a quick-start installation, pull the target image before removing the old container:
 
 ```sh
-docker pull ghcr.io/rrddngtnn/styxrouter:v0.5.7 &&
+docker pull ghcr.io/rrddngtnn/styxrouter:v0.5.8 &&
   docker stop styxrouter && docker rm styxrouter
 ```
 

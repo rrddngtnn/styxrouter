@@ -9,6 +9,7 @@
  */
 
 import { getDbInstance } from "../core";
+import { auditAdminChange } from "../adminAudit";
 import { backupBeforeDestructiveWrite } from "../preWriteBackup";
 import { cleanupComboConnectionRefs } from "../combos";
 import { deleteLKGPByConnectionIds } from "../settings/lkgp";
@@ -141,6 +142,7 @@ export async function deleteProviderConnection(id: string) {
     db.prepare("DELETE FROM quota_snapshots WHERE connection_id = ?").run(id);
     deletedSyncedModels = _deleteConnectionCachesInTransaction(db, [{ id, provider: providerId }]);
     db.prepare("DELETE FROM provider_connections WHERE id = ?").run(id);
+    reorderConnections(db, providerId);
     if (providerId === "codex") reconcileCodexContextWindowsInTransaction();
   })();
 
@@ -152,7 +154,6 @@ export async function deleteProviderConnection(id: string) {
 
   await _cleanupInMemoryConnectionCaches([id]);
   bumpProxyConfigGeneration();
-  reorderConnections(db, providerId);
   // No post-write backup: the attempt precedes deletion.
   invalidateDbCache("connections"); // Bust connections read cache
   if (deletedSyncedModels) invalidateModelCatalogCache();
@@ -183,6 +184,7 @@ export async function deleteProviderConnections(ids: string[]): Promise<number> 
       .prepare(`DELETE FROM provider_connections WHERE id IN (${placeholders})`)
       .run(...existingIds);
 
+    for (const provider of new Set(existingConnections.map(c => c.provider))) reorderConnections(db, provider);
     if (hasCodex) reconcileCodexContextWindowsInTransaction();
     return result.changes ?? 0;
   })();
@@ -254,20 +256,62 @@ export async function deleteProviderConnectionsByProvider(providerId: string) {
 }
 
 export async function reorderProviderConnections(providerId: string) {
-  const db = getDbInstance() as unknown as DbLike;
-  reorderConnections(db, providerId);
+  const db = getDbInstance();
+  if (db.immediate(() => reorderConnections(db as unknown as DbLike, providerId))) {
+    invalidateDbCache("connections");
+  }
 }
 
-export function reorderConnections(db: DbLike, providerId: string) {
-  const rows = db
-    .prepare(
-      "SELECT id, priority, updated_at FROM provider_connections WHERE provider = ? ORDER BY priority ASC, updated_at DESC"
-    )
-    .all(providerId);
+type Rank = { id: string; priority: number | null };
+type Move = { id: string; priority: number; expectedOrder?: string[] };
+export class StaleAccountOrder extends Error {}
 
-  const update = db.prepare("UPDATE provider_connections SET priority = ? WHERE id = ?");
+/** Move to an absolute one-based position, including disabled accounts and both auth modes. */
+export function reorderConnections(db: DbLike, providerId: string, move?: Move): boolean {
+  const rows = db.prepare<Rank>(
+    "SELECT id, priority FROM provider_connections WHERE provider = ? ORDER BY priority ASC, updated_at DESC, id ASC"
+  ).all(providerId);
+  if (move) {
+    const from = rows.findIndex(row => row.id === move.id);
+    if (from < 0) throw new StaleAccountOrder();
+    const expected = move.expectedOrder;
+    const to = Math.max(0, Math.min(move.priority - 1, rows.length - 1));
+    if (expected && (expected.length !== rows.length || rows.some((row, i) => row.id !== expected[i]))) {
+      // Accept an exact replay, but never apply a move from a stale inventory.
+      const previousIndex = expected.indexOf(move.id);
+      if (previousIndex < 0 || expected.length !== rows.length || from !== to) throw new StaleAccountOrder();
+      const replay = [...expected];
+      replay.splice(previousIndex, 1);
+      replay.splice(to, 0, move.id);
+      if (rows.some((row, i) => row.id !== replay[i])) throw new StaleAccountOrder();
+      return false;
+    }
+    const [target] = rows.splice(from, 1);
+    rows.splice(to, 0, target);
+  }
+  let changed = false;
+  const update = db.prepare("UPDATE provider_connections SET priority = ? WHERE id = ? AND provider = ?");
   rows.forEach((row, index) => {
-    const current = toRecord(row);
-    update.run(index + 1, current.id);
+    if (row.priority === index + 1) return;
+    if (update.run(index + 1, row.id, providerId).changes !== 1) throw new StaleAccountOrder();
+    changed = true;
   });
+  return changed;
+}
+
+/** The panel must not round-trip credentials, use timestamps as ranks, or write a partial order. */
+export function setAccountPriority(move: Move) {
+  const db = getDbInstance();
+  const result = db.immediate(() => {
+    const row = db.prepare("SELECT provider FROM provider_connections WHERE id = ?").get(move.id) as { provider: string } | undefined;
+    if (!row) return null;
+    const changed = reorderConnections(db as unknown as DbLike, row.provider, move);
+    if (changed) {
+      const rank = db.prepare("SELECT priority FROM provider_connections WHERE id = ?").get(move.id) as Rank;
+      auditAdminChange(db, "connection.priority", move.id, { provider: row.provider, priority: rank.priority });
+    }
+    return { success: true, changed };
+  });
+  if (result?.changed) invalidateDbCache("connections");
+  return result;
 }

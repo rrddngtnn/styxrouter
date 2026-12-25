@@ -6,6 +6,7 @@ import { ProviderIcon } from "../components/ProviderIcon.tsx";
 import { Download } from "lucide-react";
 import { LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
+import { FilterSelect } from "../components/PanelControls.tsx";
 import { BarChart, Stat } from "../lib/charts.tsx";
 import { DASH, downloadCsv, int, ms, num, pctText, providerLabel, usd, when } from "../lib/format.ts";
 import type { Analytics, Day } from "../lib/types.ts";
@@ -145,10 +146,9 @@ export function Usage() {
           <p className="muted" style={{ margin: 0 }}>{tr("Request volume, token consumption, latency, and estimated cost across providers, models, and client keys.")}</p>
         </div>
         <div className="toolbar" style={{ marginBottom: 0 }}>
-          <label>{tr("Provider")}{" "}<select aria-label={tr("Provider")} value={provider} onChange={(event) => setProvider(event.target.value)}>
-            <option value="">{tr("All providers")}</option>
+          <label>{tr("Provider")}{" "}<FilterSelect label={tr("Provider")} allLabel={tr("All providers")} allValue="" value={provider} onChange={(event) => setProvider(event.target.value)}>
             {(allProviders.data?.byProvider ?? []).map((p) => { const pid = p.providerId ?? p.provider; return <option key={pid} value={pid}>{label(pid)}</option>; })}
-          </select></label>
+          </FilterSelect></label>
           <div className="seg" role="group" aria-label={tr("Range")}>
             {RANGES.map((r) => (
               <button key={r} type="button" className={r === range ? "seg-on" : ""} onClick={() => setRange(r)}>

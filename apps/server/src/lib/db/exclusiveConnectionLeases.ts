@@ -368,13 +368,18 @@ export function getActiveExclusiveConnectionLease(leaseOwnerId: string, now?: st
 
 export function getExclusiveLeaseOccupancy(connectionIds: readonly string[], now?: string) {
   reconcileExpiredExclusiveConnectionLeases(now);
+  return readExclusiveLeaseOccupancy(connectionIds, now);
+}
+
+/** A preview must never expire, renew or claim a lease. */
+export function readExclusiveLeaseOccupancy(connectionIds: readonly string[], now?: string) {
   if (connectionIds.length === 0) return new Map();
   const rows = database()
     .prepare(
       `SELECT connection_id, lease_owner_hash, expires_at FROM exclusive_connection_leases
-       WHERE state = 'ACTIVE' AND connection_id IN (${connectionIds.map(() => "?").join(", ")})`
+       WHERE state = 'ACTIVE' AND expires_at > ? AND connection_id IN (${connectionIds.map(() => "?").join(", ")})`
     )
-    .all(...connectionIds) as Array<{
+    .all(timestamp(now), ...connectionIds) as Array<{
     connection_id: string;
     lease_owner_hash: string;
     expires_at: string;

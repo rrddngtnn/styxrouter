@@ -1,6 +1,7 @@
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useMemo, useState } from "react";
-import { Copy, RefreshCw } from "lucide-react";
+import { Copy } from "lucide-react";
+import { CountedFilter, ReloadButton } from "../components/PanelControls.tsx";
 import { toast } from "sonner";
 import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
@@ -31,10 +32,6 @@ export function Audit() {
   const [selected, setSelected] = useState<AuditEntry | null>(null);
 
   const entries = state.status === "ok" ? state.data.entries ?? [] : [];
-  const actions = useMemo(
-    () => [...new Set(entries.map((e) => e.action).filter(Boolean))].sort(),
-    [entries],
-  );
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -55,10 +52,7 @@ export function Audit() {
           <h1 style={{ marginBottom: 4 }}>{tr("Audit log")}</h1>
           <p className="muted" style={{ margin: 0 }}>{tr("Every admin mutation recorded by the router. Click any row to inspect the full payload.")}</p>
         </div>
-        <button type="button" className="btn-ghost" onClick={state.reload}>
-          <RefreshCw size={14} />
-          <span>{tr("Reload")}</span>
-        </button>
+        <ReloadButton label={tr("Reload")} disabled={state.pending} onClick={state.reload} />
       </div>
 
       <div className="toolbar">
@@ -70,23 +64,10 @@ export function Audit() {
             setFilter(e.target.value);
             setPage(1);
           }}
-          style={{ minWidth: 340 }}
+          style={{ minWidth: 0, width: "min(100%, 340px)" }}
         />
-        <select
-          aria-label={tr("Filter by action")}
-          value={actionFilter}
-          onChange={(e) => {
-            setActionFilter(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="all">{tr("All actions (")}{entries.length})</option>
-          {actions.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
+        <CountedFilter label={tr("Filter by action")} allLabel={tr("All actions")} values={entries.map(e => e.action)}
+          value={actionFilter} onChange={value => { setActionFilter(value); setPage(1); }} />
         <span className="muted" style={{ marginLeft: "auto" }}>
           {shown.length} {tr(shown.length === 1 ? "entry" : "entries")}
         </span>

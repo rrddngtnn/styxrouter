@@ -29,7 +29,7 @@ export async function runBulk(ids: string[], action: BulkAction, request: (metho
 }
 
 export type AccountTab = "oauth" | "apikey" | "custom";
-interface AccountIdentity { id: string; provider: string; name?: string | null; authType?: string }
+interface AccountIdentity { id: string; provider: string; name?: string | null; authType?: string; priority?: number | null }
 interface ProviderIdentity { id: string; name?: string; vendor?: string; authType?: string; authModes?: string[] }
 interface NodeIdentity {
   id: string;
@@ -122,7 +122,11 @@ export function accountsForProvider<T extends AccountIdentity>(
       if (!authTab || authTab === "custom") return true;
       return normalizeAccountAuthBucket(a.authType) === authTab;
     })
-    .sort((a, b) => String(a.name ?? a.id).localeCompare(String(b.name ?? b.id)));
+    .sort((a, b) => {
+      // Preserve server tie order (updated_at, id) for legacy inventories with duplicate ranks.
+      if (a.priority == null && b.priority == null) return String(a.name ?? a.id).localeCompare(String(b.name ?? b.id));
+      return (a.priority ?? 0) - (b.priority ?? 0);
+    });
 }
 
 export function filterProviderAccounts<T extends Pick<AccountIdentity, "id" | "name">>(accounts: T[], search: string): T[] {

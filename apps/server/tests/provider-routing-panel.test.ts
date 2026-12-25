@@ -1,0 +1,132 @@
+import "./helpers/test-secrets";
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { startTestServer } from "./helpers/start-test-server";
+import { stopTestProcess } from "./helpers/stop-test-process";
+
+// Exercise the production panel against the real admin routes, with outbound fetch fenced.
+test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel: account order, inheritance, filtered trace and policy reloads", async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const password = "routing-panel-test-only";
+  const { proc, base } = await startTestServer(process.execPath, {
+    cwd: join(import.meta.dir, ".."), env: { ...process.env, INITIAL_PASSWORD: password },
+  }, new URL("./helpers/provider-model-probe-server.ts", import.meta.url));
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true,
+      env: { ...process.env, TMPDIR: process.env.STYX_BROWSER_TMPDIR || process.env.TMPDIR! }, args: ["--no-sandbox"] });
+    const page = await browser.newPage({ viewport: { width: 1360, height: 920 }, reducedMotion: "reduce", serviceWorkers: "block" });
+    page.setDefaultTimeout(8000);
+    const errors: string[] = [];
+    page.on("pageerror", err => errors.push(err.message));
+    const events = Array.from({ length: 1000 }, (_, i) => ({ time: Date.now() - i, kind: "selection", provider: "synthetic-provider", account: "synthetic-account", reason: i < 2 ? "quotaPolicy" : "selected" }));
+    let evictReason = false;
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== base) return route.abort();
+      if (url.pathname === "/api/routing/trace") return route.fulfill({ json: { events: evictReason ? events.slice(2) : events } });
+      return route.continue();
+    });
+    const http = page.request;
+    expect((await http.post(`${base}/api/auth/login`, { data: { password } })).status()).toBe(200);
+    expect((await http.patch(`${base}/api/settings`, { data: { fallbackStrategy: "priority" } })).status()).toBe(200);
+    const nodeRes = await http.post(`${base}/api/provider-nodes`, { data: { type: "openai-compatible", name: "Example", prefix: "example-route", apiType: "chat", baseUrl: "https://example.invalid/v1" } });
+    const provider = (await nodeRes.json()).node.id;
+    for (const name of ["Zulu", "Alpha", "Delta"]) {
+      const created = await http.post(`${base}/api/connections`, { data: { name, provider, apiKey: `fixture-only-${name}` } });
+      expect(created.status()).toBe(201);
+    }
+    const goto = (path: string) => page.goto(`${base}/panel/${path}`);
+    await goto(`providers/${provider}?tab=custom`);
+    const rows = page.locator(".accounts tbody tr");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const order = () => rows.locator(".table-identity").allTextContents();
+    await rows.nth(2).waitFor();
+    expect(await order()).toEqual(["Zulu", "Alpha", "Delta"]);
+    await rows.first().getByRole("button", { name: "Move down", exact: true }).click();
+    await rows.first().filter({ hasText: "Alpha" }).waitFor();
+    await page.getByLabel("Search accounts", { exact: true }).fill("Delta");
+    await button("More actions for Delta").click();
+    await page.getByRole("menuitem", { name: "Move to top" }).click();
+    await button("Set priority for Delta").filter({ hasText: "#1" }).waitFor();
+    await button("Clear search").click();
+    expect(await order()).toEqual(["Delta", "Alpha", "Zulu"]);
+    await button("Set priority for Delta").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("spinbutton").fill("3");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await rows.last().filter({ hasText: "Delta" }).waitFor();
+    const strategy = page.locator(".account-strategy select");
+    await strategy.selectOption("round-robin");
+    await page.getByLabel("Sticky limit", { exact: true }).fill("7");
+    await button("Save strategy").click();
+    await page.locator(".account-strategy small").filter({ hasText: "Provider override" }).waitFor();
+    await goto("routing");
+    await page.getByRole("tab", { name: "Failover & Aliases" }).click();
+    await page.locator(".provider-overrides a").filter({ hasText: "round-robin" }).click();
+    await button("Use global settings").click();
+    await button("Save strategy").click();
+    await page.locator(".account-strategy small").filter({ hasText: "priority · Global" }).waitFor();
+    expect((await (await http.get(`${base}/api/settings`)).json()).providerStrategies).toEqual({});
+    const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    for (const [language, theme, width] of [["en", "dark", 1360], ["id", "light", 320]] as const) {
+      const id = language === "id";
+      await page.evaluate(prefs => localStorage.setItem("styx-panel-preferences", JSON.stringify(prefs)), { theme, language });
+      await page.setViewportSize({ width, height: 920 });
+      evictReason = false;
+      await goto(`providers/${provider}?tab=custom`);
+      await rows.nth(2).waitFor();
+      expect(await strategy.inputValue()).toBe("");
+      await button(id ? "Atur prioritas untuk Alpha" : "Set priority for Alpha").click();
+      expect(await dialog.getByRole("spinbutton").inputValue()).toBe("1");
+      await noOverflow();
+      await dialog.getByRole("button", { name: id ? "Batal" : "Cancel" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await noOverflow();
+      await goto("routing");
+      await page.getByRole("tab", { name: id ? "Jejak keputusan" : "Decision Trace" }).click();
+      const filter = page.getByLabel(id ? "Filter jejak menurut alasan" : "Filter trace by reason");
+      await filter.getByRole("option", { name: id ? "Semua alasan (1000)" : "All reasons (1000)" }).waitFor({ state: "attached" });
+      expect(await filter.evaluate(el => getComputedStyle(el).borderRadius)).toBe("6px");
+      await filter.selectOption("quotaPolicy");
+      await page.locator(".settings-card tbody tr").nth(1).waitFor();
+      expect(await page.locator(".settings-card tbody tr").count()).toBe(2);
+      evictReason = true;
+      await button(id ? "Muat ulang" : "Refresh").click();
+      await filter.getByRole("option", { name: "quotaPolicy (0)" }).waitFor({ state: "attached" });
+      expect(await filter.inputValue()).toBe("quotaPolicy");
+      expect(await page.locator(".settings-card tbody tr").count()).toBe(0);
+      await filter.selectOption("all");
+      await page.locator(".settings-card tbody tr").nth(99).waitFor();
+      expect(await page.locator(".settings-card tbody tr").count()).toBe(100);
+      await noOverflow();
+      await goto("connection-policy?tab=error-rules");
+      const heading = page.locator(".section-heading:visible");
+      const reload = heading.getByRole("button", { name: id ? "Muat ulang aturan" : "Reload rules" });
+      await reload.waitFor();
+      const text = page.locator("textarea:visible");
+      const draft = "glm | 400 | sample | model | quota_exhausted | 300";
+      await text.fill(draft);
+      const response = page.waitForResponse(r => r.url() === `${base}/api/settings`);
+      await reload.click();
+      await response;
+      expect(await text.inputValue()).toBe(draft);
+      expect(await reload.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+      await noOverflow();
+      if (!id) {
+        const data = { providerErrorRules: { glm: [{ status: 429, match: "elsewhere", scope: "model" }] } };
+        expect((await http.patch(`${base}/api/settings`, { data })).status()).toBe(200);
+        await reload.click();
+        await button("Use saved rules").waitFor();
+        expect(await button("Save error rules").isDisabled()).toBe(true);
+        expect(await text.inputValue()).toBe(draft);
+        await button("Use saved rules").click();
+        expect(await text.inputValue()).toContain("elsewhere");
+      }
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await browser?.close();
+    await stopTestProcess(proc);
+  }
+}, 90_000);

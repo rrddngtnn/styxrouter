@@ -2,7 +2,10 @@ import {useConfirmation} from "../ConfirmationDialog";
 import {applyEmergencyActivation} from "../../lib/emergency-activation";
 import { ReadFreshness } from "../OperationalUI";
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
+import { ReloadButton, SectionHeading } from "../PanelControls.tsx";
+import { RoutingTraceTable, useClearModelLocks, type RoutingTracePayload } from "../RoutingTrace.tsx";
+export type { RoutingTraceEvent, RoutingTracePayload } from "../RoutingTrace.tsx";
 import { toast } from "sonner";
 import { api } from "../../lib/api.ts";
 import { useFetch } from "../../lib/useFetch.ts";
@@ -16,27 +19,6 @@ export interface ProviderDispatchHealthRow {
   lastFailureAt: string | null;
   hour: { requests: number; failures: number };
   day: { requests: number; failures: number };
-}
-
-export interface RoutingTraceEvent {
-  time: number;
-  kind: "selection" | "outcome";
-  provider: string;
-  account: string;
-  reason: string;
-  requestId?: string;
-  cooldownMs?: number;
-  status?: number;
-}
-
-export interface RoutingTracePayload {
-  scope?: {
-    storage?: string;
-    retention?: string;
-    maxEvents?: number;
-    instanceId?: string;
-  };
-  events: RoutingTraceEvent[];
 }
 
 export interface VersionStatus {
@@ -130,12 +112,7 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
           <strong style={{ fontSize: 15 }}>{title}</strong>
           <p className="muted" style={{ margin: "2px 0 0 0", fontSize: 14 }}>{subtitle}</p>
         </div>
-        {onRefresh && (
-          <button type="button" className="btn-ghost" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={14} />
-            <span>{tr("Refresh now")}</span>
-          </button>
-        )}
+        {onRefresh && <ReloadButton label={tr("Refresh now")} disabled={busy} onClick={onRefresh} />}
       </div>
 
       <div className="cards" style={{ marginBottom: 12 }}>
@@ -290,12 +267,7 @@ export function HealthAndVersionsView({
                 <span>{tr("Clear all process model locks")}</span>
               </button>
             )}
-            {onReloadAll && (
-              <button type="button" className="btn-ghost" disabled={busy} onClick={onReloadAll}>
-                <RefreshCw size={14} />
-                <span>{tr("Refresh metrics")}</span>
-              </button>
-            )}
+            {onReloadAll && <ReloadButton label={tr("Refresh metrics")} disabled={busy} onClick={onReloadAll} />}
           </div>
         </div>
 
@@ -397,46 +369,7 @@ export function HealthAndVersionsView({
         {recentTraceEvents.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>{tr("No routing trace events recorded in this process yet.")}</p>
         ) : (
-          <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-            <TableScroll label={tr("Routing decision trace table")} stickyPrimary>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{tr("Time")}</th>
-                    <th>{tr("Kind")}</th>
-                    <th>{tr("Reason")}</th>
-                    <th>{tr("Status")}</th>
-                    <th>{tr("Cooldown")}</th>
-                    <th>{tr("Request ID")}</th>
-                    <th>{tr("Provider / Account")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentTraceEvents.map((ev, idx) => (
-                    <tr key={`${ev.time}-${idx}`}>
-                      <td className="muted">{formatObservedTime(ev.time)}</td>
-                      <td>
-                        <span className="vendor-badge">{ev.kind}</span>
-                      </td>
-                      <td>
-                        <code>{ev.reason}</code>
-                      </td>
-                      <td>{ev.status ?? "—"}</td>
-                      <td>{ev.cooldownMs != null ? `${Math.round(ev.cooldownMs / 1000)}s` : "—"}</td>
-                      <td>
-                        <code>{ev.requestId ?? "—"}</code>
-                      </td>
-                      <td>
-                        <code>
-                          {ev.provider.slice(0, 8)} / {ev.account.slice(0, 8)}
-                        </code>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
-          </div>
+          <RoutingTraceTable events={recentTraceEvents} />
         )}
       </section>
     </div>
@@ -532,18 +465,7 @@ export function HealthAndVersionsSettings() {
     }
   }
 
-  async function clearModelLocks() {
-    setBusy(true);
-    try {
-      const res = await api.post<{ cleared: number }>("/api/process-health/clear-model-locks");
-      toast.success(tr("Cleared {0} in-memory model lock(s)", { 0: res.cleared }));
-      trace.reload();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const clearModelLocks = useClearModelLocks(setBusy, trace.reload);
 
   async function runTokenHealthPassNow() {
     setBusy(true);
@@ -923,19 +845,13 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
 
   return (
     <section className="settings-card">
-      <div className="section-head" style={{ marginBottom: 12 }}>
-        <div>
-          <h2 style={{ marginBottom: 4 }}>{tr("Outbound Egress Proxy Binding")}</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            {tr("Assign HTTP/HTTPS/SOCKS5 egress proxies globally, per provider, or per account ID to isolate upstream traffic IPs.")}
-          </p>
-        </div>
-      </div>
+      <SectionHeading title={tr("Outbound Egress Proxy Binding")}
+        description={tr("Assign HTTP/HTTPS/SOCKS5 egress proxies globally, per provider, or per account ID to isolate upstream traffic IPs.")}
+        actions={<ReloadButton label={tr("Reload bindings")} disabled={busy || state.pending} onClick={state.reload} />} />
 
       {state.status === "loading" && <p role="status">{tr("Loading proxy bindings…")}</p>}
       {state.status === "error" && <p role="alert" className="bad">{state.error.message} <button type="button" className="btn-ghost" onClick={state.reload}>{tr("Retry")}</button></p>}
       {state.stale && <ReadFreshness resource="Outbound proxies" state={state} />}
-      <button type="button" className="btn-ghost" disabled={busy || state.pending} onClick={state.reload}>{tr("Reload bindings")}</button>
       <p className="muted">{tr("Stored global, provider and account-connection bindings; not client API keys. Effective egress also depends on global disable, explicit Proxy Off, client-key gates, registry or legacy bindings, combo selection and automatic fallback.")}</p>
       <form onSubmit={saveProxy} className="stack-form" style={{ marginBottom: 16 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>

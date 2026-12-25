@@ -15,7 +15,8 @@ import { getProviderConnectionById, getProviderConnections } from "../src/lib/db
 import { SPECIALTY_PROVIDERS } from "./specialty.ts";
 import { REGISTRY } from "../open-sse/config/providers/index.ts";
 import { getProviderLabel } from "../src/shared/constants/providers.ts";
-import { getSettings } from "../src/lib/db/settings.ts";
+import { getSettings, getSettingsSnapshot } from "../src/lib/db/settings.ts";
+import { accountRoutingView } from "../src/domain/accountRouting.ts";
 import { PROVIDERS as OAUTH_PROVIDERS } from "../src/lib/oauth/providers/index.ts";
 import { getCombos } from "../src/lib/db/combos.ts";
 import { getApiKeys } from "../src/lib/db/apiKeys.ts";
@@ -121,14 +122,15 @@ app.get("/api/providers", async (c) => {
         activeAccounts: live?.active ?? 0,
       };
     });
-  return c.json({ providers });
+  return c.json({ providers, accountRouting: accountRoutingView(getSettingsSnapshot()) });
 });
 
 // Settings read-only passthrough (Settings page displays as JSON for now).
 app.get("/api/settings", async (c) => {
   try {
-    const { password: _hash, oidcClientSecret: _secret, ...settings } = (await getSettings()) as Record<string, unknown>;
-    return c.json(settings);
+    const snapshot = getSettingsSnapshot();
+    const { password: _hash, oidcClientSecret: _secret, ...settings } = snapshot.settings;
+    return c.json({ ...settings, accountRouting: accountRoutingView(snapshot) });
   } catch (e: any) {
     return c.json({ error: String(e?.message || e) }, 500);
   }

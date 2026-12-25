@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
 import { Pagination } from "../components/Pagination.tsx";
+import { FilterSelect } from "../components/PanelControls.tsx";
 import { ModelName } from "../components/ModelName.tsx";
 import { compareModelNames, effortRange, withoutProvider } from "../lib/model-names.ts";
 import { ModelDefaultsPanel } from "../components/settings/RoutingPoliciesPanel.tsx";
@@ -373,6 +374,14 @@ export function Models() {
   const groups = useMemo(() => groupCatalogModels(catalog, filtered, identity), [catalog, filtered, knownProviders]);
   // Counts are models, not rows: effort aliases belong to their base model.
   const matchingGroups = useMemo(() => groupCatalogModels(catalog, matching, identity), [catalog, matching, knownProviders]);
+  const providerCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const group of matchingGroups) {
+      const provider = identity(group.rows[0]);
+      counts.set(provider, (counts.get(provider) ?? 0) + 1);
+    }
+    return counts;
+  }, [matchingGroups, knownProviders]);
   const catalogCount = useMemo(() => groupCatalogModels(catalog, catalog, identity).length, [catalog, knownProviders]);
   const pg = paginationState(groups.length, pageSize, page);
   const pageGroups = groups.slice(Math.max(0, pg.start - 1), pg.end);
@@ -425,7 +434,7 @@ export function Models() {
       {railOverflow && <p className="model-rail-hint">{language === "id" ? "Geser penyedia ke samping ↔" : "Scroll providers horizontally ↔"}</p>}
       <nav ref={railRef} className="model-category-rail" aria-label={tr("Model providers")}>
         {["all", ...providers].map((p) => <button key={p} type="button" className="btn-ghost" aria-pressed={providerFilter === p} onClick={() => { setProviderFilter(p); setPage(1); }}>
-          {p === "all" ? tr("All") : providerNames[p] || p} ({p === "all" ? matchingGroups.length : matchingGroups.filter((g) => identity(g.rows[0]!) === p).length})
+          {p === "all" ? tr("All") : providerNames[p] || p} ({p === "all" ? matchingGroups.length : providerCounts.get(p) ?? 0})
         </button>)}
       </nav>
       </div>
@@ -442,27 +451,26 @@ export function Models() {
           }}
           style={{ minWidth: 0, width: "min(340px, 100%)" }}
         />
-        <select
-          aria-label={tr("Filter by provider")}
+        <FilterSelect
+          label={tr("Filter by provider")} allLabel={tr("All providers")} count={matchingGroups.length}
           value={providerFilter}
           onChange={(e) => {
             setProviderFilter(e.target.value);
             setPage(1);
           }}
         >
-          <option value="all">{tr("All providers (")}{matchingGroups.length})</option>
           {providers.map((p) => (
             <option key={p} value={p}>
-              {providerNames[p] || p} ({matching.filter((r) => identity(r) === p).length})
+              {providerNames[p] || p} ({providerCounts.get(p) ?? 0})
             </option>
           ))}
-        </select>
-        <select aria-label={tr("Filter by type")} value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
-          <option value="all">{tr("All types")}</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <select aria-label={tr("Filter by capability")} value={capabilityFilter} onChange={(e) => { setCapabilityFilter(e.target.value); setPage(1); }}>
-          <option value="all">{tr("All capabilities")}</option>{capabilities.map(([, label]) => <option key={label} value={label}>{tr(label)}</option>)}
-        </select>
+        </FilterSelect>
+        <FilterSelect label={tr("Filter by type")} allLabel={tr("All types")} value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
+          {types.map((t) => <option key={t} value={t}>{t}</option>)}
+        </FilterSelect>
+        <FilterSelect label={tr("Filter by capability")} allLabel={tr("All capabilities")} value={capabilityFilter} onChange={(e) => { setCapabilityFilter(e.target.value); setPage(1); }}>
+          {capabilities.map(([, label]) => <option key={label} value={label}>{tr(label)}</option>)}
+        </FilterSelect>
         <span className="muted" style={{ marginLeft: "auto" }}>
           {groups.length} {tr(groups.length === 1 ? "model" : "models")}
         </span>
