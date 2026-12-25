@@ -152,6 +152,15 @@ export function RoutingPoliciesForm({
     baseline.current = source; setSavedConflict(null);
   }
 
+  const conflictFields = savedConflict
+    ? (Object.keys(routingPolicyLabels) as Array<keyof RoutingPolicySnapshot>).filter((key) => {
+      const draft = draftSnapshot();
+      const saved = savedSnapshot(savedConflict);
+      return draft !== saved && key !== "aliasesText" || key === "aliasesText" && aliasesText !== (Array.isArray(savedConflict.wildcardAliases)
+        ? (savedConflict.wildcardAliases as WildcardAlias[]).map((a) => `${a.pattern} = ${a.target}`).join("\n") : "");
+    })
+    : [];
+
   const initResilience = (
     initial.resilienceSettings && typeof initial.resilienceSettings === "object"
       ? initial.resilienceSettings
@@ -270,6 +279,15 @@ export function RoutingPoliciesForm({
 
   return (
     <section className="settings-card">
+      {savedConflict && <div className="settings-conflict" role="alert">
+        <strong>{tr("Saved routing policies changed elsewhere")}</strong>
+        <p>{tr("Your draft is preserved. Review the changed fields before choosing a resolution.")}</p>
+        {conflictFields.length > 0 && <ul>{conflictFields.map(key => <li key={key}>{tr(routingPolicyLabels[key])}</li>)}</ul>}
+        <div className="row-actions">
+          <button type="button" className="btn-ghost" onClick={() => applySaved(savedConflict)}>{tr("Use saved policies")}</button>
+          <button type="button" className="btn-add" onClick={() => setSavedConflict(null)}>{tr("Keep my draft")}</button>
+        </div>
+      </div>}
       <form className="stack-form" onSubmit={submit}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 24, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 14 }}>
