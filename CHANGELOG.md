@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.9 | 2026-12-26 | Explain routing selections and skipped candidates in the private Decision Trace; detect and atomically repair malformed provider account priorities with a reviewable preview; show local per-account model availability evidence without speculative upstream requests; preserve drafts during routing-policy conflicts with explicit resolution; and expose verified runtime, storage, dispatch and scheduler diagnostics. No database migration. |
 | v0.5.8 | 2026-12-26 | Reorder accounts across a provider, inspect or clear strategy overrides, and preview eligible accounts in Dry Run. New sessions respect explicit priority. Decision Trace keeps its filter on refresh, and policy reload buttons sit in section headers. No database migration. |
 | v0.5.7 | 2026-12-23 | Fixes the Codex catalog tag missing from streaming responses, so Codex now notices catalog changes. No database migration. |
 | v0.5.6 | 2026-12-23 | The panel shows the same model names on every page, with one row per model and effort ranges; account actions fit on one line with results in their own column; buttons share one theme and more of the panel is translated to Indonesian; Codex catalog tag for faster model refresh (not sent on streaming responses; fixed in v0.5.7). No database migration. |
