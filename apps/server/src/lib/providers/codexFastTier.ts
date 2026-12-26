@@ -36,6 +36,8 @@ export const CODEX_FLEX_TIER_DEFAULT_SUPPORTED_MODELS: readonly string[] =
     (model) => !CODEX_FLEX_UNSUPPORTED_MODELS.has(model)
   );
 
+const LEGACY_CODEX_FAST_SUPPORTED_MODELS = new Set(["gpt-5.5", "gpt-5.4"]);
+
 const DATE_SUFFIX = /-\d{4}-?\d{2}-?\d{2}$/;
 
 export interface CodexGlobalFastServiceTierResolved {
@@ -78,7 +80,17 @@ export function resolveCodexGlobalFastServiceTier(
         .filter((m): m is string => typeof m === "string")
         .map((m) => m.trim())
         .filter((m) => m.length > 0);
-      if (list.length > 0) supportedModels = list;
+      // v0.5.10 could persist the old two-model default. Treat that exact
+      // legacy shape as a migration marker so GPT-6 and GPT-5.6 become
+      // eligible without requiring an operator to edit the setting manually.
+      if (
+        list.length === LEGACY_CODEX_FAST_SUPPORTED_MODELS.size &&
+        list.every((model) => LEGACY_CODEX_FAST_SUPPORTED_MODELS.has(model.toLowerCase()))
+      ) {
+        supportedModels = null;
+      } else if (list.length > 0) {
+        supportedModels = list;
+      }
     }
   } else if (record.codexFastServiceTier === true) {
     enabled = true;
