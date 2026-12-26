@@ -1,4 +1,5 @@
 import { DEFAULT_PRICING } from "./pricing/default-pricing";
+import { stripCodexEffortSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 
 export { DEFAULT_PRICING } from "./pricing/default-pricing";
 // Default pricing rates for AI models
@@ -24,7 +25,9 @@ export function getPricingForModel(
   const providerPricing = (DEFAULT_PRICING as ProviderPricingTable)[provider];
   if (!providerPricing) return null;
 
-  const modelPricing = providerPricing[model];
+  const modelPricing =
+    providerPricing[model] ??
+    (provider === "cx" ? providerPricing[stripCodexEffortSuffix(model)] : undefined);
   if (!modelPricing || typeof modelPricing !== "object") return null;
   return modelPricing as Record<string, unknown>;
 }

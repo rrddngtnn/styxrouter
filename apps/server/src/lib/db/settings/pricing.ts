@@ -7,6 +7,7 @@ import { backupDbFile } from "../backup";
 import { invalidateDbCache } from "../readCache";
 import { PROVIDER_ID_TO_ALIAS } from "@styxrouter/open-sse/config/providerModels.ts";
 import { type JsonRecord, toRecord } from "./shared";
+import { stripCodexEffortSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 
 type PricingModels = Record<string, JsonRecord>;
 type PricingByProvider = Record<string, PricingModels>;
@@ -167,6 +168,10 @@ export async function getPricingForModel(provider: string, model: string) {
   if (!modelPricing) {
     const hyphenModel = mLower.replace(/\./g, "-");
     modelPricing = findKeyInsensitive(providerPricing, hyphenModel);
+  }
+
+  if (!modelPricing && (pLower === "codex" || pLower === "cx")) {
+    modelPricing = findKeyInsensitive(providerPricing, stripCodexEffortSuffix(mLower));
   }
 
   return modelPricing || null;

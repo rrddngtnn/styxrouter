@@ -271,6 +271,16 @@ export function Usage() {
                   rows={a.byApiKey.map((k) => [k.apiKeyName, int(k.requests), num(k.totalTokens), usd(k.cost)])}
                 />
               </section>
+              {a.byServiceTier?.some((x) => x.serviceTier !== "standard" && x.requests > 0) && <section className="card" style={{ padding: 0, overflow: "hidden" }}>
+                <div className="section-head" style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
+                  <h2 style={{ margin: 0 }}>{tr("Usage by speed")}</h2>
+                </div>
+                <Table
+                  label={tr("Usage by speed table")}
+                  head={[tr("Speed"), tr("Requests"), tr("Tokens"), tr("Cost")]}
+                  rows={a.byServiceTier.map((x) => [tr(x.serviceTier === "priority" ? "Fast" : x.serviceTier === "flex" ? "Flex" : "Standard"), int(x.requests), num(x.totalTokens), usd(x.cost)])}
+                />
+              </section>}
               <section className="card" style={{ padding: 0, overflow: "hidden" }}>
                 <div className="section-head" style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
                   <h2 style={{ margin: 0 }}>{tr("Errors by status")}</h2>

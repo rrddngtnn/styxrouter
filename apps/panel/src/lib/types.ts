@@ -60,6 +60,7 @@ export interface Analytics {
   byAccount: AccountRow[];
   byApiKey: KeyRow[];
   errorBreakdown: { errorType: string; count: number }[];
+  byServiceTier?: { serviceTier: "standard" | "priority" | "flex"; requests: number; totalTokens: number; cost: number }[];
 }
 
 export interface Connection {

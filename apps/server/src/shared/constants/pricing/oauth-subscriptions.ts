@@ -6,6 +6,7 @@ import {
   CLAUDE_OPUS_5_PRICING,
   GEMINI_3_7_FLASH_PROMO_PRICING,
   GPT_5_3_CODEX_PRICING,
+  GPT_5_4_PRICING,
   GPT_5_5_PRICING,
   GPT_5_6_LUNA_PRICING,
   GPT_5_6_SOL_PRICING,
@@ -109,6 +110,16 @@ export const DEFAULT_PRICING_OAUTH = {
     "gpt-5.6-luna-high": GPT_5_6_LUNA_PRICING,
     "gpt-5.6-luna-medium": GPT_5_6_LUNA_PRICING,
     "gpt-5.6-luna-low": GPT_5_6_LUNA_PRICING,
+    // Effort aliases of these resolve to the base row at lookup time.
+    "gpt-6.3-astra": { input: 8.0, output: 40.0, cached: 0.4, reasoning: 40.0, cache_creation: 10.0 },
+    "gpt-6.2-astra": { input: 8.0, output: 40.0, cached: 0.4, reasoning: 40.0, cache_creation: 10.0 },
+    "gpt-6-astra": { input: 10.0, output: 50.0, cached: 1.0, reasoning: 50.0, cache_creation: 12.5 },
+    "gpt-6.2-sol": { input: 2.0, output: 10.0, cached: 0.1, reasoning: 10.0, cache_creation: 2.5 },
+    "gpt-6.1-sol": { input: 2.0, output: 10.0, cached: 0.1, reasoning: 10.0, cache_creation: 2.5 },
+    "gpt-6-sol": { input: 2.0, output: 10.0, cached: 0.2, reasoning: 10.0, cache_creation: 2.5 },
+    "gpt-6.1-terra": { input: 1.0, output: 5.0, cached: 0.05, reasoning: 5.0, cache_creation: 1.25 },
+    "gpt-6-luna": { input: 0.1, output: 0.5, cached: 0.01, reasoning: 0.5, cache_creation: 0.125 },
+    "gpt-5.4": GPT_5_4_PRICING,
     // GPT 5.5
     "gpt-5.5": GPT_5_5_PRICING,
     "gpt5.5": GPT_5_5_PRICING,
@@ -470,10 +481,9 @@ export const DEFAULT_PRICING_OAUTH = {
       reasoning: 8.0,
       cache_creation: 2.0,
     },
-    // Kiro's GPT-5.6 family (kiro.dev/changelog/models, 2026-07-14) — same
-    // per-tier rates the codex/openai aliases already bill at.
+    // Kiro's GPT-5.6 family (kiro.dev/changelog/models, 2026-07-14).
     "gpt-5.6-sol": GPT_5_6_SOL_PRICING,
-    "gpt-5.6-terra": GPT_5_6_TERRA_PRICING,
-    "gpt-5.6-luna": GPT_5_6_LUNA_PRICING,
+    "gpt-5.6-terra": { input: 2.5, output: 15.0, cached: 0.25, reasoning: 15.0, cache_creation: 3.125 },
+    "gpt-5.6-luna": { input: 1.0, output: 6.0, cached: 0.1, reasoning: 6.0, cache_creation: 1.25 },
   },
 };

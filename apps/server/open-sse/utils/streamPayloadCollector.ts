@@ -848,10 +848,18 @@ export function createStructuredSSECollector(options: CollectorOptions = {}) {
   // Live-updated on every push() regardless of the storage cap above — see
   // the CollectorOptions.format doc comment for why (#9315).
   const reducer = createSummaryReducer(format, fallbackModel);
+  // Read before the storage cap: the terminal event of a long stream is never retained.
+  let serviceTier: string | undefined;
 
   return {
     push(payload: unknown, explicitEvent?: string) {
       if (payload === null || payload === undefined) return;
+
+      const { type, response } = asRecord(payload);
+      if (/^response\.(completed|done|incomplete)$/.test(String(type))) {
+        const reported = asRecord(response).service_tier;
+        if (typeof reported === "string") serviceTier = reported;
+      }
 
       const clonedData = cloneLogPayload(payload);
       reducer?.ingest(asRecord(clonedData));
@@ -890,6 +898,10 @@ export function createStructuredSSECollector(options: CollectorOptions = {}) {
     // response state instead).
     getSummary(): unknown {
       return reducer?.finalize();
+    },
+
+    getServiceTier() {
+      return serviceTier;
     },
 
     build(summary?: unknown, buildOptions: BuildOptions = {}) {

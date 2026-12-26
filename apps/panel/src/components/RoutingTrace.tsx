@@ -73,7 +73,9 @@ const skipLabels: Record<string, string> = {
 
 type Translator = ReturnType<typeof useTranslator>;
 export function traceExplanation(event: RoutingTraceEvent, tr: Translator) {
-  if (event.kind !== "selection") return null;
+  if (event.kind !== "selection") {
+    return event.reason === "fastDowngraded" ? tr("Fast was requested, but the upstream processed it at Standard") : null;
+  }
   if (event.reason === "selected" && event.source && Object.hasOwn(sourceLabels, event.source)) return tr(sourceLabels[event.source]);
   if (event.reason === "available") return tr("Passed initial checks");
   if (Object.hasOwn(skipLabels, event.reason)) return tr("Skipped: {0}", { 0: tr(skipLabels[event.reason]) });

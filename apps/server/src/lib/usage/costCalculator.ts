@@ -8,6 +8,10 @@
  */
 
 import { isFlatRateProvider } from "./flatRateProviders";
+import {
+  CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS,
+  modelMatchesSupportedList,
+} from "../providers/codexFastTier";
 
 /**
  * Normalize model name — strip provider path prefixes.
@@ -78,10 +82,6 @@ function normalizeServiceTier(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-function stripCodexEffortSuffix(model: string): string {
-  return model.replace(/-(?:ultra|max|xhigh|high|medium|low|none)$/i, "");
-}
-
 export function getCodexFastCostMultiplier(
   provider: string | null | undefined,
   model: string | null | undefined,
@@ -99,17 +99,12 @@ export function getCodexFastCostMultiplier(
 
   if (tier !== "priority" && tier !== "fast") return 1;
 
-  const modelKey = stripCodexEffortSuffix(normalizeModelName(String(model || "")).toLowerCase());
-  const compactModelKey = modelKey.replace(/-/g, "");
-  if (
-    /^gpt-5\.6-(?:sol|terra|luna)$/.test(modelKey) ||
-    /^gpt5\.6(?:sol|terra|luna)$/.test(compactModelKey)
-  ) {
-    return 1.5;
-  }
-  if (modelKey === "gpt-5.5" || compactModelKey === "gpt5.5") return 2.5;
-  if (modelKey === "gpt-5.4" || compactModelKey === "gpt5.4") return 2;
-  return 1;
+  const modelKey = normalizeModelName(String(model || ""))
+    .toLowerCase()
+    .replace(/^gpt(?=\d)/, "gpt-")
+    .replace(/(\d)(astra|sol|terra|luna)/, "$1-$2");
+  if (!modelMatchesSupportedList(modelKey, CODEX_FAST_TIER_DEFAULT_SUPPORTED_MODELS)) return 1;
+  return modelMatchesSupportedList(modelKey, ["gpt-5.5"]) ? 2.5 : 2;
 }
 
 /**
@@ -195,13 +190,6 @@ export async function calculateCost(
       const normalized = normalizeModelName(model);
       if (normalized !== model) {
         pricing = await getPricingForModel(provider, normalized);
-      }
-      const providerKey = normalizeServiceTier(provider);
-      if (!pricing && (providerKey === "codex" || providerKey === "cx")) {
-        const effortlessModel = stripCodexEffortSuffix(normalized);
-        if (effortlessModel !== normalized) {
-          pricing = await getPricingForModel(provider, effortlessModel);
-        }
       }
     }
     if (!pricing) return 0;

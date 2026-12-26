@@ -830,5 +830,6 @@ export function parseSSEToResponsesOutput(rawSSE, fallbackModel) {
     status: picked.status || statusFallback,
     created_at: picked.created_at || Math.floor(Date.now() / 1000),
     metadata: picked.metadata || {},
+    ...(picked.service_tier ? { service_tier: picked.service_tier } : {}),
   };
 }

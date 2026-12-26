@@ -1,4 +1,5 @@
 import { getProviderById } from "@/shared/constants/providers";
+import { stripCodexEffortSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
 import { getApiKeys } from "@/lib/db/apiKeys";
 import { getUserDatabaseSettings } from "@/lib/db/databaseSettings";
@@ -150,7 +151,7 @@ function addApiKeyAlias(target: Set<string>, value: unknown): void {
   if (trimmed) target.add(trimmed);
 }
 
-function stripCodexEffortSuffix(model: string): string {
+function stripEffortSuffix(model: string): string {
   return model.replace(/-(?:xhigh|high|medium|low|none)$|(?<=claude[^/]*)-max$/i, "");
 }
 
@@ -163,7 +164,9 @@ function getPricingModelCandidates(
   const lowerNormalized = normalizedModel.toLowerCase();
   const hyphenModel = lowerModel.replace(/\./g, "-");
   const hyphenNormalized = lowerNormalized.replace(/\./g, "-");
-  const effortBaseModel = stripCodexEffortSuffix(lowerNormalized);
+  const effortBaseModel = lowerNormalized.startsWith("gpt-")
+    ? stripCodexEffortSuffix(lowerNormalized)
+    : stripEffortSuffix(lowerNormalized);
 
   return uniqueValues([
     lowerModel,

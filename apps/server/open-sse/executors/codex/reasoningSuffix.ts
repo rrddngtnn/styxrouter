@@ -12,6 +12,14 @@ export type CodexEffortLevel = (typeof CODEX_EFFORT_ORDER)[number];
 export const GPT_5_6_MAX_ALIAS_MODELS = new Set(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
 export const GPT_5_6_ULTRA_ALIAS_MODELS = new Set(["gpt-5.6-sol", "gpt-5.6-terra"]);
 
+const EFFORTS = CODEX_EFFORT_ORDER.join("|");
+const EFFORT_SUFFIX = new RegExp(`(?:-(?:${EFFORTS})|\\((?:${EFFORTS})\\))$`, "i");
+
+/** Drops any effort alias, without checking the model's cap. For eligibility and price lookups. */
+export function stripCodexEffortSuffix(model: string): string {
+  return model.replace(EFFORT_SUFFIX, "");
+}
+
 export function splitCodexReasoningSuffix(model: unknown): {
   baseModel: string;
   effort: CodexEffortLevel | null;

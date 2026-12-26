@@ -69,6 +69,36 @@ without advancing rotation. Where a choice depends on live routing, the preview
 lists candidates instead of predicting a winner. Use **Decision Trace** to
 inspect recent routing decisions in the current server process.
 
+## Codex Fast mode
+
+Codex Fast mode asks the upstream for faster processing at a higher price. It is
+off by default and has nothing to do with account priority or failover.
+
+A client requests it with `"service_tier": "fast"` in the request body.
+`"priority"` means the same thing. You can also set it for all requests in
+**Models → Thinking & Modality Defaults**: turn on **Override Codex speed (Fast
+mode)** and choose **Fast** as the **Codex speed**.
+
+The first of these that applies decides the speed:
+
+1. The client's own `service_tier`, whatever its value.
+2. The panel override. Fast and Flex apply only to eligible models. Choosing
+   **Standard** ignores account defaults for every model.
+3. The account's default service tier, if one is stored.
+
+By default the override applies Fast to `gpt-6.3-astra`, `gpt-6.2-astra`,
+`gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`,
+`gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5` and
+`gpt-5.4`, including their reasoning effort aliases. It does not include `-pro`
+models. Flex covers the same list except `gpt-6.3-astra`, `gpt-6.2-astra` and
+`gpt-6.2-sol`. These limits apply to the override only: a client value or account
+default is sent for any model.
+
+Estimated cost is twice Standard for Fast (2.5 times for `gpt-5.5`) and half for
+Flex. The panel has no control for account default tiers. The upstream can process a Fast request at Standard speed. When it reports
+that, **Usage** counts the request as Standard and **Decision Trace** notes that
+Fast was requested.
+
 ## Test a model in the panel
 
 Use **Test model** in the provider workspace to send a short prompt with your

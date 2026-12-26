@@ -20,8 +20,8 @@ export type EffectiveServiceTier = "standard" | CodexServiceTier;
 
 /**
  * Resolve the effective service tier for the *outbound* request. Non-Codex providers are always
- * "standard". For Codex, a valid client `service_tier` wins; otherwise the per-connection request
- * default applies, falling back to "standard".
+ * "standard". For Codex, a client `service_tier` wins (unknown ones are accounted as "standard");
+ * otherwise the per-connection request default applies, falling back to "standard".
  */
 export function resolveEffectiveServiceTier(
   provider: string | null | undefined,
@@ -35,8 +35,7 @@ export function resolveEffectiveServiceTier(
       : {};
   const rawServiceTier = requestRecord.service_tier;
   if (typeof rawServiceTier === "string" && rawServiceTier.trim().length > 0) {
-    const normalizedServiceTier = normalizeCodexServiceTier(rawServiceTier);
-    if (normalizedServiceTier) return normalizedServiceTier;
+    return normalizeCodexServiceTier(rawServiceTier) ?? "standard";
   }
   return getCodexRequestDefaults(providerSpecificData).serviceTier ?? "standard";
 }

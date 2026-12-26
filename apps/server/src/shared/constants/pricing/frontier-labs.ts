@@ -4,6 +4,7 @@
  */
 import {
   GEMINI_3_7_FLASH_PROMO_PRICING,
+  GPT_5_4_PRICING,
   GPT_5_5_PRICING,
   GPT_5_6_LUNA_PRICING,
   GPT_5_6_SOL_PRICING,
@@ -30,13 +31,7 @@ export const DEFAULT_PRICING_FRONTIER = {
     "gpt-5.5-pro": GPT_5_5_PRICING,
     // gpt-5.4 family (public API tier, with a lower nano tier). Without these rows the openai
     // provider's gpt-5.4* models resolved to $0.
-    "gpt-5.4": {
-      input: 5.0,
-      output: 20.0,
-      cached: 2.5,
-      reasoning: 30.0,
-      cache_creation: 5.0,
-    },
+    "gpt-5.4": GPT_5_4_PRICING,
     "gpt-5.4-pro": {
       input: 5.0,
       output: 20.0,

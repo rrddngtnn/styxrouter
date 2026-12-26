@@ -212,7 +212,10 @@ export const updateSettingsSchema = z.object({
   codexServiceTier: z
     .object({
       enabled: z.boolean().optional(),
-      tier: z.enum(["default", "priority", "flex"]).optional(),
+      tier: z
+        .enum(["default", "priority", "flex", "fast"])
+        .transform((tier) => (tier === "fast" ? "priority" : tier))
+        .optional(),
       supportedModels: z.array(z.string().max(200)).max(200).optional(),
     })
     .optional(),

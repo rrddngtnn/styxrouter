@@ -35,3 +35,11 @@ test("Indonesian trace explains selection and skips while keeping diagnostic ide
   }
   for (const label of ["Effective strategy", "Selected priority", "Pin age", "Pin TTL (idle)"]) expect(id(label)).not.toBe(label);
 });
+
+test("a downgraded Fast request is explained in both languages", () => {
+  const outcome: RoutingTraceEvent = { ...event, kind: "outcome", reason: "fastDowngraded" };
+  const english = traceExplanation(outcome, key => key);
+  expect(english).toBe("Fast was requested, but the upstream processed it at Standard");
+  expect(traceExplanation(outcome, key => translate("id", key))).not.toBe(english);
+  expect(traceExplanation({ ...outcome, reason: "upstreamHttpError" }, key => key)).toBeNull();
+});

@@ -12,7 +12,7 @@ export function routingTraceScope() {
 const reasons = new Set([
   "excluded", "modelExcluded", "modelNotAdvertised", "rateLimited", "terminalStatus", "codexScopeLimited",
   "modelLocked", "available", "quotaPolicy", "quotaExhausted", "selected", "routing429", "upstreamHttpHeaders",
-  "upstreamHttpError", "outsidePin", "leaseUnavailable", "oauthCapacity", "quotaPreflight", "projectPreference",
+  "upstreamHttpError", "outsidePin", "leaseUnavailable", "oauthCapacity", "quotaPreflight", "projectPreference", "fastDowngraded",
 ]);
 const sources = [
   "new-session-priority", "existing-session-affinity", "oauth-capacity", "quota-filter", "cooldown-failover",
@@ -31,6 +31,14 @@ const requestContext = new AsyncLocalStorage<string>();
 // IDs are freshly generated internally, never derived from request headers or content.
 export function withRoutingTraceRequest<T>(callback: () => T): T {
   return requestContext.run(randomBytes(16).toString("hex"), callback);
+}
+// Stream callbacks can run outside the request's async context, so capture it up front.
+export function bindRoutingTrace(): (input: Input) => void {
+  const requestId = requestContext.getStore();
+  return (input) =>
+    requestId
+      ? requestContext.run(requestId, () => recordRoutingTrace(input))
+      : recordRoutingTrace(input);
 }
 const pseudonym = (value: string) => createHmac("sha256", key).update(value).digest("hex").slice(0, 16);
 

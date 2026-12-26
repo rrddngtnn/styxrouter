@@ -7,7 +7,7 @@ import { CountedFilter, ReloadButton, SectionHeading } from "../PanelControls.ts
 import { type AccountRouting, StrategySelect } from "../AccountRouting.tsx";
 import { RoutingTraceTable, useClearModelLocks, type RoutingTracePayload } from "../RoutingTrace.tsx";
 import { api, ApiError, type JsonValue } from "../../lib/api.ts";
-import { mergePolicy, policySnapshot, type RoutingPolicy } from "../../lib/routing-policy.ts";
+import { codexSpeed, mergePolicy, policySnapshot, type RoutingPolicy } from "../../lib/routing-policy.ts";
 import { ReadFreshness } from "../OperationalUI";
 import { useAction } from "../../lib/actions.tsx";
 import { useFetch } from "../../lib/useFetch.ts";
@@ -432,7 +432,7 @@ export function ModelDefaultsPanel() {
 
   const initCodexTier = (initial.codexServiceTier && typeof initial.codexServiceTier === "object" ? initial.codexServiceTier : {}) as Record<string, unknown>;
   const [codexTierEnabled, setCodexTierEnabled] = useState<boolean>(Boolean(initCodexTier.enabled));
-  const [codexTier, setCodexTier] = useState<string>(String(initCodexTier.tier ?? "default"));
+  const [codexTier, setCodexTier] = useState<string>(codexSpeed(initCodexTier));
 
   const [visionBridgeEnabled, setVisionBridgeEnabled] = useState<boolean>(Boolean(initial.visionBridgeEnabled));
   const [visionBridgeModel, setVisionBridgeModel] = useState<string>(typeof initial.visionBridgeModel === "string" ? initial.visionBridgeModel : "");
@@ -449,7 +449,7 @@ export function ModelDefaultsPanel() {
     setThinkingEffort(String(tb.effortLevel ?? "medium"));
     const ct = (state.data.codexServiceTier && typeof state.data.codexServiceTier === "object" ? state.data.codexServiceTier : {}) as Record<string, unknown>;
     setCodexTierEnabled(Boolean(ct.enabled));
-    setCodexTier(String(ct.tier ?? "default"));
+    setCodexTier(codexSpeed(ct));
     setVisionBridgeEnabled(Boolean(state.data.visionBridgeEnabled));
     setVisionBridgeModel(typeof state.data.visionBridgeModel === "string" ? state.data.visionBridgeModel : "");
     setWebSearchRouteModel(typeof state.data.webSearchRouteModel === "string" ? state.data.webSearchRouteModel : "");
@@ -476,6 +476,8 @@ export function ModelDefaultsPanel() {
           effortLevel: thinkingEffort,
         },
         codexServiceTier: {
+          // The server replaces the whole object, so carry the operator's model list through.
+          ...(Array.isArray(initCodexTier.supportedModels) && { supportedModels: initCodexTier.supportedModels as string[] }),
           enabled: codexTierEnabled,
           tier: codexTier,
         },
@@ -495,7 +497,7 @@ export function ModelDefaultsPanel() {
       <form className="stack-form" onSubmit={save}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 24, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 14 }}>
-            <h2 style={{ margin: 0 }}>{tr("Thinking Budget & Codex Service Tier")}</h2>
+            <h2 style={{ margin: 0 }}>{tr("Thinking Budget & Codex speed")}</h2>
             <p className="muted" style={{ margin: 0, fontSize: 14 }}>
               {tr("Control how reasoning budgets and effort levels are normalized across Claude, Gemini Argon, GLM, and Codex.")}
             </p>
@@ -534,17 +536,23 @@ export function ModelDefaultsPanel() {
             <div className="two-col" style={{ gap: 12, alignItems: "end" }}>
               <label className="check">
                 <input type="checkbox" checked={codexTierEnabled} onChange={(e) => setCodexTierEnabled(e.target.checked)} />
-                <span>{tr("Override Codex service tier")}</span>
+                <span>{tr("Override Codex speed (Fast mode)")}</span>
               </label>
               <label>
-                {tr("Codex tier")}
+                {tr("Codex speed")}
                 <select value={codexTier} onChange={(e) => setCodexTier(e.target.value)} disabled={!codexTierEnabled}>
-                  <option value="default">default</option>
-                  <option value="priority">priority</option>
-                  <option value="flex">flex</option>
+                  <option value="default">{tr("Standard")}</option>
+                  <option value="priority">{tr("Fast")}</option>
+                  <option value="flex">{tr("Flex")}</option>
                 </select>
               </label>
             </div>
+            <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+              {tr("Fast mode is off unless a client or an account default asks for it, or this override is on. A client's own choice wins over the override, which applies Fast or Flex only to eligible models. Fast costs more (about 2x or more) and upstream may fall back to Standard. It is unrelated to account priority or failover.")}
+            </p>
+            {codexTierEnabled && codexTier === "default" && <p role="status" style={{ margin: 0, fontSize: 14 }}>
+              {tr("The override is on with Standard: account Fast or Flex defaults are ignored. Choose Fast to turn Fast mode on.")}
+            </p>}
 
             <h2 style={{ margin: "10px 0 0 0" }}>{tr("Vision Bridge & Web-Search Router")}</h2>
             <label className="check">
