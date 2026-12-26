@@ -19,6 +19,7 @@ import { resolveWritableDataDir, getLegacyDotDataDir } from "../dataPaths";
 import { isNextBuildPhase } from "../buildPhase";
 import { runMigrations } from "./migrationRunner";
 import { runDbHealthCheck } from "./healthCheck";
+import { startIntegrityCheck, stopIntegrityCheck } from "./integrityCheck";
 import { resetAllDbModuleState } from "./stateReset";
 import { parseStoredPayload } from "../logPayloads";
 import { DEFAULT_DATABASE_SETTINGS, type DatabaseSettings } from "@/types/databaseSettings";
@@ -963,6 +964,19 @@ function autoMigrateLegacyEncryptedConnections(db: SqliteDatabase): number {
 
 let dbHealthCheckTimer: NodeJS.Timeout | null = null;
 
+function runAutomaticDbHealthCheck(db: SqliteDatabase) {
+  const skip = process.env.STYX_SKIP_DB_HEALTHCHECK === "1";
+  // sql.js and in-memory databases have no live file for another process to read.
+  const inBackground = db.driver !== "sql.js" && db.name !== ":memory:";
+  runDbHealthCheck(db, {
+    autoRepair: true,
+    expectedSchemaVersion: "1",
+    skipIntegrityCheck: skip || inBackground,
+    createBackupBeforeRepair: () => createHealthCheckBackup(db),
+  });
+  if (!skip && inBackground) void startIntegrityCheck(path.resolve(db.name));
+}
+
 function getDbHealthCheckIntervalMs(): number {
   const rawValue = process.env.STYX_DB_HEALTHCHECK_INTERVAL_MS;
   if (typeof rawValue === "string" && rawValue.trim().length > 0) {
@@ -991,12 +1005,7 @@ function startDbHealthCheckScheduler(db: SqliteDatabase) {
   dbHealthCheckTimer = setInterval(() => {
     try {
       if (!db.open) return;
-      runDbHealthCheck(db, {
-        autoRepair: true,
-        skipIntegrityCheck: process.env.STYX_SKIP_DB_HEALTHCHECK === "1",
-        expectedSchemaVersion: "1",
-        createBackupBeforeRepair: () => createHealthCheckBackup(db),
-      });
+      runAutomaticDbHealthCheck(db);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn("[DB] Periodic health-check failed:", message);
@@ -1400,16 +1409,10 @@ export function getDbInstance(): SqliteDatabase {
   );
   versionStmt.run();
   if (shouldRunStartupDbHealthCheck()) {
-    const skipIntegrityCheck = process.env.STYX_SKIP_DB_HEALTHCHECK === "1";
-    if (skipIntegrityCheck) {
+    if (process.env.STYX_SKIP_DB_HEALTHCHECK === "1") {
       console.log("[DB] Health check skipped (STYX_SKIP_DB_HEALTHCHECK=1)");
     }
-    runDbHealthCheck(db, {
-      autoRepair: true,
-      expectedSchemaVersion: "1",
-      skipIntegrityCheck,
-      createBackupBeforeRepair: () => createHealthCheckBackup(db),
-    });
+    runAutomaticDbHealthCheck(db);
   }
 
   setDb(db);
@@ -1422,8 +1425,9 @@ export function getDbInstance(): SqliteDatabase {
     console.error(`[DB] Legacy encryption migration failed: ${message}`);
   }
 
-  startDbHealthCheckScheduler(db);
+  // Both default to six hours. Truncate first: a running integrity check is a reader that blocks it.
   startWalTruncateScheduler(db);
+  startDbHealthCheckScheduler(db);
   // Log the resolved absolute DATA_DIR + SQLITE_FILE once at init so a
   // multi-replica / Docker volume-topology mismatch (each replica opening a
   // different on-disk DB → "phantom"/missing combos & connections) is
@@ -1452,6 +1456,7 @@ export function pingDb(): boolean {
 export function closeDbInstance(options?: { checkpointMode?: CheckpointMode | null }): boolean {
   clearDbHealthCheckScheduler();
   clearWalTruncateScheduler();
+  stopIntegrityCheck();
   const db = getDb();
   if (!db) return false;
 
