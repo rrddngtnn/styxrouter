@@ -38,6 +38,14 @@ test("global mode applies only when enabled and the exact model is eligible", ()
   expect(applied("gpt-6.2-sol", { ...flex, supportedModels: ["gpt-6.2-sol"] })).toBe("flex");
 });
 
+test("the v0.5.10 two-model default expands to the complete Fast model list", () => {
+  const legacy = { enabled: true, tier: "priority", supportedModels: ["gpt-5.5", "gpt-5.4"] };
+  for (const model of ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.6-sol", "gpt-5.5", "gpt-5.4"]) {
+    expect(applied(model, legacy)).toBe("priority");
+  }
+  expect(applied("gpt-5.5-pro", legacy)).toBeUndefined();
+});
+
 test("an explicit client tier is never replaced by the global mode", () => {
   for (const tier of ["ultrafast", "auto", "default", "flex"]) {
     expect(applied("gpt-6-sol", { enabled: true, tier: "priority" }, { service_tier: tier })).toBe(tier);
