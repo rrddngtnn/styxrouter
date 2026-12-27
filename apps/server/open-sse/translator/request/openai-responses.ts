@@ -28,6 +28,7 @@ import {
   toString,
   normalizeVerbosity,
   normalizeResponsesReasoningEffort,
+  REPLAY_ONLY_RESPONSES_ITEM_TYPES,
   shouldRequestClaudeSummarizedThinking,
   unsupportedFeature,
 } from "./openai-responses/helpers.ts";
@@ -476,6 +477,13 @@ export function openaiResponsesToOpenAIRequest(
     // would carry tool_search_call items forward in `input`). Skipping matches
     // the reasoning-item policy: display-only metadata, no chat side-effect.
     if (itemType === "tool_search_call" || itemType === "tool_search_result") {
+      continue;
+    }
+
+    // Clients replay Responses-only hosted/tool metadata in later turns. These items have
+    // no Chat Completions equivalent; their useful result is already represented by nearby
+    // assistant text or requires a tool the Chat target cannot execute.
+    if (REPLAY_ONLY_RESPONSES_ITEM_TYPES.has(itemType)) {
       continue;
     }
 
