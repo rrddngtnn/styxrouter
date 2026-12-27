@@ -3,6 +3,20 @@
  * Pure data; merged by apikey/index.ts via spread (god-file decomposition; semantic split).
  */
 export const APIKEY_PROVIDERS_INFERENCE = {
+  inferway: {
+    id: "inferway",
+    alias: "inferway",
+    name: "Inferway.ai",
+    icon: "hub",
+    color: "#5B5CE2",
+    textIcon: "IW",
+    website: "https://inferway.ai",
+    hasFree: true,
+    freeNote: "Free account tier is available; current limits and model access are controlled by Inferway.",
+    apiHint:
+      "Create an Inferway API key at https://inferway.ai, then use the OpenAI-compatible endpoint https://api.inferway.ai/v1.",
+    passthroughModels: true,
+  },
   together: {
     id: "together",
     alias: "together",
