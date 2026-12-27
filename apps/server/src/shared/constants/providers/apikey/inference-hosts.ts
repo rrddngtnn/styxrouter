@@ -3,6 +3,19 @@
  * Pure data; merged by apikey/index.ts via spread (god-file decomposition; semantic split).
  */
 export const APIKEY_PROVIDERS_INFERENCE = {
+  inferhub: {
+    id: "inferhub",
+    alias: "inferhub",
+    name: "InferHub",
+    icon: "hub",
+    color: "#0EA5E9",
+    textIcon: "IH",
+    website: "https://inferhub.dev",
+    hasFree: false,
+    apiHint:
+      "Create an InferHub API key at https://inferhub.dev, then use the OpenAI-compatible endpoint https://api.inferhub.dev/v1.",
+    passthroughModels: true,
+  },
   inferway: {
     id: "inferway",
     alias: "inferway",

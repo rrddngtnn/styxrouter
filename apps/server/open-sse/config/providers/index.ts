@@ -45,6 +45,7 @@ import { codebuddy_intlProvider } from "./registry/codebuddy-intl/index.ts";
 import { promptqlProvider } from "./registry/promptql/index.ts";
 import { muse_codeProvider } from "./registry/muse-code/index.ts";
 import { inferwayProvider } from "./registry/inferway/index.ts";
+import { inferhubProvider } from "./registry/inferhub/index.ts";
 
 export const REGISTRY: Record<string, RegistryEntry> = {
   anthropic: anthropicProvider,
@@ -106,4 +107,5 @@ export const REGISTRY: Record<string, RegistryEntry> = {
   promptql: promptqlProvider,
   "muse-code": muse_codeProvider,
   inferway: inferwayProvider,
+  inferhub: inferhubProvider,
 };

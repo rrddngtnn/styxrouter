@@ -28,3 +28,31 @@ describe("Inferway provider", () => {
     expect(REGISTRY.inferway.models).toEqual([]);
   });
 });
+
+describe("InferHub provider", () => {
+  test("is available in the API-key catalog", () => {
+    expect(getProviderById("inferhub")).toMatchObject({
+      id: "inferhub",
+      name: "InferHub",
+      alias: "inferhub",
+      passthroughModels: true,
+    });
+  });
+
+  test("uses the reusable OpenAI-compatible live catalog", () => {
+    expect(REGISTRY.inferhub).toMatchObject({
+      id: "inferhub",
+      displayName: "InferHub",
+      format: "openai",
+      executor: "default",
+      authType: "apikey",
+      authHeader: "bearer",
+      baseUrl: "https://api.inferhub.dev/v1/chat/completions",
+      modelsUrl: "https://api.inferhub.dev/v1/models",
+      responsesBaseUrl: "https://api.inferhub.dev/v1/responses",
+      passthroughModels: true,
+      liveCatalogAuthoritative: true,
+    });
+    expect(REGISTRY.inferhub.models).toEqual([]);
+  });
+});
