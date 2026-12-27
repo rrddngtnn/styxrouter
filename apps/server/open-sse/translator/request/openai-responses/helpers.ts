@@ -18,6 +18,39 @@ export const TOOL_SEARCH_TOOL_TYPES = /^tool_search/;
 // (even text-only ones); it has no Chat Completions equivalent and must be silently dropped (#2950).
 export const IMAGE_GENERATION_TOOL_TYPES = /^image_generation/;
 
+// Responses output/input items that can be replayed by a client but have no
+// Chat Completions representation. Their useful result is either already in a
+// neighboring assistant message or requires a hosted/local tool that the Chat
+// target cannot execute. Drop these history markers instead of rejecting the
+// whole next turn. Keep actual function/custom calls out: those have a direct
+// Chat tool-call mapping below.
+export const REPLAY_ONLY_RESPONSES_ITEM_TYPES = new Set([
+  "web_search_call",
+  "file_search_call",
+  "computer_call",
+  "computer_call_output",
+  "image_generation_call",
+  "code_interpreter_call",
+  "local_shell_call",
+  "local_shell_call_output",
+  "shell_call",
+  "shell_call_output",
+  "mcp_call",
+  "mcp_list_tools",
+  "mcp_approval_request",
+  "mcp_approval_response",
+  "response_configuration_update",
+  "compaction",
+  "compaction_trigger",
+  "item_reference",
+  "program",
+  "program_output",
+  "response_reasoning_deadline",
+  "response_current_time_reminder",
+  "response_clock_call",
+  "response_clock_call_output",
+]);
+
 // GPT-5 output verbosity: `verbosity` on Chat Completions, `text.verbosity` on the
 // Responses API. Only these three levels are valid upstream; anything else is dropped.
 export const VERBOSITY_LEVELS = new Set(["low", "medium", "high"]);
