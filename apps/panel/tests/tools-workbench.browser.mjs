@@ -137,7 +137,13 @@ async function exercise(width, theme, language) {
   const withKey = actions.getByRole('button', { name: local('Copy with key', 'Salin dengan kunci'), exact: true });
   await copy.click();
   await withKey.click();
+  const cancel = dialog.getByRole('button').first();
+  await page.waitForFunction(() => document.activeElement?.matches('.styx-confirmation .btn-ghost'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await cancel.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineWidth === '2px'));
   await confirm(false);
+  await page.waitForFunction(() => document.activeElement?.matches('.tools-snippet-head button:nth-child(2)'));
   assert.deepEqual(await clipboard(), ['STYX_API_KEY=YOUR_STYX_KEY']);
   await withKey.click();
   await confirm(true);
