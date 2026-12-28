@@ -322,6 +322,7 @@ export function parseSSEToClaudeResponse(rawSSE, fallbackModel) {
   let role = "assistant";
   let stopReason = "end_turn";
   let stopSequence = null;
+  let safeguardResults: unknown;
   let sawClaudeEvent = false;
 
   const mergeUsage = (incoming) => {
@@ -444,6 +445,7 @@ export function parseSSEToClaudeResponse(rawSSE, fallbackModel) {
     if (eventType === "message_delta") {
       sawClaudeEvent = true;
       const delta = toRecord(payload.delta);
+      if (Object.hasOwn(delta, "safeguard_results")) safeguardResults = delta.safeguard_results;
       stopReason = toString(delta.stop_reason, stopReason);
       stopSequence =
         typeof delta.stop_sequence === "string" ? String(delta.stop_sequence) : stopSequence;
@@ -485,6 +487,7 @@ export function parseSSEToClaudeResponse(rawSSE, fallbackModel) {
     model,
     content,
     stop_reason: stopReason,
+    ...(safeguardResults !== undefined ? { safeguard_results: safeguardResults } : {}),
     ...(stopSequence ? { stop_sequence: stopSequence } : {}),
     ...(Object.keys(usage).length > 0 ? { usage } : {}),
   };

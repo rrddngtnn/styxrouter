@@ -9,6 +9,7 @@ import {
   CLAUDE_CLI_BILLING_VERSION,
   CLAUDE_CLI_STAINLESS_RUNTIME_VERSION,
   mergeClientAnthropicBeta,
+  mergeNativeMessagesBetas,
   normalizeAnthropicHeaderVariants,
 } from "../config/anthropicHeaders.ts";
 import { applyContextEditingToBody } from "../config/contextEditing.ts";
@@ -214,6 +215,8 @@ export type ExecuteInput = {
    * this to apply client-format-aware policies such as `</think>` close-marker
    * suppression. */
   clientResponseFormat?: string | null;
+  /** Set only on Messages → Messages routes. Filter at the last header merge. */
+  nativeMessagesBeta?: string | null;
   /** Provenance of cached signatures inserted during Antigravity request translation. */
   antigravitySignatureReplay?: { namespace: string; sessionScope: string | null };
   /** Callback to persist tokens that are proactively refreshed during execution.
@@ -1480,6 +1483,7 @@ export class BaseExecutor {
         }
 
         mergeUpstreamExtraHeaders(finalHeaders, upstreamExtraHeaders);
+        if (input.nativeMessagesBeta) mergeNativeMessagesBetas(finalHeaders, input.nativeMessagesBeta);
         if (this.provider === "cline" || this.provider === "clinepass") {
           applyClineProtocolHeaders(finalHeaders, {
             taskId: headers["X-Task-ID"],
@@ -1706,6 +1710,8 @@ export class BaseExecutor {
             const autoLearned = detectUnsupportedParam(errText);
             if (
               autoLearned &&
+              // Retry without a generation option, never without a requested review.
+              autoLearned !== "safeguards" &&
               !strippedFields.has(autoLearned) &&
               (transformedBody as Record<string, unknown>)[autoLearned] !== undefined
             ) {

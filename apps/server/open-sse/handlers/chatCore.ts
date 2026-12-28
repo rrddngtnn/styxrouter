@@ -731,11 +731,28 @@ export async function handleChatCore({
     creds: Record<string, unknown> | null | undefined,
     transport?: string
   ): void => recordKeyHealthStatusFor(status, creds, log, transport);
+  const {
+    endpointPath,
+    sourceFormat,
+    messagesBeta,
+    hasSafeguards,
+    reviewRequested,
+    requireFreshMessages,
+    isResponsesEndpoint,
+    nativeCodexPassthrough,
+    nativeXaiResponsesPassthrough,
+    isDroidCLI,
+    isOpencodeClient,
+    copilotCompatibleReasoning,
+    clientResponseFormat,
+  } = resolveChatCoreRequestFormat({ clientRawRequest, body, provider, userAgent });
+
   // ── Phase 9.2: Idempotency check ──
   // Resolve the idempotency key once here and reuse it at the Phase 9.2 save site below,
   // rather than re-deriving it. (#3821-review LEDGER-6)
   const { hit: idempotencyHit, idempotencyKey } = await checkIdempotencyCache({
-    clientRawRequest,
+    // A null request disables both lookup and save: its key resolves to null.
+    clientRawRequest: requireFreshMessages ? null : clientRawRequest,
     provider,
     model,
     // NEXA fusion-idempotency fix: body.messages feeds the key digest so combo-internal
@@ -754,19 +771,6 @@ export async function handleChatCore({
   if (connectionId && credentials && !credentials.connectionId) {
     credentials.connectionId = connectionId;
   }
-  // Endpoint/format resolution extracted to chatCore/requestFormat.ts (#3501); pure derivation
-  // from the inbound request, destructured so every downstream use stays byte-identical.
-  const {
-    endpointPath,
-    sourceFormat,
-    isResponsesEndpoint,
-    nativeCodexPassthrough,
-    nativeXaiResponsesPassthrough,
-    isDroidCLI,
-    isOpencodeClient,
-    copilotCompatibleReasoning,
-    clientResponseFormat,
-  } = resolveChatCoreRequestFormat({ clientRawRequest, body, provider, userAgent });
   const nativeOpenAICompatibleResponsesPassthrough =
     shouldUseNativeOpenAICompatibleResponsesPassthrough({
       provider: wireProvider,
@@ -786,7 +790,7 @@ export async function handleChatCore({
   if (requestedLifecycleError) return requestedLifecycleError;
 
   // Check for bypass patterns (warmup, skip) - return fake response
-  const bypassResponse = handleBypassRequest(body, model, userAgent);
+  const bypassResponse = requireFreshMessages ? null : handleBypassRequest(body, model, userAgent);
   if (bypassResponse) {
     return bypassResponse;
   }
@@ -798,7 +802,7 @@ export async function handleChatCore({
   // empty content, Claude Code fails closed on every gated action. Detect the
   // classifier request and short-circuit with a synthetic ALLOW response, WITHOUT
   // calling the upstream provider. See chatCore/claudeClassifierCompat.ts.
-  {
+  if (!requireFreshMessages) {
     const classifierSettings = cachedSettings ?? (await getCachedSettings());
     if (
       shouldDefaultAllowClassifier(
@@ -896,6 +900,12 @@ export async function handleChatCore({
     nativeXaiResponsesPassthrough,
     nativeOpenAICompatibleResponsesPassthrough,
   });
+  // A translated route cannot return a provider review. Let the client handle
+  // an explicit unsupported-feature error rather than silently losing it.
+  if (reviewRequested && targetFormat !== FORMATS.CLAUDE) {
+    return createErrorResult(400, "Tool review requires a native Anthropic Messages route.", null,
+      "unsupported_safeguards", "invalid_request_error");
+  }
   const nativeResponsesPassthrough =
     nativeCodexPassthrough ||
     nativeXaiResponsesPassthrough ||
@@ -961,6 +971,13 @@ export async function handleChatCore({
       nativeCodexPassthrough: nativeResponsesPassthrough,
       interceptFetchOverride,
     });
+  // A client cannot opt out of an operator's web interception rule. Reject
+  // incompatible routes rather than executing a tool ahead of its review.
+  if (reviewRequested && (webSearchFallbackPlan.enabled || webFetchFallbackPlan.enabled)) {
+    trackPendingRequest(model, provider, pendingConnId, false, undefined, pendingRequestId);
+    return createErrorResult(400, "Tool review is incompatible with web tool interception.", null,
+      "unsupported_safeguards", "invalid_request_error");
+  }
   if (webFetchFallbackPlan.enabled) {
     body = bodyWithWebFetchFallback as typeof body;
     log?.info?.(
@@ -1003,7 +1020,7 @@ export async function handleChatCore({
       settings.call_log_pipeline_enabled === "1" ||
       settings.call_log_pipeline_enabled === "true");
   const capturePipelineStreamChunks =
-    detailedLoggingEnabled && getCallLogPipelineCaptureStreamChunks();
+    !reviewRequested && detailedLoggingEnabled && getCallLogPipelineCaptureStreamChunks();
   const skillRequestId = generateRequestId();
   let compressionAnalyticsWritePromise: Promise<void> | null = null;
   // Compression usage-receipt attachment extracted to chatCore/compressionUsageReceipt.ts (#3501);
@@ -1170,7 +1187,7 @@ export async function handleChatCore({
   });
   effectiveServiceTier = resolveEffectiveServiceTier(body);
   setGeminiThoughtSignatureMode(settings.antigravitySignatureCacheMode);
-  const semanticCacheEnabled = settings.semanticCacheEnabled !== false;
+  const semanticCacheEnabled = !requireFreshMessages && settings.semanticCacheEnabled !== false;
 
   const reqLogger = await createRequestLogger(sourceFormat, targetFormat, model, {
     enabled: detailedLoggingEnabled,
@@ -1272,7 +1289,7 @@ export async function handleChatCore({
   // Per-request opt-out: clients that manage their own context send
   // `x-styx-no-memory: true` to skip memory+skills injection (a null owner
   // disables both branches in injectMemoryAndSkills). See PRD-2026-06-19-no-memory-header.
-  const memoryOwnerId = isNoMemoryRequested(clientRawRequest?.headers ?? null)
+  const memoryOwnerId = reviewRequested || isNoMemoryRequested(clientRawRequest?.headers ?? null)
     ? null
     : resolveMemoryOwnerId(apiKeyInfo as Record<string, unknown> | null);
   const injectionResult = await injectMemoryAndSkills({
@@ -2169,6 +2186,7 @@ export async function handleChatCore({
     : null;
   let antigravitySignatureReplay: { namespace: string; sessionScope: string | null } | undefined;
   const isClaudePassthrough = sourceFormat === FORMATS.CLAUDE && targetFormat === FORMATS.CLAUDE;
+  const nativeMessagesBeta = isClaudePassthrough ? messagesBeta : null;
   const isClaudeCodeCompatible = usesClaudeBridge(provider, targetFormat, credentials);
   const isClaudeCodeSemanticPassthrough = isClaudeCodeSemanticPassthroughRequest({
     provider,
@@ -3044,7 +3062,7 @@ export async function handleChatCore({
   });
 
   const dedupRequestBody = { ...translatedBody, model: `${provider}/${model}`, stream };
-  const dedupEnabled = shouldDeduplicate(dedupRequestBody);
+  const dedupEnabled = !requireFreshMessages && shouldDeduplicate(dedupRequestBody);
   const dedupHash = dedupEnabled ? computeRequestHash(dedupRequestBody) : null;
 
   const executeProviderRequest = async (modelToCall = effectiveModel, allowDedup = false) => {
@@ -3062,6 +3080,13 @@ export async function handleChatCore({
         bypassDefaultToolLimit: isOpencodeClient,
         isOpencodeClient,
       });
+      // Respect configured parameter filters without silently downgrading a
+      // reviewed turn to a call without the client's session context.
+      if (hasSafeguards && !Object.hasOwn(bodyToSend, "safeguards")) {
+        throw Object.assign(new Error("The selected route filters out tool review context."), {
+          status: 400, code: "unsupported_safeguards",
+        });
+      }
 
       updatePendingScope(pendingScope, {
         providerRequest: bodyToSend,
@@ -3165,6 +3190,7 @@ export async function handleChatCore({
                           ),
                           sessionPrincipalId: apiKeyInfo?.id ?? "public",
                           clientResponseFormat,
+                          nativeMessagesBeta,
                           antigravitySignatureReplay,
                           onCredentialsRefreshed,
                           skipUpstreamRetry,
@@ -3936,6 +3962,7 @@ export async function handleChatCore({
               clientHeaders: buildExecutorClientHeaders(clientRawRequest?.headers, userAgent),
               sessionPrincipalId: apiKeyInfo?.id ?? "public",
               clientResponseFormat,
+              nativeMessagesBeta,
               antigravitySignatureReplay,
               onCredentialsRefreshed,
               skipUpstreamRetry: isCombo,
@@ -5064,7 +5091,9 @@ export async function handleChatCore({
       webFetchFallbackPlan.toolName,
       ...(memoryOwnerId && memorySettings?.enabled ? MEMORY_BUILTIN_TOOL_NAMES : []),
     ].filter((name): name is string => Boolean(name));
-    if (customSkillExecutionEnabled || builtinToolNames.length > 0) {
+    // The client, not a router skill, must handle the review before acting.
+    const hasVerdict = isJsonRecord(responseBody) && Object.hasOwn(responseBody, "safeguard_results");
+    if (!reviewRequested && !hasVerdict && (customSkillExecutionEnabled || builtinToolNames.length > 0)) {
       const skillSessionId = pipelineSessionId;
 
       translatedResponse = await handleToolCallExecution(
@@ -5227,7 +5256,7 @@ export async function handleChatCore({
 
     // ── Phase 9.1: Cache store (non-streaming, temp=0) ──
     storeSemanticCacheResponse({
-      enabled: semanticCacheEnabled,
+      enabled: semanticCacheEnabled && !hasVerdict,
       body: bodyForCacheWrite,
       headers: clientRawRequest?.headers,
       translatedResponse,
@@ -5240,7 +5269,7 @@ export async function handleChatCore({
     // ── Phase 9.2: Save for idempotency ──
     // Reuse the key resolved by checkIdempotencyCache() above (single derivation per
     // request). (#3821-review LEDGER-6)
-    saveIdempotency(idempotencyKey, translatedResponse, 200);
+    if (!hasVerdict) saveIdempotency(idempotencyKey, translatedResponse, 200);
     reqLogger.logConvertedResponse(translatedResponse);
     persistAttemptLogs({
       status: 200,

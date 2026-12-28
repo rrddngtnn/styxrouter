@@ -53,9 +53,22 @@ async function exercise(width, theme, language) {
     if (url.origin !== origin) return route.abort();
     if (req.method() !== 'GET') {
       requests.push({ method: req.method(), path: url.pathname, auth: req.headers().authorization === `Bearer ${key}`, body: req.postDataJSON() });
+      if (url.pathname.endsWith('/v1/messages')) {
+        assert.equal(req.headers()['anthropic-version'], '2023-06-01');
+        assert.equal(req.headers()['x-styx-client'], 'claude-desktop');
+        if (requests.filter(r => r.path === url.pathname).length > 1) {
+          return route.fulfill({ json: { type: 'error', error: { message: `denied ${key}` } } });
+        }
+        return route.fulfill({ json: { type: 'message', role: 'assistant', content: [
+          { type: 'thinking', thinking: 'private' }, { type: 'text', text: `Claude reply ${key}` },
+        ] } });
+      }
       if (requests.length === 2) return route.fulfill({ json: { status: 'failed', error: { message: `fixture error ${key}` } } });
       return route.fulfill({ json: { output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: `fixture reply ${key}` }] }] } });
     }
+    if (url.pathname === '/v1/models') return route.fulfill({ json: { data: [
+      ...known['/v1/models'].data, { id: 'vendor/claude-sonnet-4-6', type: 'chat' }, { id: 'vendor/claude-image', type: 'image' },
+    ] } });
     if (/^\/(api|v1)\//.test(url.pathname)) return route.fulfill({ json: known[url.pathname] ?? {} });
     return route.continue();
   });
@@ -93,8 +106,8 @@ async function exercise(width, theme, language) {
   await search.waitFor();
   await checkLayout(page, 'client menu');
   const ids = await menu.getByRole('option').evaluateAll(nodes => nodes.map(node => node.dataset.value));
-  assert.equal(new Set(ids).size, 13);
-  assert.equal(ids.length, 13);
+  assert.equal(new Set(ids).size, 14);
+  assert.equal(ids.length, 14);
   await search.fill('unmatched-query');
   await menu.getByRole('status').waitFor();
   await search.press('Enter');
@@ -170,7 +183,7 @@ async function exercise(width, theme, language) {
     await page.locator('.probe-bad .tools-probe-reply').filter({ hasText: 'fixture error [REDACTED]' }).waitFor();
     assert.equal(requests.length, 2, 'an HTTP 200 with a failed response is not a successful test');
   }
-  const confirmed = requests.length;
+  let confirmed = requests.length;
   await settings(false);
   await client.click();
   await search.fill('AGY');
@@ -238,6 +251,84 @@ async function exercise(width, theme, language) {
   assert.equal(await page.evaluate(() => /sentinel|Exact.Model|test-prefix|unmatched-query/.test(
     location.href + JSON.stringify([localStorage, sessionStorage, history.state]))), false);
   assert.equal(new URL(current).searchParams.get('foreign'), 'keep');
+  await settings(false);
+  await client.click();
+  await search.fill('cowork');
+  await search.press('Enter');
+  await code.filter({ hasText: 'inferenceGatewayApiKey' }).waitFor();
+  await shot('claude-desktop');
+  assert.equal(await withKey.count(), 0);
+  const discovery = JSON.parse(await code.textContent());
+  assert.equal(discovery.inferenceGatewayBaseUrl, `${origin}/test-prefix`);
+  assert.equal(discovery.inferenceGatewayApiKey, 'YOUR_STYX_KEY');
+  assert.equal(discovery.modelDiscoveryEnabled, true);
+  assert.ok(!discovery.inferenceModels);
+  await settings(true);
+  assert.equal(await target.inputValue(), '');
+  await target.click();
+  const options = page.locator('.model-suggestions [role=option]');
+  await options.first().waitFor();
+  assert.equal(await options.count(), 1, 'only Claude chat IDs are suggested');
+  await target.press('Escape');
+  await target.fill('openai/fixture-model');
+  assert.equal(await probe.isDisabled(), true);
+  await target.fill('vendor/claude-image');
+  assert.equal(await probe.isDisabled(), true);
+  const claudeID = 'private/Org/claude-opus-4-6';
+  await target.fill(claudeID);
+  const source = page.getByRole('combobox', { name: local('Credential source', 'Sumber kredensial') });
+  const claudePicker = page.getByRole('combobox', { name: local('Claude Desktop model picker', 'Pilihan model Claude Desktop') });
+  await selectChoice(claudePicker, 'pin');
+  assert.equal(await additional.inputValue(), '', 'Antigravity draft stays separate');
+  await additional.fill('codex/gpt-5.4');
+  assert.equal(await code.count(), 0);
+  assert.equal(await probe.isDisabled(), true);
+  await additional.fill(`vendor/claude-sonnet-4-6\n${claudeID}`);
+  await selectChoice(source, 'keyring');
+  await settings(false);
+  await checkLayout(page, 'claude-keyring');
+  const [profile] = await Promise.all([page.waitForEvent('download'), actions.getByRole('button', { name: local('Download JSON', 'Unduh JSON') }).click()]);
+  assert.equal(profile.suggestedFilename(), 'styx-claude-desktop.json');
+  const raw = await readFile(await profile.path(), 'utf8');
+  assert.equal(raw, await code.textContent());
+  assert.ok(!raw.includes(key));
+  assert.deepEqual(JSON.parse(raw).inferenceModels, [{ name: claudeID }, { name: 'vendor/claude-sonnet-4-6' }]);
+  await examples.last().click();
+  await code.filter({ hasText: 'secret-tool store' }).waitFor();
+  await copy.click();
+  assert.ok(!(await clipboard()).at(-1).includes(key));
+  assert.equal(await actions.getByRole('button').count(), 1);
+  await settings(true);
+  await probe.click();
+  assert.match(await dialog.innerText(), /test-prefix\/v1\/messages/);
+  assert.ok((await dialog.innerText()).includes(claudeID));
+  await confirm(false);
+  assert.equal(requests.length, confirmed);
+  await probe.click();
+  await confirm(true);
+  await page.locator('.probe-ok .tools-probe-reply').filter({ hasText: 'Claude reply [REDACTED]' }).waitFor();
+  assert.deepEqual(requests.at(-1), { method: 'POST', path: '/test-prefix/v1/messages', auth: true,
+    body: { model: claudeID, messages: [{ role: 'user', content: 'Reply with the word ok.' }], max_tokens: 32, stream: false } });
+  confirmed++;
+  if (width === 1440 && theme === 'dark' && language === 'en') {
+    await probe.click();
+    await confirm(true);
+    await page.locator('.probe-bad .tools-probe-reply').filter({ hasText: 'denied [REDACTED]' }).waitFor();
+    confirmed++;
+  }
+  await selectChoice(source, 'static');
+  await code.filter({ hasText: 'YOUR_STYX_KEY' }).waitFor();
+  assert.equal(await page.locator('.tools-probe-reply').count(), 0);
+  assert.equal(await page.evaluate(() => /sentinel|private|test-prefix|cowork/.test(
+    location.href + JSON.stringify([localStorage, sessionStorage, history.state]))), false);
+  await selectChoice(client, 'antigravity-desktop');
+  await code.filter({ hasText: 'exec antigravity-app' }).waitFor();
+  assert.equal(await additional.inputValue(), pins);
+  assert.equal(await target.inputValue(), manual);
+  await selectChoice(client, 'codex-desktop');
+  await code.filter({ hasText: 'model_catalog_url' }).waitFor();
+  await examples.last().click();
+  await code.filter({ hasText: 'STYX_API_KEY=YOUR_STYX_KEY' }).waitFor();
   await page.reload();
   await code.filter({ hasText: 'STYX_API_KEY=YOUR_STYX_KEY' }).waitFor();
   assert.equal(await secret.inputValue(), '');
@@ -264,6 +355,8 @@ async function exercise(width, theme, language) {
   await code.filter({ hasText: '127.0.0.1:30200/v1/codex/models' }).waitFor();
   await page.getByRole('tab', { name: local('API reference', 'Referensi API'), exact: true }).click();
   const filter = page.locator('.tools-reference input');
+  await filter.fill('Claude Desktop');
+  assert.deepEqual(await page.locator('.tools-reference summary strong').allTextContents(), ['/v1/messages', '/v1/models']);
   await filter.fill('codex');
   assert.equal(await page.locator('.tools-reference details').count(), 2);
   await filter.fill('messages');

@@ -64,9 +64,9 @@ const MAX_LOG_STRING_LENGTH = 64 * 1024;
 export const MAX_LOG_ARRAY_ITEMS = 24;
 const MAX_LOG_OBJECT_KEYS = 80;
 
-// Caller conversation identifiers are private even before provider HMAC scoping.
+// Session identifiers and review inputs (paths, usernames, rules) are private.
 function isSessionLogKey(key: string): boolean {
-  return ["x-opencode-session", "x-session-id", "x-session-affinity"].includes(key.toLowerCase());
+  return ["x-opencode-session", "x-session-id", "x-session-affinity", "safeguards", "safeguard_results"].includes(key.toLowerCase());
 }
 
 function maskSensitiveHeaders(headers: HeaderInput): Record<string, unknown> {

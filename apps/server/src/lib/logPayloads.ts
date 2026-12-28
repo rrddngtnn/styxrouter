@@ -34,6 +34,9 @@ const SENSITIVE_KEYS = new Set([
   "storageState",
   "storage-state",
   "runtimeKey",
+  // Claude Desktop review context can include user, workspace and permission details.
+  "safeguards",
+  "safeguard_results",
 ]);
 
 type JsonRecord = Record<string, unknown>;
