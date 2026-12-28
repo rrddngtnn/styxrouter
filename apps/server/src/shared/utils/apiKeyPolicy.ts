@@ -32,6 +32,7 @@ import { resolveQuotaKeyScope } from "@/lib/quota/quotaKey";
 import { isQuotaModelName, parseQuotaModelName } from "@/lib/quota/quotaModelNaming";
 import { buildApiKeyUsageLimitPolicyRejection } from "@/lib/usage/apiKeyUsageLimits";
 import { ALL_COMBOS_ACCESS_RULE } from "@/shared/constants/comboAccess";
+import { getKeyGroupsForApiKey } from "@/lib/db/apiKeyGroups";
 
 // Default to no per-key request cap. API keys can still opt into explicit
 // limits via Settings/API Keys, while provider/account quota controls remain
@@ -76,6 +77,7 @@ export interface ApiKeyMetadata {
   name?: string;
   modelAccessMode?: "all" | "restricted";
   allowedModels?: string[];
+  blockedModels?: string[];
   allowedCombos?: string[];
   allowedConnections?: string[];
   allowedQuotas?: string[];
@@ -185,7 +187,7 @@ function normalizeComboAccessName(value: unknown): string | null {
   return trimmed.startsWith("combo/") ? trimmed.slice(6).trim() || trimmed : trimmed;
 }
 
-function matchesComboAccessRule(comboName: string, requestedModel: string, rule: string): boolean {
+export function matchesComboAccessRule(comboName: string, requestedModel: string, rule: string): boolean {
   if (rule === ALL_COMBOS_ACCESS_RULE) return true;
   const normalizedRule = normalizeComboAccessName(rule);
   if (!normalizedRule) return false;
@@ -302,6 +304,13 @@ async function validateQuotaRoutingTarget(
   }
 }
 
+// Discovery and dispatch must agree even for keys with only denials or group rules.
+export function hasModelAccessRules(key: ApiKeyMetadata): boolean {
+  return key.modelAccessMode === "restricted" || Boolean(key.allowedModels?.length) ||
+    Boolean(key.blockedModels?.length) || key.disableNonPublicModels === true ||
+    Boolean(key.id && key.id !== "env-key" && getKeyGroupsForApiKey(key.id).length);
+}
+
 async function validateStandardRoutingTarget(
   request: Request,
   apiKey: string,
@@ -325,10 +334,7 @@ async function validateStandardRoutingTarget(
     }
   }
 
-  const hasModelRestrictions =
-    apiKeyInfo.modelAccessMode === "restricted" ||
-    Boolean(apiKeyInfo.allowedModels?.length) ||
-    apiKeyInfo.disableNonPublicModels === true;
+  const hasModelRestrictions = hasModelAccessRules(apiKeyInfo);
   if (!requestedComboName && hasModelRestrictions && modelStr.startsWith("auto/")) {
     requestedComboName = modelStr;
   }
@@ -531,10 +537,7 @@ async function validateModelAccess(context: PolicyContext): Promise<Response | n
   if (comboAccess.rejection) return comboAccess.rejection;
   let requestedComboName = comboAccess.comboName;
 
-  const hasModelRestrictions =
-    apiKeyInfo.modelAccessMode === "restricted" ||
-    Boolean(apiKeyInfo.allowedModels?.length) ||
-    apiKeyInfo.disableNonPublicModels === true;
+  const hasModelRestrictions = hasModelAccessRules(apiKeyInfo);
   if (!requestedComboName && hasModelRestrictions) {
     if (modelStr.startsWith("auto/") || modelStr.startsWith("qtSd/")) {
       requestedComboName = modelStr;

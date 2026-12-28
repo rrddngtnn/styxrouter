@@ -6,6 +6,27 @@ const { createApiKey, updateApiKeyPermissions } = await import("../src/lib/db/ap
 const { requireAuth } = await import("../server/auth.ts");
 const { enforceApiKeyPolicy } = await import("../src/shared/utils/apiKeyPolicy.ts");
 
+test("model denials apply to direct and routed targets without an allow-list", async () => {
+  const { validateApiKeyRoutingTarget } = await import("../src/shared/utils/apiKeyPolicy.ts");
+  const { createKeyGroup, addKeyToGroup, addGroupPermission } = await import("../src/lib/db/apiKeyGroups.ts");
+  const key = await createApiKey("model policy", "fixture");
+  const request = new Request("http://localhost/v1/chat/completions", { headers: { authorization: `Bearer ${key.key}` } });
+  const check = async () => {
+    const ok = await enforceApiKeyPolicy(request, "inferway/visible");
+    expect(ok.rejection).toBeNull();
+    expect((await enforceApiKeyPolicy(request, "inferway/hidden")).rejection?.status).toBe(403);
+    expect((await validateApiKeyRoutingTarget(request, key.key, ok.apiKeyInfo, "inferway/hidden"))?.status).toBe(403);
+  };
+  await updateApiKeyPermissions(key.id, { blockedModels: ["inferway/hidden"] });
+  await check();
+  await updateApiKeyPermissions(key.id, { blockedModels: [] });
+  const group = createKeyGroup("Model scope");
+  addGroupPermission(group.id, "*", "allow");
+  addGroupPermission(group.id, "hidden", "deny", "inferway");
+  expect(addKeyToGroup(key.id, group.id)).toBe(true);
+  await check();
+});
+
 test("models endpoint enforces an API key's endpoint restriction", async () => {
   const key = await createApiKey("models-policy", "test-machine");
   await updateApiKeyPermissions(key.id, { allowedEndpoints: ["chat"] });
