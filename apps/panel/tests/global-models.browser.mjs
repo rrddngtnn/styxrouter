@@ -1,3 +1,4 @@
+import { selectChoice } from './panel-select.browser.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -13,16 +14,16 @@ for (const width of [320,1440]) test(`global models ${width}: grouping, filters,
  await page.goto(`${origin}/panel/tests/global-models.fixture.html`);await page.getByText('orphan-low',{exact:false}).first().waitFor();
  await page.screenshot({path:`${process.env.TMPDIR}/global-models-${width}.png`,fullPage:true});
  assert.ok(await page.getByText('My node (custom)',{exact:false}).count());
- assert.equal(await page.getByRole('button',{name:'Alpha (3)'}).count(),1);
+ assert.equal(await page.getByRole('button',{name:'Alpha (2)'}).count(),1);
  assert.equal(await page.getByText('alpha/orphan-low',{exact:true}).count(),1);
  await page.getByLabel('Search models').fill('Nova');
- const base=page.getByRole('row').filter({hasText:'Nova 5 (Alpha)'});
+ const base=page.getByRole('row').filter({hasText:'Nova 5'});
  await base.getByText('alpha/base',{exact:true}).waitFor();
  assert.equal(await base.getByText('low – high',{exact:true}).count(),1);
  await page.getByLabel('Search models').fill('');
  const family=page.getByRole('button',{name:/base.*2 models/i});assert.equal(await family.count(),1);await family.focus();await page.keyboard.press('Enter');await page.getByText('alpha/base-high',{exact:true}).waitFor();
- await page.getByLabel('Filter by type').selectOption('chat');await page.getByLabel('Filter by capability').selectOption('Vision');assert.equal(await page.getByText('2 models',{exact:false}).count()>0,true);assert.equal(await page.getByText('alpha/base-high',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Alpha (1)'}).count(),1);assert.equal(await page.getByRole('button',{name:'My node (custom) (1)'}).count(),1);
- await page.getByLabel('Filter by provider').selectOption('custom');await page.getByRole('button',{name:'Configure'}).click();await page.getByRole('dialog').getByLabel('Context window (tokens)').waitFor();const lookup=requests.filter(u=>u.pathname==='/api/model-metadata').at(-1);assert.equal(lookup.searchParams.get('provider'),'node-id');assert.equal(lookup.searchParams.get('modelId'),'vendor/foo');
+ await selectChoice(page.getByLabel('Filter by type'),'chat');await selectChoice(page.getByLabel('Filter by capability'),'Vision');assert.equal(await page.getByText('2 models',{exact:false}).count()>0,true);assert.equal(await page.getByText('alpha/base-high',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Alpha (1)'}).count(),1);assert.equal(await page.getByRole('button',{name:'My node (custom) (1)'}).count(),1);
+ await selectChoice(page.getByLabel('Filter by provider'),'custom');await page.getByRole('button',{name:'Configure'}).click();await page.getByRole('dialog').getByLabel('Context window (tokens)').waitFor();const lookup=requests.filter(u=>u.pathname==='/api/model-metadata').at(-1);assert.equal(lookup.searchParams.get('provider'),'node-id');assert.equal(lookup.searchParams.get('modelId'),'vendor/foo');
  await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
  if(width===320){const region=page.getByRole('region',{name:'Models table'});assert.equal(await region.getAttribute('tabindex'),'0');if(await region.evaluate(e=>e.scrollWidth>e.clientWidth)){await region.focus();await page.keyboard.press('ArrowRight');await page.waitForTimeout(200);assert.ok(await region.evaluate(e=>e.scrollLeft)>0);}}
  await page.getByRole('button',{name:'Inspect custom model ID'}).click();await page.getByLabel('Provider',{exact:true}).fill('manual-provider');await page.getByLabel('Model ID',{exact:true}).fill('vendor/manual');await page.getByRole('button',{name:'Inspect model',exact:true}).click();await page.getByRole('dialog').getByLabel('Context window (tokens)').waitFor();const manual=requests.filter(u=>u.pathname==='/api/model-metadata').at(-1);assert.equal(manual.searchParams.get('provider'),'manual-provider');assert.equal(manual.searchParams.get('modelId'),'vendor/manual');await page.getByLabel('Context window (tokens)').fill('123456');await page.getByRole('dialog').getByRole('button',{name:'Save',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});const saved=requests.find(x=>x.modelId==='vendor/manual');assert.equal(saved.provider,'manual-provider');assert.equal(saved.contextWindow,123456);assert.deepEqual(errors,[]);

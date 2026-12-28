@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { selectChoice } from './panel-select.browser.mjs';
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const origin = process.env.PANEL_TEST_URL || 'http://127.0.0.1:5198';
@@ -19,7 +20,7 @@ for (const width of [320, 1440]) test(`inventory specialty filters at ${width}px
   assert.ok(requests.includes('GET /api/admin/provider-catalog'));
   if (process.env.SPECIALTY_SCREENSHOT_DIR) await page.screenshot({path:`${process.env.SPECIALTY_SCREENSHOT_DIR}/specialty-${width}.png`,fullPage:true});
   for(const type of ['image','embedding','rerank','audio','video','music','moderation','unknown']) {
-   await page.getByLabel('Filter by type').selectOption(type);
+   await selectChoice(page.getByLabel('Filter by type'),type);
    const expected = type === 'image' || type === 'unknown' ? 'shared/model' : `openai/${type}`;
    await page.getByText(expected,{exact:true}).waitFor();
    assert.equal(await page.locator('tbody tr').count(),1, type);

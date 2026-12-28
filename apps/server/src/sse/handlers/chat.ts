@@ -150,7 +150,7 @@ import { resolveForcedConnectionForCredentialPool } from "../services/sessionAff
 import { RequestTelemetry, recordTelemetry } from "../../shared/utils/requestTelemetry";
 import { generateRequestId } from "../../shared/utils/requestId";
 import { logAuditEvent } from "../../lib/compliance/index";
-import { enforceApiKeyPolicy } from "../../shared/utils/apiKeyPolicy";
+import { enforceApiKeyPolicy, hasModelAccessRules } from "../../shared/utils/apiKeyPolicy";
 import { hasProviderQuotaBypassScope } from "../../shared/constants/apiKeyPolicyScopes";
 import { cloneBoundedForLog } from "@styxrouter/open-sse/utils/requestLogger.ts";
 import { extractLastUserText, isInternalUsageCommand, handleInternalUsageCommand } from "@/lib/usage/internalUsageCommand";
@@ -1011,6 +1011,7 @@ async function handleChatImplementation(
 
     // Pre-check function used by combo routing. For explicit combo live tests,
     // avoid pre-skipping so each model gets a real execution attempt.
+    const checkCandidateAccess = apiKeyInfo && hasModelAccessRules(apiKeyInfo);
     const comboPreselectedCredentials = new Map<string, any>();
     const getComboCredentialCacheKey = (
       modelString: string,
@@ -1028,16 +1029,13 @@ async function handleChatImplementation(
     ) => {
       if (isComboLiveTest) return true;
 
-      // #9057: for keys with model restrictions (allowedModels or disableNonPublicModels),
+      // #9057: for keys with model restrictions,
       // run isModelAllowedForKey even for auto/* models. The API-key policy gate
       // (validateModelAccess in apiKeyPolicy.ts) treats auto/* as a virtual combo and
       // skips isModelAllowedForKey, so the per-candidate check here is the only
       // enforcement point during combo routing. Without it, a key with
       // disableNonPublicModels=true can reach free/prohibited models through auto/*.
-      const hasModelRestrictions =
-        apiKeyInfo &&
-        (Boolean(apiKeyInfo.allowedModels?.length) || apiKeyInfo.disableNonPublicModels === true);
-      if (hasModelRestrictions && apiKey) {
+      if (apiKey && checkCandidateAccess) {
         const modelAllowed = await isModelAllowedForKey(apiKey, modelString);
         if (!modelAllowed) return false;
       }

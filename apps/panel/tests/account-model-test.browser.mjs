@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { selectChoice } from './panel-select.browser.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']});
 try {
@@ -12,7 +13,7 @@ try {
   });
   await page.goto(`${process.env.PANEL_TEST_URL}/panel/tests/account-model-test.fixture.html`);
   await page.getByRole('button',{name:'Test Model',exact:true}).click();
-  const dialog=page.getByRole('dialog');await dialog.getByLabel('Model',{exact:true}).selectOption('fixture-model');
+   const dialog=page.getByRole('dialog');await selectChoice(dialog.getByRole('combobox',{name:'Model',exact:true}),'fixture-model');
   assert.equal(calls,0);await dialog.getByRole('button',{name:'Run inference'}).click();
   await dialog.getByText('Fixture completion',{exact:true}).waitFor();assert.equal(calls,1);
   await page.screenshot({path:`${process.env.TMPDIR}/account-model-test-${width}.png`});

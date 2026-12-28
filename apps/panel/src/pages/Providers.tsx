@@ -1,4 +1,5 @@
 import { DropdownMenu } from "@radix-ui/themes";
+import { PanelMenu, PanelSelect } from "../components/PanelSelect.tsx";
 import { diagnosticText, errorTitle } from "../components/InferenceSummary.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useConfirmation } from "../components/ConfirmationDialog";
@@ -427,7 +428,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingCh
   const submitting = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   async function submit(e: React.FormEvent) {
@@ -474,10 +475,8 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingCh
     <form className="stack-form" onSubmit={submit}>
       <label>{tr("Name")}<input value={form.name} onChange={set("name")} required maxLength={200} />
       </label>
-      <label>{tr("Wire format")}<select value={form.type} onChange={set("type")} disabled={editing}>
-          <option value="openai-compatible">{tr("OpenAI-compatible")}</option>
-          <option value="anthropic-compatible">{tr("Anthropic-compatible")}</option>
-        </select>
+      <label>{tr("Wire format")}<PanelSelect value={form.type} disabled={editing} onValueChange={type => setForm(f => ({ ...f, type }))}
+        options={[{ value: "openai-compatible", label: tr("OpenAI-compatible") }, { value: "anthropic-compatible", label: tr("Anthropic-compatible") }]} />
       </label>
       {!editing && (
         <label>{tr("Request prefix")}<input value={form.prefix} onChange={set("prefix")} required maxLength={100} placeholder="muse" />
@@ -485,9 +484,7 @@ export function NodeForm({ node, onDone, onCancel, onDirtyChange, onSubmittingCh
       )}
       {editing && <p className="muted">{tr("Prefix")}<code>{form.prefix || "—"}</code>{tr("— fixed after creation.")}</p>}
       {form.type === "openai-compatible" && (
-        <label>{tr("API type")}<select value={form.apiType} onChange={set("apiType")}>
-            {API_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+        <label>{tr("API type")}<PanelSelect value={form.apiType} options={API_TYPES} onValueChange={apiType => setForm(f => ({ ...f, apiType }))} />
         </label>
       )}
       <label>{tr("Base URL")}<input value={form.baseUrl} onChange={set("baseUrl")} required placeholder="https://bridge.example/v1" />
@@ -1350,12 +1347,11 @@ export function ProviderDetail() {
                               <DropdownMenu.Trigger disabled={locked}>
                                 <button type="button" className="btn-ghost" disabled={locked} aria-label={tr("More actions for {account}", { account: labelText })}>⋯</button>
                               </DropdownMenu.Trigger>
-                              <DropdownMenu.Content align="end" collisionPadding={8} className="account-menu">
+                              <PanelMenu className="account-menu">
                                 {canReorder && <PriorityMenu position={position} count={accountOrder.length} disabled={locked}
                                   move={target => void moveAccount(a, target)} edit={() => setRanking(a)} />}
                                 {isApiKey ? (
                                   <DropdownMenu.Item
-                                    className="btn-ghost"
                                     disabled={locked}
                                     onSelect={() => {
                                       setRotatingId(a.id);
@@ -1364,7 +1360,6 @@ export function ProviderDetail() {
                                   >{tr("Rotate key")}</DropdownMenu.Item>
                               ) : (
                                   <DropdownMenu.Item
-                                    className="btn-ghost"
                                     disabled={locked}
                                     title={tr("Force an immediate OAuth refresh_token exchange and extend access_token expiry")}
                                     onSelect={() => refreshToken(a.id)}
@@ -1373,7 +1368,6 @@ export function ProviderDetail() {
                                   </DropdownMenu.Item>
                               )}
                                 <DropdownMenu.Item
-                                  className="btn-ghost"
                                   disabled={locked}
                                   onSelect={() => {
                                     setEditingRulesAccount(a);
@@ -1382,18 +1376,17 @@ export function ProviderDetail() {
                                 >
                                   {tr("Model rules")}
                                 </DropdownMenu.Item>
-                                <DropdownMenu.Item className="btn-ghost" disabled={locked} onSelect={() => setAvailabilityId(a.id)}>
+                                <DropdownMenu.Item disabled={locked} onSelect={() => setAvailabilityId(a.id)}>
                                   {tr("Model availability")}
                                 </DropdownMenu.Item>
                                 <DropdownMenu.Item
-                                  className="btn-ghost"
                                   disabled={locked}
                                   onSelect={() => run(`toggle-${a.id}`, () => api.patch(`/api/connections/${a.id}`, { isActive: !a.isActive }))}
                                 >
                                   {a.isActive ? tr("Disable") : tr("Enable")}
                                 </DropdownMenu.Item>
                                 <DropdownMenu.Item
-                                  className="btn-danger"
+                                  color="red"
                                   disabled={locked}
                                   onSelect={() =>
                                     run(
@@ -1403,7 +1396,7 @@ export function ProviderDetail() {
                                     )
                                   }
                                 >{tr("Delete")}</DropdownMenu.Item>
-                              </DropdownMenu.Content>
+                              </PanelMenu>
                             </DropdownMenu.Root>
                           </div>
                         </td>

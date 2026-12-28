@@ -3,13 +3,16 @@ import { ModelName } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Globe, KeyRound, Network, Play, Sparkles, Terminal } from "lucide-react";
+import { Check, Copy, Download, Globe, KeyRound, Network, Play, Sparkles, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api.ts";
 import { SecretBanner, useAction } from "../lib/actions.tsx";
 import { ModelPicker, type CatalogOption } from "../components/ModelPicker.tsx";
+import { PanelSelect } from "../components/PanelSelect.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
 import { useFetch } from "../lib/useFetch.ts";
+import { desktopLauncherName, desktopSnippets, isDesktopChatModel, type DesktopPicker } from "../lib/antigravityDesktop.ts";
+import { normalizeRouterBase, shellQuote } from "../lib/clientConfig.ts";
 import "./tools.css";
 
 export type ToolId =
@@ -21,7 +24,7 @@ export type ToolId =
   | "python"
   | "curl";
 
-export type ExtraToolId = "hermes-agent" | "factory-droid" | "goose";
+export type ExtraToolId = "antigravity-desktop" | "hermes-agent" | "factory-droid" | "goose";
 export type AnyToolId = ToolId | ExtraToolId;
 export type TunnelModeId = "local" | "ssh" | "cloudflared" | "tailscale" | "caddy";
 
@@ -78,6 +81,12 @@ export const TOOLS: ToolSpec<ToolId>[] = [
 ];
 
 export const EXTRA_TOOLS: ToolSpec<ExtraToolId>[] = [
+  {
+    id: "antigravity-desktop",
+    name: "Antigravity Desktop",
+    badge: "Gateway",
+    summary: "Run the Antigravity App with a StyxRouter key and the OpenAI chat protocol.",
+  },
   {
     id: "hermes-agent",
     name: "Hermes Agent",
@@ -146,25 +155,18 @@ export const TUNNEL_MODES: TunnelModeSpec[] = [
   },
 ];
 
-// Quote values for POSIX shells; never interpolate user text into executable syntax.
-const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\"'\"'") + "'";
+export { normalizeRouterBase };
 const literal = (value: string) => JSON.stringify(value);
-
-export function normalizeRouterBase(value: string): string {
-  if (/[\x00-\x20\x7f]/.test(value.trim())) throw new Error("Base URL must not contain whitespace or controls.");
-  const url = new URL(value.trim());
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error("Use an HTTP(S) base URL without credentials, query, or fragment.");
-  }
-  return url.href.replace(/\/+$/, "").replace(/\/v1$/, "");
-}
 
 export function buildSnippets(
   tool: AnyToolId,
   base: string,
   key: string,
   model: string,
+  picker: DesktopPicker = { mode: "discover" },
+  catalog: CatalogOption[] = [],
 ): { title: string; file: string; body: string }[] {
+  if (tool === "antigravity-desktop") return desktopSnippets(base, model, picker, catalog);
   base = normalizeRouterBase(base);
   switch (tool) {
     case "claude-code":
@@ -419,6 +421,8 @@ export function Tools() {
   const [base, setBase] = useState(() => location.origin);
   const [key, setKey] = useState("");
   const [model, setModel] = useState("");
+  const [desktopPicker, setDesktopPicker] = useState<DesktopPicker>({ mode: "discover" });
+  const desktop = tool === "antigravity-desktop";
   const [localPort, setLocalPort] = useState("20128");
   const [publicHost, setPublicHost] = useState(() =>
     location.hostname && location.hostname !== "127.0.0.1" && location.hostname !== "localhost"
@@ -438,7 +442,8 @@ export function Tools() {
   } | null>(null);
 
   const models = useFetch<{ data?: CatalogOption[] }>("/v1/models?configuredOnly=true&prefix=canonical");
-  const catalog = models.status === "ok" ? models.data.data ?? [] : [];
+  const allModels = models.status === "ok" ? models.data.data ?? [] : [];
+  const catalog = desktop ? allModels.filter(isDesktopChatModel) : allModels;
   const defaultModel =
     catalog.find((m) => m.owned_by && m.owned_by !== "combo")?.id ??
     catalog[0]?.id ?? "";
@@ -463,7 +468,7 @@ export function Tools() {
 
   const activeSpec = ALL_TOOLS.find((t) => t.id === tool) ?? ALL_TOOLS[0]!;
   const activeTunnel = TUNNEL_MODES.find((m) => m.id === tunnelMode) ?? TUNNEL_MODES[0]!;
-  const shownBase = base.trim() || "http://127.0.0.1:20128";
+  const shownBase = base.trim().replace(/\/+$/, "") || "http://127.0.0.1:20128";
   const hasRealKey = key.trim().length > 0;
   const shownKey = hasRealKey ? key.trim() : "YOUR_STYX_KEY";
   const shownModel = model.trim() || defaultModel;
@@ -537,8 +542,8 @@ export function Tools() {
   let snippetError = "";
   let tunnelError = "";
   try {
-    snippets = buildSnippets(tool, shownBase, "YOUR_STYX_KEY", shownModel || "provider/model-id");
-    if (hasRealKey) secretSnippets = buildSnippets(tool, shownBase, shownKey, shownModel || "provider/model-id");
+    snippets = buildSnippets(tool, shownBase, "YOUR_STYX_KEY", desktop ? shownModel : shownModel || "provider/model-id", desktopPicker, allModels);
+    if (hasRealKey && !desktop) secretSnippets = buildSnippets(tool, shownBase, shownKey, shownModel || "provider/model-id");
   }
   catch (e) { snippetError = e instanceof Error ? e.message : "Invalid connection settings."; }
   try { tunnelSnippets = buildTunnelSnippets(tunnelMode, localPort, publicHost, sshTarget, tunnelMode === "ssh" ? { sshPort: sshPort.trim(), remotePort: remotePort.trim() || localPort.trim() || "20128" } : undefined); }
@@ -581,7 +586,7 @@ export function Tools() {
               type="text"
               value={base}
               placeholder="http://127.0.0.1:20128"
-              onChange={(e) => setBase(e.target.value.replace(/\/+$/, ""))}
+              onChange={(e) => setBase(e.target.value)}
             />
             <small className="muted" style={{ overflowWrap: "anywhere" }}>{tr("Current origin:")}<code>{location.origin}</code>{tr(". Use loopback or your tunnel URL.")}</small>
           </label>
@@ -596,7 +601,7 @@ export function Tools() {
               onChange={(e) => setKey(e.target.value)}
             />
             <small className={hasRealKey ? "ok" : "muted"}>
-              {hasRealKey
+              {desktop ? tr("Only used by Test connection. The launcher asks for a key at startup.") : hasRealKey
                 ? tr("Key supplied. Previews use a placeholder.")
                 : tr("Previews use YOUR_STYX_KEY. Add a key to enable copying with credentials.")}
             </small>
@@ -696,7 +701,8 @@ export function Tools() {
           </div>
 
           <div className="tools-output">
-            {!hasRealKey && (
+            {desktop && <DesktopOptions picker={desktopPicker} onChange={setDesktopPicker} launcher={snippets[0]?.body} />}
+            {!desktop && !hasRealKey && (
               <div className="tools-key-notice">
                 <span>
                   {tr("Snippets currently contain")} <code>YOUR_STYX_KEY</code>{tr(". Click")}{" "}
@@ -817,7 +823,7 @@ export function Tools() {
                   <td><code>{shownBase}/v1/chat/completions</code></td>
                   <td>OpenAI Chat Completions (SSE & JSON)</td>
                   <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>Hermes Agent, OpenCode, Aider, Cursor, Cline, Roo Code, Continue, Factory Droid, Goose</td>
+                  <td>Antigravity Desktop, Hermes Agent, OpenCode, Aider, Cursor, Cline, Roo Code, Continue, Factory Droid, Goose</td>
                 </tr>
                 <tr>
                   <td><code>{shownBase}/v1/messages</code></td>
@@ -850,6 +856,41 @@ export function Tools() {
       )}
     </div>
   );
+}
+
+function DesktopOptions({ picker, onChange, launcher }: {
+  picker: DesktopPicker; onChange: (picker: DesktopPicker) => void; launcher?: string;
+}) {
+  const tr = useTranslator();
+  function download() {
+    if (!launcher) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([launcher], { type: "text/plain;charset=utf-8" }));
+    a.download = desktopLauncherName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  return <section className="card tools-desktop-options">
+    <label className="tools-field">
+      {tr("Antigravity model picker")}
+      <PanelSelect value={picker.mode} onValueChange={mode => onChange(mode === "pin" ? { mode: "pin", additional: "" } : { mode: "discover" })}
+        options={[
+          { value: "discover", label: tr("Discover chat models at launch") },
+          { value: "pin", label: tr("Pin the target model and optional alternatives") },
+        ]} />
+    </label>
+    {picker.mode === "pin" ? <label className="tools-field">
+      {tr("Additional model IDs (one per line)")}
+      <textarea rows={3} value={picker.additional} placeholder="provider/model-id"
+        onChange={e => onChange({ mode: "pin", additional: e.target.value })} />
+      <small>{tr("The target model comes first. Use exact IDs allowed by the key.")}</small>
+    </label> : <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
+    <p>{tr("Quit Antigravity fully. Run the launcher from a terminal and enter a StyxRouter key when prompted. Gateway mode replaces Google sign-in for this launch.")}</p>
+    <div className="row-actions"><button type="button" className="btn-ghost" disabled={!launcher} onClick={download}>
+      <Download size={14} />{tr("Download launcher")}
+    </button><code>bash {desktopLauncherName}</code></div>
+    <small>{tr("For managed devices, merge the JSON below instead and set AGY_LLM_GATEWAY_API_KEY in the app environment. Neither file includes a key.")}</small>
+  </section>;
 }
 
 export function SnippetCard({ title, file, body, secretBody }: { title: string; file: string; body: string; secretBody?: string }) {

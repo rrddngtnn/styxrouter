@@ -1,5 +1,6 @@
 // Isolated fixture-only shell regression. Start an isolated local Vite server first.
 import { test } from 'node:test';
+import { selectChoice } from './panel-select.browser.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -20,7 +21,7 @@ for (const width of [320,390]) for (const theme of ['light','dark']) for (const 
       await page.route('**/*', async route => {
         const req=route.request(), u=new URL(req.url());
         if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/v1/')) {
-          const fixtures={'/api/auth/status':{authenticated:true},'/api/providers':{providers:[]},'/api/provider-nodes':{nodes:[]},'/api/connections':{connections:[]},'/api/oauth/providers':{providers:[]},'/api/usage/quota':{providers:[]},'/api/quota/pools':{pools:[]}};
+          const fixtures={'/api/auth/status':{authenticated:true},'/api/providers':{providers:[]},'/api/provider-nodes':{nodes:[]},'/api/connections':{connections:[]},'/api/oauth/providers':{providers:[]},'/api/usage/quota':{providers:[]},'/api/quota/pools':{pools:[]},'/v1/models':{data:[]}};
           if (req.method() !== 'GET' || !(u.pathname in fixtures)) { unexpected.push(`${req.method()} ${u.pathname}`); return route.fulfill({status:501,json:{error:'Unexpected fixture request'}}); }
           return route.fulfill({json:fixtures[u.pathname]});
         }
@@ -31,7 +32,7 @@ for (const width of [320,390]) for (const theme of ['light','dark']) for (const 
       await page.goto(new URL('quota',base).href);
       const select=page.locator('.shell-language'); await select.waitFor();
       assert.equal(await select.getAttribute('aria-label'),language === 'en' ? 'Language' : 'Bahasa');
-      assert.equal(await select.inputValue(),language);
+      assert.equal(await select.getAttribute('data-value'),language);
       if (process.env.HEADER_SCREENSHOTS) {
         await mkdir(process.env.HEADER_SCREENSHOTS,{recursive:true});
         await page.locator('.shell-topbar').screenshot({path:resolve(process.env.HEADER_SCREENSHOTS,`${width}-${theme}-${language}.png`),animations:'disabled'});
@@ -39,7 +40,7 @@ for (const width of [320,390]) for (const theme of ['light','dark']) for (const 
       const metrics=await page.evaluate(() => {
         const select=document.querySelector('.shell-language'), c=getComputedStyle(select), r=select.getBoundingClientRect();
         const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d'); ctx.font=`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
-        const longest=Math.max(...Array.from(select.options,o=>ctx.measureText(o.textContent).width));
+        const longest=Math.max(...['English','Indonesia'].map(text=>ctx.measureText(text).width));
         const controls=[...document.querySelectorAll('.shell-topbar button, .shell-topbar select')].filter(e=>e.getBoundingClientRect().width).map(e=>{const r=e.getBoundingClientRect(); return {label:e.getAttribute('aria-label'),width:r.width,height:r.height,left:r.left,right:r.right};});
         return {width:r.width,available:r.width-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight)-parseFloat(c.borderLeftWidth)-parseFloat(c.borderRightWidth)-20,longest,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,controls,theme:document.documentElement.dataset.theme,lang:document.documentElement.lang};
       });
@@ -48,8 +49,8 @@ for (const width of [320,390]) for (const theme of ['light','dark']) for (const 
       assert.equal(metrics.overflow,0,`document overflow: ${JSON.stringify(metrics)}`);
       assert.deepEqual(metrics.controls.filter(c=>c.width<44||c.height<44||c.left<0||c.right>width),[],`header targets: ${JSON.stringify(metrics)}`);
       await select.focus(); assert.equal(await select.evaluate(el=>el===document.activeElement),true);
-      await select.selectOption(language === 'en' ? 'id' : 'en');
-      assert.equal(await select.inputValue(),language === 'en' ? 'id' : 'en');
+      await selectChoice(select,language === 'en' ? 'id' : 'en');
+      assert.equal(await select.getAttribute('data-value'),language === 'en' ? 'id' : 'en');
       assert.deepEqual(errors,[]); assert.deepEqual(unexpected,[]);
     } finally { await context.close(); }
   });

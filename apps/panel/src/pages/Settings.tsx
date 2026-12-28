@@ -365,15 +365,9 @@ function DatabaseBackupsSection() {
               <FilterSelect
                 label={tr("Log retention days")}
                 value={retentionDays}
-                onChange={(e) => setRetentionDays(Number(e.target.value))}
+                onValueChange={value => setRetentionDays(Number(value))}
                 disabled={busy !== null}
-              >
-                {[3, 7, 14, 30, 60, 90].map((d) => (
-                  <option key={d} value={d}>
-                    {d} {tr("days")}
-                  </option>
-                ))}
-              </FilterSelect>
+                options={[3, 7, 14, 30, 60, 90].map(d => ({ value: d, label: `${d} ${tr("days")}` }))} />
             </label>
             <button type="button" className="btn-ghost" disabled={busy !== null} onClick={pruneLogsAndVacuum}>
               <Trash2 size={14} />

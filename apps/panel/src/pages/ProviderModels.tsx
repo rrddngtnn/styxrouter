@@ -1,4 +1,5 @@
 import {useConfirmation} from "../components/ConfirmationDialog";
+import { PanelSelect } from "../components/PanelSelect.tsx";
 import { useRef, useState } from "react";
 import { api } from "../lib/api.ts";
 import {ReadFreshness} from "../components/OperationalUI";
@@ -141,7 +142,8 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
             : <div className="stack-form" style={{marginBottom:12}}>
                 <div className="row-actions" style={{alignItems:"end"}}>
                   {eligibleAccounts.length > 1
-                    ? <label style={{minWidth:0,maxWidth:"100%"}}>{tr("Catalog account")}<select style={{maxWidth:"100%"}} value={selectedAccount?.id ?? ""} onChange={e=>setSelectedAccountId(e.target.value)} disabled={syncingAccountId !== null}>{eligibleAccounts.map(a=><option key={a.id} value={a.id}>{accountLabel(a)}</option>)}</select></label>
+                    ? <label>{tr("Catalog account")}<PanelSelect value={selectedAccount?.id ?? ""} onValueChange={setSelectedAccountId}
+                        disabled={syncingAccountId !== null} options={eligibleAccounts.map(a => ({ value: a.id, label: accountLabel(a) }))} /></label>
                     : selectedAccount && <span>{tr("Catalog account")}: <strong>{accountLabel(selectedAccount)}</strong></span>}
                   <button type="button" className="btn-ghost" disabled={busy || models.stale || models.pending || syncingAccountId !== null || !selectedAccount} onClick={()=>{if(selectedAccount) void syncAccountModels(selectedAccount.id, false);}}>{tr(syncingAccountId ? "Fetching models…" : "Fetch Models")}</button>
                 </div>
@@ -184,7 +186,15 @@ export function ProviderModels({ providerId, accounts }: { providerId: string; a
       return <li key={row.id}>{renderModel(row)}{aliases.length > 0 && <details><summary>{tr("Effort aliases")} ({aliases.length})</summary>{aliases.map(renderModel)}</details>}</li>;
     })}</ul>}
     <Modal open={editing !== null} onOpenChange={open=>{if(!open&&!busy)setEditing(null);}} title={tr(editing === "new" ? "Add model" : "Edit model")}>
-      <form className="stack-form" onSubmit={save}><label>{tr("Model ID")}<input value={id} onChange={e=>setId(e.target.value)} disabled={editing !== "new" || busy} required maxLength={200} /></label><label>{tr("Display name")}<input value={name} onChange={e=>setName(e.target.value)} required={editing !== "new"} maxLength={200} /></label><label>{tr("Input token limit")}<input type="number" min="1" step="1" value={inputLimit} onChange={e=>setInputLimit(e.target.value)} disabled={busy} /></label><label>{tr("Output token limit")}<input type="number" min="1" step="1" value={outputLimit} onChange={e=>setOutputLimit(e.target.value)} disabled={busy} /></label><label>{tr("Vision support")}<select value={vision} onChange={e=>setVision(e.target.value)} disabled={busy}><option value="">{tr("Default")}</option><option value="true">{tr("Yes")}</option><option value="false">{tr("No")}</option></select></label>{error && <p role="alert">{error}</p>}<button className="btn-add" disabled={busy}>{tr("Save model")}</button></form>
+      <form className="stack-form" onSubmit={save}>
+        <label>{tr("Model ID")}<input value={id} onChange={e=>setId(e.target.value)} disabled={editing !== "new" || busy} required maxLength={200} /></label>
+        <label>{tr("Display name")}<input value={name} onChange={e=>setName(e.target.value)} required={editing !== "new"} maxLength={200} /></label>
+        <label>{tr("Input token limit")}<input type="number" min="1" step="1" value={inputLimit} onChange={e=>setInputLimit(e.target.value)} disabled={busy} /></label>
+        <label>{tr("Output token limit")}<input type="number" min="1" step="1" value={outputLimit} onChange={e=>setOutputLimit(e.target.value)} disabled={busy} /></label>
+        <label>{tr("Vision support")}<PanelSelect value={vision} onValueChange={setVision} disabled={busy}
+          options={[{ value: "", label: tr("Default") }, { value: "true", label: tr("Yes") }, { value: "false", label: tr("No") }]} /></label>
+        {error && <p role="alert">{error}</p>}<button className="btn-add" disabled={busy}>{tr("Save model")}</button>
+      </form>
     </Modal>
     <Modal open={metadata !== null} onOpenChange={open=>{if(!open)setMetadata(null);}} title={tr("Configure model")}>
       {metadata && <ModelEditor model={metadata} onSaved={()=>models.reload()} onClose={()=>setMetadata(null)} />}

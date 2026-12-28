@@ -23,6 +23,7 @@ import { getApiKeys } from "../src/lib/db/apiKeys.ts";
 import { getRequestDetailLogs } from "../src/lib/db/detailedLogs.ts";
 import { getUnifiedModelsResponse } from "../src/app/api/v1/models/catalog.ts";
 import { codexModels } from "./codexModels.ts";
+import { desktopCatalog, isAntigravityDesktop } from "./antigravityDesktop.ts";
 
 import { createModelMetadataApi, type ModelMetadataEnv } from "./modelMetadata.ts";
 import { authLogin, authLogout, authStatus, requireAuth, foreignOrigin } from "./auth.ts";
@@ -299,6 +300,7 @@ app.post("/api/model-test", bodyLimit({ maxSize: 1024, onError: c => c.json({ er
 });
 
 const listModels = (c: { req: { url: string; raw: Request } }) => {
+  if (isAntigravityDesktop(c.req.raw)) return desktopCatalog(c.req.raw);
   const url = new URL(c.req.url);
   url.pathname = "/v1/models";
   if (!url.searchParams.has("configuredOnly")) url.searchParams.set("configuredOnly", "true");

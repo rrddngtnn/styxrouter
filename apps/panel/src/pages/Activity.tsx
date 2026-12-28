@@ -194,16 +194,12 @@ export function Activity() {
           <input type="checkbox" checked={onlyErrors} onChange={(e) => toggleErrors(e.target.checked)} />{tr("errors only")}</label>
         <FilterSelect
           value={limit}
-          onChange={(e) => {
-            query.commit({ limit: e.target.value }, true);
+          onValueChange={(value) => {
+            query.commit({ limit: value }, true);
             setPage(1);
           }}
           label={tr("Fetch window")}
-        >
-          {[100, 250, 500].map((n) => (
-            <option key={n} value={n}>{tr("Last {0} requests", {0: String(n)})}</option>
-          ))}
-        </FilterSelect>
+          options={[100, 250, 500].map(n => ({ value: n, label: tr("Last {0} requests", { 0: n }) }))} />
         <span className="muted" style={{ marginLeft: "auto" }}>
           {rows.length} {tr(rows.length === 1 ? "request" : "requests")}
         </span>

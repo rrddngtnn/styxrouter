@@ -7,6 +7,7 @@ import { breadcrumbs } from "./breadcrumbs.ts";
 import { NavigationLinks } from "./NavigationLinks.tsx";
 import { useNavDisclosure } from "./useNavDisclosure.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
+import { PanelMenu, PanelSelect } from "../PanelSelect.tsx";
 import { usePreferences } from "../../lib/preferences.tsx";
 import "./responsive-navigation.css";
 import type { Language, ThemeMode } from "../../lib/preferences-core.ts";
@@ -143,9 +144,29 @@ export function ShellFrame({ logout, children }: { logout: () => void; children:
         </button>
         {trail.length > 1 && <nav className="shell-breadcrumbs" aria-label={t("Breadcrumb")}>{trail.map((step,index) => <span key={index}>{index > 0 && <ChevronRight size={14} />}{step.to ? <Link to={step.to}>{t(step.label)}</Link> : <span aria-current="page">{t(step.label)}</span>}</span>)}</nav>}
         <CommandPalette />
-        <select className="shell-language" aria-label={t('Language')} value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="en">English</option><option value="id">Indonesia</option></select>
-        <DropdownMenu.Root><DropdownMenu.Trigger><button type="button" className="btn-ghost shell-icon-button" aria-label={t('Appearance')}>{theme === 'light' ? <Sun size={20}/> : theme === 'dark' ? <Moon size={20}/> : <Monitor size={20}/>}</button></DropdownMenu.Trigger><DropdownMenu.Content><DropdownMenu.RadioGroup value={theme} onValueChange={v => setTheme(v as ThemeMode)}><DropdownMenu.RadioItem value="light">{t('Light')}</DropdownMenu.RadioItem><DropdownMenu.RadioItem value="dark">{t('Dark')}</DropdownMenu.RadioItem><DropdownMenu.RadioItem value="system">{t('System theme')}</DropdownMenu.RadioItem></DropdownMenu.RadioGroup></DropdownMenu.Content></DropdownMenu.Root>
-        <DropdownMenu.Root><DropdownMenu.Trigger><button type="button" className="btn-ghost shell-icon-button" aria-label={t("Session menu")}><UserRound size={17} /></button></DropdownMenu.Trigger><DropdownMenu.Content><DropdownMenu.Label>{t("Administrator session")}</DropdownMenu.Label><DropdownMenu.Item onSelect={() => navigate('/settings')}>{t("Settings")}</DropdownMenu.Item><DropdownMenu.Separator /><DropdownMenu.Item color="red" onSelect={logout}>{t("Sign out")}</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Root>
+        <PanelSelect className="shell-language" label={t('Language')} value={language} onValueChange={v => setLanguage(v as Language)}
+          options={[{ value: "en", label: "English" }, { value: "id", label: "Indonesia" }]} />
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger><button type="button" className="btn-ghost shell-icon-button" aria-label={t('Appearance')}>
+            {theme === 'light' ? <Sun size={20}/> : theme === 'dark' ? <Moon size={20}/> : <Monitor size={20}/>}
+          </button></DropdownMenu.Trigger>
+          <PanelMenu>
+            <DropdownMenu.RadioGroup value={theme} onValueChange={v => { if (v !== theme) setTheme(v as ThemeMode); }}>
+              <DropdownMenu.RadioItem value="light">{t('Light')}</DropdownMenu.RadioItem>
+              <DropdownMenu.RadioItem value="dark">{t('Dark')}</DropdownMenu.RadioItem>
+              <DropdownMenu.RadioItem value="system">{t('System theme')}</DropdownMenu.RadioItem>
+            </DropdownMenu.RadioGroup>
+          </PanelMenu>
+        </DropdownMenu.Root>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger><button type="button" className="btn-ghost shell-icon-button" aria-label={t("Session menu")}><UserRound size={17} /></button></DropdownMenu.Trigger>
+          <PanelMenu>
+            <DropdownMenu.Label>{t("Administrator session")}</DropdownMenu.Label>
+            <DropdownMenu.Item onSelect={() => navigate('/settings')}>{t("Settings")}</DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item color="red" onSelect={logout}>{t("Sign out")}</DropdownMenu.Item>
+          </PanelMenu>
+        </DropdownMenu.Root>
       </header>
       <main className="content" id="main-content" tabIndex={-1}><div key={location.pathname} className="page-motion">{children}</div></main>
     </div>

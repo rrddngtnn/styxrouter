@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { selectChoice } from './panel-select.browser.mjs';
 import { createServer } from 'vite';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
 const vite=await createServer({root:new URL('..',import.meta.url).pathname,configFile:false,esbuild:{jsx:'automatic'},base:'/panel/',server:{host:'127.0.0.1',port:0},appType:'mpa'});
@@ -19,7 +20,7 @@ try {
  await page.goto(`${base}/panel/tests/account-model-test.fixture.html?account=${account}&provider=${provider}`);
  await page.getByRole('button',{name:'Test Model',exact:true}).click();
  const dialog=page.getByRole('dialog');
- await dialog.getByLabel('Model',{exact:true}).selectOption('vendor/model');
+  await selectChoice(dialog.getByRole('combobox',{name:'Model',exact:true}),'vendor/model');
  await dialog.getByText('Selected: accountprobe/vendor/model',{exact:true}).waitFor();
  await dialog.getByText(/Inventory unknown/).waitFor();
  const responsePromise=page.waitForResponse(r=>r.url()===base+'/api/model-test');

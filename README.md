@@ -47,7 +47,7 @@ docker run -d --name styxrouter \
   -p 127.0.0.1:20128:20128 \
   --env-file .env \
   -v styx-data:/data \
-  ghcr.io/rrddngtnn/styxrouter:v0.5.13
+  ghcr.io/rrddngtnn/styxrouter:v0.5.14
 ```
 
 This publishes the router only on this machine. For other devices, follow
@@ -84,6 +84,11 @@ Look for the reply in `choices[0].message.content`. If the request fails, see
 Use the same shell with `STYX_API_KEY` exported and replace `provider/model-id`
 with your model ID. See the [client guide](docs/harness-connections.md) for
 profiles, remote URLs, and other tools.
+
+**[Antigravity Desktop](docs/harness-connections.md#antigravity-desktop):** In
+**Connect tools → Antigravity Desktop**, choose automatic discovery or pin chat
+models. Download the Linux launcher, quit the app fully, then run
+`bash styx-antigravity.sh`. Gateway mode replaces Google sign-in for that launch.
 
 **Codex:** Merge these settings into `~/.codex/config.toml`, then run `codex`.
 

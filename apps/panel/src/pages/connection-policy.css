@@ -1,5 +1,5 @@
 .connection-policy-page [hidden] { display: none; }
-.connection-policy-page .settings-card, .connection-policy-page label, .connection-policy-page input, .connection-policy-page select { min-width: 0; max-width: 100%; }
+.connection-policy-page .settings-card, .connection-policy-page label, .connection-policy-page input { min-width: 0; max-width: 100%; }
 .connection-policy-page .card { flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
 .connection-policy-page h1:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 4px; }
 @media (pointer: coarse) { .connection-policy-page .tab { min-height: 44px; } }

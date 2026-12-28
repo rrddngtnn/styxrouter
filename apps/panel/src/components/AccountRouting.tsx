@@ -1,4 +1,5 @@
 import { DropdownMenu } from "@radix-ui/themes";
+import { PanelSelect } from "./PanelSelect.tsx";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api.ts";
@@ -46,10 +47,8 @@ export function StrategySelect({ choices, value, onChange, global, disabled }: {
 }) {
   const tr = useTranslator();
   return <label>{tr("Account fallback strategy")}
-    <select value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
-      {global && <option value="">{tr("Inherit global ({0})", { 0: global })}</option>}
-      {choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
-    </select>
+    <PanelSelect value={value} onValueChange={onChange} disabled={disabled}
+      options={global ? [{ value: "", label: tr("Inherit global ({0})", { 0: global }) }, ...choices] : choices} />
   </label>;
 }
 

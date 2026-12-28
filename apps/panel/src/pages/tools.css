@@ -181,3 +181,15 @@
   }
 }
 .tools-snippet-card .btn-ghost:hover:not(:disabled) { border-color: var(--ghost-hover-border); }
+
+.tools-desktop-options { display: grid; gap: 12px; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
+.tools-desktop-options p { margin: 0; }
+.tools-desktop-options small { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.tools-desktop-options .row-actions { flex-wrap: wrap; }
+.tools-desktop-options textarea {
+  width: 100%; min-width: 0; padding: 8px; background: var(--bg); color: var(--fg);
+  font: inherit; border: 1px solid var(--border); border-radius: 6px; resize: vertical;
+}
+.tools-desktop-options ~ .tools-snippet-card :is(.tools-snippet-head, .tools-snippet-meta) {
+  flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere;
+}
