@@ -150,6 +150,8 @@ export interface RegistryEntry {
    * that do not have an explicit per-model declaration. */
   defaultSupportedThinkingEfforts?: readonly string[];
   modelsUrl?: string;
+  /** Opt in to per-account Bearer catalog sync at the fixed registry URL. */
+  accountModelDiscovery?: "openai-chat";
   /** Prefix to prepend to model IDs before upstream API calls (e.g. "accounts/fireworks/models/") */
   modelIdPrefix?: string;
   /**

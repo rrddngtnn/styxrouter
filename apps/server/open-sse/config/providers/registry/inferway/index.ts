@@ -1,19 +1,16 @@
-import type { RegistryEntry } from "../../shared.ts";
+import { buildOpenAiCompatibleRegistryEntry } from "../../shared.ts";
 
 /** Inferway's OpenAI-compatible inference gateway. */
-export const inferwayProvider: RegistryEntry = {
+export const inferwayProvider = buildOpenAiCompatibleRegistryEntry({
   id: "inferway",
   displayName: "Inferway.ai",
   vendor: "inferway",
   category: "chat",
   alias: "inferway",
-  format: "openai",
-  executor: "default",
   baseUrl: "https://api.inferway.ai/v1/chat/completions",
   modelsUrl: "https://api.inferway.ai/v1/models",
-  authType: "apikey",
-  authHeader: "bearer",
+  accountModelDiscovery: "openai-chat",
   passthroughModels: true,
   liveCatalogAuthoritative: true,
   models: [],
-};
+});

@@ -370,6 +370,9 @@ export class DefaultExecutor extends BaseExecutor {
       case "gemini":
         return `${this.config.baseUrl}/${model}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
       default: {
+        if (this.config.responsesBaseUrl && credentials?.providerSpecificData?._styxForceResponsesUpstream === true) {
+          return this.config.responsesBaseUrl;
+        }
         // Honor a user-supplied custom base URL (providerSpecificData.baseUrl) for
         // OpenAI-format providers (e.g. the built-in "openai" provider pointed at a
         // proxy/gateway). Without this, a configured custom base URL was silently

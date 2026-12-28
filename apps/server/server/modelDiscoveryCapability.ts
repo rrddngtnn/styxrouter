@@ -15,6 +15,14 @@ const BUILTIN_ADAPTERS = new Map<string, { auth: string; refresh: boolean }>([
 
 const CUSTOM_NODE_DISCOVERY_TYPES = new Set(["openai-compatible", "anthropic-compatible"]);
 
+export function builtinChatCatalog(provider: string) {
+  const entry = Object.hasOwn(REGISTRY, provider) ? REGISTRY[provider] : undefined;
+  if (entry?.id !== provider || entry.accountModelDiscovery !== "openai-chat" ||
+      entry.authType !== "apikey" || entry.authHeader !== "bearer" || !entry.modelsUrl) return null;
+  const url = new URL(entry.modelsUrl);
+  return { id: provider, type: "openai-compatible", apiType: "chat", baseUrl: url.origin, modelsPath: url.pathname };
+}
+
 export function isKnownBuiltinProviderId(provider: string): boolean {
   return (
     (Object.hasOwn(REGISTRY, provider) &&
@@ -28,6 +36,7 @@ export async function resolveModelDiscoveryCapability(
 ): Promise<ModelDiscoveryCapability> {
   const adapter = BUILTIN_ADAPTERS.get(provider);
   if (adapter) return adapter.refresh ? "may-refresh-credentials" : "supported";
+  if (builtinChatCatalog(provider)) return "supported";
   if (isKnownBuiltinProviderId(provider)) return "unsupported";
   const node = (await getProviderNodeById(provider)) as { type?: unknown } | null;
   if (node && typeof node.type === "string" && CUSTOM_NODE_DISCOVERY_TYPES.has(node.type)) {
@@ -45,6 +54,7 @@ export function isPanelModelDiscoveryEligible(
 ): boolean {
   if (!active) return false;
   const normalizedAuth = auth === "api_key" ? "apikey" : auth;
+  if (builtinChatCatalog(provider)) return normalizedAuth === "apikey";
   const adapter = BUILTIN_ADAPTERS.get(provider);
   if (adapter) {
     if (adapter.auth !== normalizedAuth) return false;

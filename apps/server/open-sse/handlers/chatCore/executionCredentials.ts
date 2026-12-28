@@ -122,9 +122,8 @@ export function resolveExecutionCredentials(opts: {
     providerSpecificData._styxForceResponsesUpstream = true;
   }
 
-  // #8969: Poe's native /v1/responses surface — DefaultExecutor.buildUrl("poe")
-  // reads this marker so Responses requests do not land on chat/completions.
-  if (targetFormat === FORMATS.OPENAI_RESPONSES && provider === "poe") {
+  // DefaultExecutor reads this per-request marker so Responses bodies never hit chat/completions.
+  if (targetFormat === FORMATS.OPENAI_RESPONSES && (provider === "poe" || provider === "inferhub")) {
     providerSpecificData._styxForceResponsesUpstream = true;
   }
 
