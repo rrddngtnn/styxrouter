@@ -139,7 +139,7 @@ function mapCustomNodeModel(raw: unknown, node: Record<string, unknown>): Record
 export async function discoverCustomNodeModels(
   node: Record<string, unknown>,
   conn: Record<string, unknown>,
-  options: { fetch?: typeof fetch; signal?: AbortSignal } = {}
+  options: { fetch?: typeof fetch; signal?: AbortSignal; chatOnly?: boolean } = {}
 ): Promise<CustomNodeSyncOutcome> {
   if (node.type !== "openai-compatible" && node.type !== "anthropic-compatible") {
     return { ok: false, error: { http: 422, body: { error: "Model sync is not supported for this provider" } } };
@@ -220,7 +220,9 @@ export async function discoverCustomNodeModels(
     return { ok: false, error: { http: 502, body: { error: "Upstream model catalog is empty or malformed" } } };
   }
 
-  const activeItems = payload.data.filter((m: any) => m?.lifecycle !== "retired");
+  const activeItems = payload.data.filter((m: any) =>
+    m.lifecycle !== "retired" && (!options.chatOnly || m.supports_chat_completions !== false)
+  );
   const mapped = activeItems.map((m: any) => mapCustomNodeModel(m, node));
   const normalized = normalizeSyncedAvailableModels(mapped, String(node.id));
   if (!normalized.length) {

@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.13 | 2026-12-28 | Add Inferway.ai and InferHub (inferhub.dev) API-key providers, per-account model discovery and native InferHub Responses routing. No database migration. |
 | v0.5.12 | 2026-12-27 | ChatGPT desktop Responses history compatibility: replayed web-search and other Responses-only metadata no longer breaks Claude/Chat Completions targets. No database migration. |
 | v0.5.11 | 2026-12-26 | Faster restarts with a large database: the SQLite integrity check now runs in a separate low-priority process, at startup and every six hours, instead of blocking requests until it finishes. Corruption is still logged and reported in database health. No database migration. |
 | v0.5.10 | 2026-12-26 | Codex Fast mode: request it with `service_tier: "fast"` or turn it on for eligible models in the panel. A Fast request that upstream processes at Standard is counted as Standard and noted in Decision Trace, and Usage shows totals by speed. Estimated costs of Codex models change: GPT-6 models now have prices instead of $0, GPT-5.4 is lower or newly counted, GPT-5.6 Terra and Luna are lower, and Fast is counted at 2x (2.5x for GPT-5.5). Past usage is recalculated too, and cost limits now count the newly priced models. No database migration. |

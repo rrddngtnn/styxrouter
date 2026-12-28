@@ -64,6 +64,9 @@ export function shouldUseNativeOpenAICompatibleResponsesPassthrough({
   endpointPath?: string | null;
   providerSpecificData?: unknown;
 }): boolean {
+  if (provider === "inferhub") {
+    return sourceFormat === FORMATS.OPENAI_RESPONSES && isResponsesEndpointPath(endpointPath);
+  }
   if (!provider?.startsWith("openai-compatible-")) return false;
   if (sourceFormat !== FORMATS.OPENAI_RESPONSES) return false;
   if (providerSpecificData && typeof providerSpecificData === "object") {
