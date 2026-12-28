@@ -1,7 +1,7 @@
 import "./helpers/test-secrets";
 import { expect, test } from "bun:test";
 import { SignJWT } from "jose";
-import { desktopChatModels } from "../server/antigravityDesktop";
+import { gatewayChatModels } from "../server/antigravityGateway";
 import { createApiKey, updateApiKeyPermissions } from "../src/lib/db/apiKeys";
 import { createProviderConnection } from "../src/lib/db/providers";
 import { createCombo } from "../src/lib/db/combos";
@@ -9,12 +9,13 @@ import { replaceSyncedAvailableModelsForConnection } from "../src/lib/db/models"
 import server from "../server/styx";
 
 const client = { "X-Styx-Client": "antigravity-desktop" };
+const cli = { "X-Styx-Client": "antigravity-cli" };
 const get = (headers: Record<string, string>, query = "", method = "GET") =>
   server.fetch(new Request(`http://localhost/v1/models${query}`, { headers, method }));
 
 test("desktop projection keeps exact IDs, never imports specialty models or arbitrary fields", () => {
   const entry = { id: "gateway/Org/Model-X", type: "chat", owned_by: "gateway", extra: "omit" };
-  const rows = desktopChatModels([entry, entry, { id: "Combo" }, { id: "combo" }, { id: "native", supported_endpoints: ["responses"] },
+  const rows = gatewayChatModels([entry, entry, { id: "Combo" }, { id: "combo" }, { id: "native", supported_endpoints: ["responses"] },
     { id: "vision", type: "image" }, { id: "vector", type: "embedding" }, { id: " " },
     { id: "specialty", supported_endpoints: ["audio-speech"] }]);
   expect(rows.map(row => row.id)).toEqual([entry.id, "Combo", "combo", "native"]);
@@ -27,12 +28,14 @@ test("AGY requires a client key even with an admin cookie and honors models endp
   const cookie = `auth_token=${token}`;
   expect((await get({ cookie })).status).toBe(200);
   expect((await get({ cookie, ...client })).status).toBe(401);
+  expect((await get({ cookie, ...cli })).status).toBe(401);
   expect((await get({ ...client, authorization: "Bearer bogus" })).status).toBe(401);
   const key = await createApiKey("chat only", "fixture");
   expect((await get({ ...client, "x-api-key": key.key, cookie })).status).toBe(401);
   await updateApiKeyPermissions(key.id, { allowedEndpoints: ["chat"] });
   for (const method of ["GET", "HEAD"]) {
     expect((await get({ ...client, authorization: `Bearer ${key.key}` }, "", method)).status).toBe(403);
+    expect((await get({ ...cli, authorization: `Bearer ${key.key}` }, "", method)).status).toBe(403);
   }
 });
 
@@ -53,6 +56,9 @@ test("compact discovery and ordinary clients share no projected response across 
     const result = await response.json();
     expect(result.object).toBe("list");
     expect(result.data.map(row => row.id)).toEqual([`inferway/${expected}`]);
+    const terminal = await get({ ...headers, ...cli });
+    expect(terminal.headers.get("cache-control")).toContain("no-store");
+    expect((await terminal.json()).data.map(row => row.id)).toEqual([`inferway/${expected}`]);
     expect(JSON.stringify(result)).not.toContain(key);
     const original = await (await get(headers, "?configuredOnly=true&prefix=canonical&effort=compact")).json();
     expect(original.data.find(row => row.id === `inferway/${expected}`)?.type).toBe("chat");

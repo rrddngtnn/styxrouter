@@ -62,12 +62,16 @@ test("tools catalog includes Claude Code, Codex, OpenCode, Aider, IDE, Python SD
   expect(TOOLS.map((t) => t.id)).toEqual([
     "claude-code",
     "codex",
+    "codex-desktop",
+    "antigravity-desktop",
+    "antigravity-cli",
     "opencode",
     "aider",
     "ide",
     "python",
     "curl",
   ]);
+  expect(new Set(ALL_TOOLS.map(t => t.id)).size).toBe(ALL_TOOLS.length);
   expect(ALL_TOOLS.map((t) => t.id)).toContain("hermes-agent");
   expect(ALL_TOOLS.map((t) => t.id)).toContain("factory-droid");
   expect(ALL_TOOLS.map((t) => t.id)).toContain("goose");

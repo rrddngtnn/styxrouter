@@ -26,9 +26,12 @@ try {
       return route.continue();
     });
     await page.goto(`${origin}/panel/tools`);
-    await page.getByRole('tab', { name: /Antigravity Desktop/ }).click();
+    await page.locator('.tools-client-trigger').click();
+    await page.getByRole('option', { name: 'Antigravity Desktop', exact: true }).click();
+    const settings = page.locator('.tools-settings-toggle[aria-expanded="false"]');
+    if (await settings.isVisible()) await settings.click();
     const picker = page.getByRole('combobox', { name: 'Antigravity model picker' });
-    const textarea = page.locator('.tools-desktop-options textarea');
+    const textarea = page.getByLabel('Additional model IDs', { exact: false });
     await selectChoice(picker, 'pin');
     await textarea.fill('custom/Nested.Model');
     await selectChoice(picker, 'pin');
@@ -36,7 +39,9 @@ try {
     await picker.focus();
     await picker.press('Enter');
     await page.getByRole('listbox').waitFor();
+    await page.locator('[role="option"][data-value="pin"]:focus').waitFor();
     await page.keyboard.press('Home');
+    await page.locator('[role="option"][data-value="discover"]:focus').waitFor();
     await page.keyboard.press('Enter');
     await textarea.waitFor({ state: 'detached' });
     assert.equal(await picker.getAttribute('data-value'), 'discover');

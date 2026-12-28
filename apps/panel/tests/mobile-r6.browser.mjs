@@ -25,18 +25,26 @@ try{for(const width of [320,360,390,1280])for(const theme of ['light','dark']){
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await p.screenshot({path:`${out}/${route}-${width}-${theme}.png`,fullPage:true});results.push({route,width,theme});
  }
  await p.goto('http://127.0.0.1:5198/panel/tools?keep=r6');await p.locator('.tools-snippet-card').first().waitFor();
- const snippet=p.locator('.tools-snippet-card');const example=p.getByRole('combobox',{name:/^Example/});
- assert.equal(await snippet.count(),1);assert.ok((await snippet.locator('strong').innerText()).trim());assert.ok((await snippet.locator('pre').innerText()).trim());
- assert.equal(await p.getByRole('combobox',{name:/^Client tools/}).inputValue(),'claude-code');assert.match(await snippet.innerText(),/ANTHROPIC_BASE_URL/);
- if(await example.count())assert.ok(await example.locator('option').count()>1,'selector is useful only for multiple recipes');
- else assert.ok((await snippet.locator('pre').innerText()).trim(),'single recipe stays usable without selector');
+ const snippet=p.locator('.tools-snippet-card'), example=p.getByRole('tablist',{name:'Example'}), client=p.locator('.tools-client-trigger');
+ assert.equal(await snippet.count(),1);assert.ok((await snippet.locator('.tools-snippet-meta code').innerText()).trim());
+ assert.equal(await client.getAttribute('data-value'),'claude-code');assert.match(await snippet.innerText(),/ANTHROPIC_BASE_URL/);
+ assert.ok(await example.getByRole('tab').count()>1,'selector is useful only for multiple recipes');
+ const settings=p.locator('.tools-settings-toggle[aria-expanded="false"]');
+ if(await settings.isVisible())await settings.click();
  for(const label of ['Router base URL','Client API key','Target model'])assert.ok(await p.locator('.tools-settings').getByLabel(label,{exact:false}).isVisible());
- assert.ok(await p.getByRole('button',{name:'Generate key for Claude Code',exact:true}).isVisible());assert.ok(await p.getByRole('button',{name:'Router request test',exact:true}).isVisible());
- await p.getByRole('combobox',{name:/^Client tools/}).selectOption('python');await p.waitForFunction(()=>document.querySelector('.tools-snippet-card pre')?.textContent?.includes('from openai import OpenAI'));await example.waitFor();assert.ok(await example.locator('option').count()>1);
- await example.selectOption('1');await p.waitForFunction(()=>document.querySelector('.tools-snippet-card pre')?.textContent?.includes('import OpenAI from'));assert.equal(await snippet.count(),1);assert.equal(new URL(p.url()).searchParams.get('example'),'1');assert.equal(new URL(p.url()).searchParams.get('client'),'python');assert.match(await snippet.locator('pre').innerText(),/import OpenAI from/);assert.equal(await snippet.locator('strong').innerText(),await example.locator('option:checked').innerText());
- assert.ok(await example.evaluate(el=>{const r=el.getBoundingClientRect();return r.right<=innerWidth&&r.left>=0}),'example selector contains its arrow');await p.reload();assert.equal(await example.inputValue(),'1');assert.equal(await p.getByRole('combobox',{name:/^Client tools/}).inputValue(),'python');assert.match(await snippet.locator('pre').innerText(),/import OpenAI from/);
- await p.getByRole('tab',{name:'Network access',exact:true}).click();await p.getByLabel('SSH port',{exact:true}).waitFor();assert.equal(await p.locator('.tools-page').getByLabel('Client API key',{exact:false}).count(),0);assert.equal(await p.getByRole('button',{name:'Router request test',exact:true}).count(),0);assert.ok(await p.getByLabel('SSH port',{exact:true}).isVisible());
- await p.getByRole('tab',{name:'Connect client',exact:true}).click();await p.screenshot({path:`${out}/tools-${width}-${theme}.png`,fullPage:true});await p.close();
+ assert.ok(await p.getByRole('button',{name:'Generate key for Claude Code',exact:true}).isVisible());assert.ok(await p.getByRole('button',{name:'Test connection',exact:true}).isVisible());
+ await client.click();await p.getByRole('option',{name:'OpenAI Python / TS SDK'}).click();
+ await snippet.locator('pre').filter({hasText:'from openai import OpenAI'}).waitFor();
+ const ts=example.getByRole('tab',{name:'TypeScript'});await ts.click();
+ await snippet.locator('pre').filter({hasText:'import OpenAI from'}).waitFor();assert.equal(await snippet.count(),1);
+ assert.equal(new URL(p.url()).searchParams.get('example'),'1');assert.equal(new URL(p.url()).searchParams.get('client'),'python');
+ assert.equal(await snippet.locator('.tools-snippet-meta code').innerText(),'index.ts');
+ assert.ok(await example.evaluate(el=>{const r=el.getBoundingClientRect();return r.right<=innerWidth&&r.left>=0}),'example tabs fit');
+ await p.reload();assert.equal(await ts.getAttribute('aria-selected'),'true');assert.equal(await client.getAttribute('data-value'),'python');assert.match(await snippet.locator('pre').innerText(),/import OpenAI from/);
+ await p.getByRole('tab',{name:'Network',exact:true}).click();await p.locator('.tools-network').waitFor();
+ if(await settings.isVisible())await settings.click();await p.getByLabel('SSH server port',{exact:true}).waitFor();
+ assert.equal(await p.locator('.tools-page').getByLabel('Client API key',{exact:false}).count(),0);assert.equal(await p.getByRole('button',{name:'Test connection',exact:true}).count(),0);
+ await p.getByRole('tab',{name:'Clients',exact:true}).click();await p.screenshot({path:`${out}/tools-${width}-${theme}.png`,fullPage:true});await p.close();
  }
  const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
  await p.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();if(/^\/(api|v1)\//.test(u.pathname)){if(r.request().method()!=='GET'){writes++;return r.abort();}if(u.pathname==='/api/model-metadata')return r.fulfill({json:{model:{provider:'openai',modelId:new URL(r.request().url()).searchParams.get('modelId'),contextWindow:128000,supportsThinking:false,supportsVision:true,supportsTools:true,overrides:{contextWindow:null,supportsThinking:null,supportsVision:null,supportsTools:null}}}});return r.fulfill({json:known[u.pathname]??{}});}return r.continue();});

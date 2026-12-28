@@ -24,13 +24,14 @@ export function modelSuggestions(catalog: readonly CatalogOption[], query: strin
   return regular.concat(fixed);
 }
 
-export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabled = false }: {
+export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabled = false, placeholder = "provider/model-id" }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
   catalog?: CatalogOption[];
   disabled?: boolean;
+  placeholder?: string;
 }) {
   const tr = useTranslator();
   const id = useId();
@@ -88,7 +89,7 @@ export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabl
         <input ref={input} id={id} type="text" role="combobox" aria-autocomplete="list" aria-expanded={open}
           aria-controls={open ? `${id}-options` : undefined} aria-describedby={`${id}-hint`}
           aria-activedescendant={active >= 0 ? `${id}-option-${active}` : undefined}
-          placeholder="provider/model-id" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          placeholder={placeholder} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           value={value} disabled={disabled}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}

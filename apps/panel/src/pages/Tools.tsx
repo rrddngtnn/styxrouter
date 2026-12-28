@@ -2,29 +2,36 @@ import { modelLookup } from "./Usage.tsx";
 import { ModelName } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { useTranslator } from "../lib/useTranslator.ts";
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Globe, KeyRound, Network, Play, Sparkles, Terminal } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { BookOpen, Bot, Braces, ChevronDown, CodeXml, Globe, KeyRound, Monitor, Network, Play, SlidersHorizontal, Terminal, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api.ts";
 import { SecretBanner, useAction } from "../lib/actions.tsx";
 import { ModelPicker, type CatalogOption } from "../components/ModelPicker.tsx";
 import { PanelSelect } from "../components/PanelSelect.tsx";
-import { TableScroll } from "../components/TableScroll.tsx";
+import { PanelSearchSelect } from "../components/PanelSearchSelect.tsx";
+import { RecipeViewer, WorkspaceTabs, type Recipe } from "../components/tools/RecipeViewer.tsx";
+import { ApiReference } from "../components/tools/ApiReference.tsx";
+import { useFilterQuery } from "../lib/filter-query.ts";
 import { useFetch } from "../lib/useFetch.ts";
-import { desktopLauncherName, desktopSnippets, isDesktopChatModel, type DesktopPicker } from "../lib/antigravityDesktop.ts";
+import { gatewaySnippets, isChatModel, launcherNames, type GatewayClient, type GatewayPicker } from "../lib/antigravityGateway.ts";
 import { normalizeRouterBase, shellQuote } from "../lib/clientConfig.ts";
 import "./tools.css";
+
+export { SnippetCard } from "../components/tools/RecipeViewer.tsx";
 
 export type ToolId =
   | "claude-code"
   | "codex"
+  | "codex-desktop"
+  | GatewayClient
   | "opencode"
   | "aider"
   | "ide"
   | "python"
   | "curl";
 
-export type ExtraToolId = "antigravity-desktop" | "hermes-agent" | "factory-droid" | "goose";
+export type ExtraToolId = "hermes-agent" | "factory-droid" | "goose";
 export type AnyToolId = ToolId | ExtraToolId;
 export type TunnelModeId = "local" | "ssh" | "cloudflared" | "tailscale" | "caddy";
 
@@ -33,48 +40,83 @@ interface ToolSpec<T extends string = ToolId> {
   name: string;
   badge: string;
   summary: string;
+  icon: LucideIcon;
+  aliases?: string;
 }
 
 export const TOOLS: ToolSpec<ToolId>[] = [
   {
     id: "claude-code",
     name: "Claude Code",
+    icon: Terminal,
     badge: "Anthropic Messages",
     summary: "Point Anthropic's official CLI at StyxRouter's /v1/messages endpoint.",
   },
   {
     id: "codex",
     name: "Codex CLI",
+    icon: Terminal,
     badge: "OpenAI Responses",
     summary: "Configure ~/.codex/config.toml to route through StyxRouter's /v1/responses wire API.",
   },
   {
+    id: "codex-desktop",
+    name: "Codex Desktop",
+    aliases: "ChatGPT Desktop OpenAI",
+    icon: Monitor,
+    badge: "OpenAI Responses",
+    summary: "Set STYX_API_KEY for the app, restart it, then open a new Codex chat.",
+  },
+  {
+    id: "antigravity-desktop",
+    name: "Antigravity Desktop",
+    aliases: "agy app Google",
+    icon: Monitor,
+    badge: "Gateway",
+    summary: "Quit Antigravity fully. The launcher uses StyxRouter instead of Google sign-in for this session.",
+  },
+  {
+    id: "antigravity-cli",
+    name: "Antigravity CLI",
+    icon: Terminal,
+    aliases: "agy CLI Google",
+    badge: "Gateway",
+    summary: "Pick a StyxRouter model with /model. Gateway mode replaces Google sign-in for this session.",
+  },
+  {
     id: "opencode",
     name: "OpenCode",
+    icon: Terminal,
     badge: "OpenAI SDK",
     summary: "Drop an opencode.json provider block into your project or global config.",
   },
   {
     id: "aider",
     name: "Aider",
+    icon: Terminal,
     badge: "CLI Flags",
     summary: "Launch Aider with OpenAI-compatible base URL and model flags.",
   },
   {
     id: "ide",
     name: "Cursor / Cline / Roo",
+    aliases: "Continue Kilo Code",
+    icon: CodeXml,
     badge: "IDE Extensions",
     summary: "Connection parameters for Cursor, Cline, Roo Code, Continue, and Kilo Code.",
   },
   {
     id: "python",
     name: "OpenAI Python / TS SDK",
+    aliases: "TypeScript Bun",
+    icon: Braces,
     badge: "SDK Client",
     summary: "Standard OpenAI client configuration in Python and TypeScript.",
   },
   {
     id: "curl",
     name: "cURL Smoke Test",
+    icon: Globe,
     badge: "HTTP Probe",
     summary: "Verify authentication and end-to-end model dispatch from any terminal.",
   },
@@ -82,28 +124,25 @@ export const TOOLS: ToolSpec<ToolId>[] = [
 
 export const EXTRA_TOOLS: ToolSpec<ExtraToolId>[] = [
   {
-    id: "antigravity-desktop",
-    name: "Antigravity Desktop",
-    badge: "Gateway",
-    summary: "Run the Antigravity App with a StyxRouter key and the OpenAI chat protocol.",
-  },
-  {
     id: "hermes-agent",
     name: "Hermes Agent",
+    icon: Bot,
     badge: "Autonomous Agent",
-    summary: "Wire Nous Research's Hermes Agent (~/.hermes/config.yaml & .env) to StyxRouter's OpenAI-compatible endpoint.",
+    summary: "Use the active Hermes profile and supply STYX_API_KEY in its environment.",
   },
   {
     id: "factory-droid",
     name: "Factory Droid",
+    icon: Bot,
     badge: "BYOK Agent",
-    summary: "Configure ~/.factory/settings.json custom models for Droid CLI with OpenAI or Anthropic wire format.",
+    summary: "Merge the custom model into Droid settings and select it with /model.",
   },
   {
     id: "goose",
     name: "Goose",
+    icon: Bot,
     badge: "Agent Harness",
-    summary: "Configure Block Goose CLI against StyxRouter's /v1 gateway.",
+    summary: "Start a Goose session with the OpenAI-compatible gateway.",
   },
 ];
 
@@ -158,26 +197,34 @@ export const TUNNEL_MODES: TunnelModeSpec[] = [
 export { normalizeRouterBase };
 const literal = (value: string) => JSON.stringify(value);
 
+function isGateway(tool: AnyToolId): tool is GatewayClient {
+  return Object.hasOwn(launcherNames, tool);
+}
+
+function isCodex(tool: AnyToolId) {
+  return tool === "codex" || tool === "codex-desktop";
+}
+
 export function buildSnippets(
   tool: AnyToolId,
   base: string,
   key: string,
   model: string,
-  picker: DesktopPicker = { mode: "discover" },
+  picker: GatewayPicker = { mode: "discover" },
   catalog: CatalogOption[] = [],
-): { title: string; file: string; body: string }[] {
-  if (tool === "antigravity-desktop") return desktopSnippets(base, model, picker, catalog);
+): Recipe[] {
+  if (isGateway(tool)) return gatewaySnippets(tool, base, model, picker, catalog);
   base = normalizeRouterBase(base);
   switch (tool) {
     case "claude-code":
       return [
         {
-          title: "Shell environment & launch",
+          title: "Shell environment & launch", tab: "Terminal",
           file: "bash / zsh",
           body: `export ANTHROPIC_BASE_URL=${shellQuote(base)}\nexport ANTHROPIC_AUTH_TOKEN=${shellQuote(key)}\nexport ANTHROPIC_MODEL=${shellQuote(model)}\nclaude`,
         },
         {
-          title: "Persistent settings (never type export again)",
+          title: "Persistent settings (never type export again)", tab: "Settings file",
           file: "~/.claude/settings.json",
           body: JSON.stringify(
             {
@@ -195,14 +242,20 @@ export function buildSnippets(
         },
       ];
     case "codex":
+    case "codex-desktop":
       return [
         {
-          title: "Provider configuration",
+          title: "Provider configuration", tab: "1 · config.toml",
           file: "~/.codex/config.toml",
-          body: `model = ${literal(model)}\nmodel_provider = "styx"\n\n[model_providers.styx]\nname = "StyxRouter"\nbase_url = "${base}/v1"\nmodel_catalog_url = "${base}/v1/codex/models"\nenv_key = "STYX_API_KEY"\nwire_api = "responses"`,
+          body: `model = ${literal(model)}\nmodel_provider = "styx"\n\n[model_providers.styx]\nname = "StyxRouter"\nbase_url = ${literal(base + "/v1")}\nmodel_catalog_url = ${literal(base + "/v1/codex/models")}\nenv_key = "STYX_API_KEY"\nwire_api = "responses"`,
         },
-        {
-          title: "Export key & launch",
+        tool === "codex-desktop" ? {
+          title: "Desktop environment", tab: "2 · .env",
+          file: "~/.codex/.env",
+          // Do not interpolate arbitrary text, quotes or extra assignments into a dotenv file.
+          body: `STYX_API_KEY=${/^[A-Za-z0-9_.+/=-]+$/.test(key) ? key : "YOUR_STYX_KEY"}`,
+        } : {
+          title: "Export key & launch", tab: "2 · Terminal",
           file: "bash / zsh",
           body: `export STYX_API_KEY=${shellQuote(key)}\ncodex`,
         },
@@ -233,20 +286,20 @@ export function buildSnippets(
     case "hermes-agent":
       return [
         {
-          title: "Hermes Agent configuration",
+          title: "Hermes Agent configuration", tab: "config.yaml",
           file: "~/.hermes/config.yaml",
           body: `model:\n  provider: custom\n  default: ${literal(model)}\n  base_url: "${base}/v1"\n  key_env: STYX_API_KEY`,
         },
         {
-          title: "Apply settings to the active Hermes profile & launch",
+          title: "Apply settings to the active Hermes profile & launch", tab: "Terminal",
           file: "bash / zsh",
-          body: `# Reference above: merge only; do not replace an existing config.\n# These commands use the active HERMES_HOME/profile.\nexport STYX_API_KEY=${shellQuote(key)}\nhermes config set model.provider custom\nhermes config set model.default ${shellQuote(model)}\nhermes config set model.base_url ${shellQuote(base + "/v1")}\nhermes config set model.key_env STYX_API_KEY\nhermes`,
+          body: `# Merge settings; do not replace an existing config.\n# These commands use the active HERMES_HOME/profile.\nexport STYX_API_KEY=${shellQuote(key)}\nhermes config set model.provider custom\nhermes config set model.default ${shellQuote(model)}\nhermes config set model.base_url ${shellQuote(base + "/v1")}\nhermes config set model.key_env STYX_API_KEY\nhermes`,
         },
       ];
     case "factory-droid":
       return [
         {
-          title: "Factory Droid BYOK configuration",
+          title: "Factory Droid BYOK configuration", tab: "1 · settings.json",
           file: "~/.factory/settings.json",
           body: JSON.stringify(
             {
@@ -264,7 +317,7 @@ export function buildSnippets(
             2,
           ),
         },
-        { title: "Export key; launch and select the custom model with /model", file: "bash / zsh", body: `export STYX_API_KEY=${shellQuote(key)}\ndroid` },
+        { title: "Export key; launch and select the custom model with /model", tab: "2 · Terminal", file: "bash / zsh", body: `export STYX_API_KEY=${shellQuote(key)}\ndroid` },
       ];
     case "goose": {
       const url = new URL(base);
@@ -276,12 +329,12 @@ export function buildSnippets(
     case "python":
       return [
         {
-          title: "OpenAI Python SDK",
+          title: "OpenAI Python SDK", tab: "Python",
           file: "main.py",
           body: `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${base}/v1",\n    api_key=${literal(key)},\n)\n\nresp = client.chat.completions.create(\n    model=${literal(model)},\n    messages=[{"role": "user", "content": "Hello!"}],\n)\nprint(resp.choices[0].message.content)`,
         },
         {
-          title: "OpenAI TypeScript / Bun SDK",
+          title: "OpenAI TypeScript / Bun SDK", tab: "TypeScript",
           file: "index.ts",
           body: `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${base}/v1",\n  apiKey: ${literal(key)},\n});\n\nconst res = await client.chat.completions.create({\n  model: ${literal(model)},\n  messages: [{ role: "user", content: "Hello!" }],\n});\nconsole.log(res.choices[0]?.message?.content);`,
         },
@@ -289,12 +342,12 @@ export function buildSnippets(
     case "aider":
       return [
         {
-          title: "Launch command",
+          title: "Launch command", tab: "Terminal",
           file: "bash / zsh",
           body: `aider \\\n  --openai-api-base ${shellQuote(base + "/v1")} \\\n  --openai-api-key ${shellQuote(key)} \\\n  --model ${shellQuote("openai/" + model)}`,
         },
         {
-          title: "Persistent Aider config",
+          title: "Persistent Aider config", tab: "Settings file",
           file: "~/.aider.conf.yml",
           body: `openai-api-base: ${literal(base + "/v1")}\nopenai-api-key: ${literal(key)}\nmodel: ${literal("openai/" + model)}\nauto-commits: false`,
         },
@@ -302,12 +355,12 @@ export function buildSnippets(
     case "ide":
       return [
         {
-          title: "Extension settings (Cline / Roo Code / Cursor / Continue)",
+          title: "Extension settings (Cline / Roo Code / Cursor / Continue)", tab: "Settings",
           file: "OpenAI-Compatible Provider",
           body: `API Provider   : OpenAI Compatible\nBase URL       : ${base}/v1\nAPI Key        : ${key}\nModel ID       : ${model}`,
         },
         {
-          title: "Cursor IDE Cloud-Relay Note",
+          title: "Cursor IDE Cloud-Relay Note", tab: "Cursor relay",
           file: "Cursor Override Base URL",
           body: `# IMPORTANT: Cursor routes OpenAI-Compatible requests through Cursor's cloud servers.\n# Therefore, Cursor CANNOT reach http://127.0.0.1 or a local SSH forward.\n# Use a reviewed public HTTPS endpoint: a named Cloudflare Tunnel (not a Quick Tunnel),\n# Tailscale Funnel, or a TLS reverse proxy. Protect admin routes before exposure.\n# Private Tailscale Serve is not reachable by a public cloud relay.`,
         },
@@ -318,8 +371,8 @@ export function buildSnippets(
         ["Anthropic Messages probe (Claude Code wire)", "messages", { model, messages: [{ role: "user", content: "Reply with ok." }], max_tokens: 32 }],
         ["OpenAI Responses probe (Codex wire)", "responses", { model, input: "Reply with ok." }],
       ].map(([title, path, payload]) => ({
-        title: String(title), file: "bash / zsh",
-        body: `curl --fail-with-body -sS ${shellQuote(`${base}/v1/${path}`)} -H ${shellQuote(path === "messages" ? `x-api-key: ${key}` : `Authorization: Bearer ${key}`)} -H 'Content-Type: application/json' ${path === "messages" ? "-H 'anthropic-version: 2023-06-01' " : ""}--data-raw ${shellQuote(JSON.stringify(payload, null, 2))}`,
+        title: String(title), tab: path === "chat/completions" ? "Chat" : path === "messages" ? "Messages" : "Responses", file: "bash / zsh",
+        body: `curl --fail-with-body -sS ${shellQuote(`${base}/v1/${path}`)} -H ${shellQuote(`Authorization: Bearer ${key}`)} -H 'Content-Type: application/json' ${path === "messages" ? "-H 'anthropic-version: 2023-06-01' " : ""}--data-raw ${shellQuote(JSON.stringify(payload, null, 2))}`,
       }));
   }
 }
@@ -330,7 +383,7 @@ export function buildTunnelSnippets(
   publicHost: string,
   sshTarget: string,
   options?: { sshPort: string; remotePort: string },
-): { title: string; file: string; body: string }[] {
+): Recipe[] {
   const port = localPort.trim() || "20128";
   const host = publicHost.trim() || "styx.example.com";
   const ssh = sshTarget.trim() || "user@your-vps-ip";
@@ -348,12 +401,12 @@ export function buildTunnelSnippets(
     case "local":
       return [
         {
-          title: "Verify local listener & health",
+          title: "Verify local listener & health", tab: "Health check",
           file: "bash / zsh",
           body: `curl -sS http://127.0.0.1:${port}/api/health\n# Harnesses on this machine connect directly to: http://127.0.0.1:${port}`,
         },
         {
-          title: "Confirm loopback binding before network exposure",
+          title: "Confirm loopback binding before network exposure", tab: "Checklist",
           file: "operator checklist",
           body: `# Confirm the actual StyxRouter listener is bound to 127.0.0.1:${port}.\n# Check your launcher and deployment configuration; do not assume HOST is honored.\n# Inspect listeners with: ss -ltn\n# Do not expose admin routes or disable authentication to make a tunnel work.`,
         },
@@ -361,12 +414,12 @@ export function buildTunnelSnippets(
     case "ssh":
       return [
         {
-          title: "Foreground SSH local port-forward (run on your laptop; Ctrl-C to stop)",
+          title: "Foreground SSH local port-forward (run on your laptop; Ctrl-C to stop)", tab: "Terminal",
           file: "bash / zsh",
           body: `ssh -N ${options ? `-p ${sshPort} ` : ""}-o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:${port}:127.0.0.1:${remotePort} ${ssh}\n\n# Now point local Claude Code / Codex / OpenCode at:\n# http://127.0.0.1:${port}`,
         },
         {
-          title: "Persistent SSH config profile",
+          title: "Persistent SSH config profile", tab: "SSH config",
           file: "~/.ssh/config",
           body: `Host styx-tunnel\n  HostName ${ssh.includes("@") ? ssh.split("@")[1] : ssh}\n${ssh.includes("@") ? `  User ${ssh.split("@")[0]}\n` : ""}  ExitOnForwardFailure yes\n${options ? `  Port ${sshPort}\n` : ""}  LocalForward 127.0.0.1:${port} 127.0.0.1:${remotePort}\n  ServerAliveInterval 30\n  ServerAliveCountMax 3\n\n# Connect with: ssh -N styx-tunnel (Ctrl-C to stop)`,
         },
@@ -374,12 +427,12 @@ export function buildTunnelSnippets(
     case "cloudflared":
       return [
         {
-          title: "Quick Tunnel: non-streaming development only",
+          title: "Quick Tunnel: non-streaming development only", tab: "Quick Tunnel",
           file: "bash / zsh",
-          body: `# WARNING: Quick Tunnels do not support SSE; do not use for streaming agents.\n# PUBLIC: authenticate API traffic and protect the admin panel first.\ncloudflared tunnel --url http://127.0.0.1:${port}\n# Copy the generated https://*.trycloudflare.com URL into "Router base URL" above.`,
+          body: `# WARNING: Quick Tunnels do not support SSE; do not use for streaming agents.\n# PUBLIC: authenticate API traffic and protect the admin panel first.\ncloudflared tunnel --url http://127.0.0.1:${port}\n# Copy the generated https://*.trycloudflare.com URL into the client's Router base URL.`,
         },
         {
-          title: "Named persistent Cloudflare Tunnel config",
+          title: "Named persistent Cloudflare Tunnel config", tab: "Named Tunnel",
           file: "~/.cloudflared/config.yml",
           body: `# Prerequisites: Cloudflare-managed DNS, an already-created named tunnel,\n# and its actual UUID/credentials path (replace placeholders; never copy secrets).\n# PUBLIC: protect admin routes; API-key auth alone does not hide the panel.\ntunnel: TUNNEL_UUID\ncredentials-file: /absolute/path/to/TUNNEL_UUID.json\n\ningress:\n  - hostname: ${host}\n    service: http://127.0.0.1:${port}\n  - service: http_status:404\n\n# After saving and replacing placeholders, operator commands:\n# cloudflared tunnel ingress validate\n# cloudflared tunnel route dns TUNNEL_UUID ${host}\n# cloudflared tunnel run TUNNEL_UUID\n# DNS routing is a write; review before running.`,
         },
@@ -387,12 +440,12 @@ export function buildTunnelSnippets(
     case "tailscale":
       return [
         {
-          title: "Tailscale Serve (private HTTPS inside your tailnet)",
+          title: "Tailscale Serve (private HTTPS inside your tailnet)", tab: "Serve · Private",
           file: "bash / zsh",
           body: `# Requires an authenticated node, MagicDNS and tailnet HTTPS certificates.\n# Private to permitted tailnet clients; not reachable by a public cloud relay.\ntailscale serve --bg http://127.0.0.1:${port}\ntailscale serve status\n# Use the actual *.ts.net URL reported by status, not an arbitrary custom domain.\n# Stop with: tailscale serve --https=443 off`,
         },
         {
-          title: "Tailscale Funnel (public HTTPS for Cursor cloud relay / webhooks)",
+          title: "Tailscale Funnel (public HTTPS for Cursor cloud relay / webhooks)", tab: "Funnel · Public",
           file: "bash / zsh",
           body: `# PUBLIC internet exposure, NOT private Serve. Requires HTTPS, MagicDNS,\n# Funnel policy permission and a supported Tailscale client.\n# Protect admin routes and require scoped API keys before enabling.\ntailscale funnel --bg http://127.0.0.1:${port}\ntailscale funnel status\n# Use the actual *.ts.net URL shown; stop with: tailscale funnel --https=443 off`,
         },
@@ -400,12 +453,12 @@ export function buildTunnelSnippets(
     case "caddy":
       return [
         {
-          title: "Caddyfile with unbuffered SSE streaming",
+          title: "Caddyfile with unbuffered SSE streaming", tab: "Caddy",
           file: "/etc/caddy/Caddyfile",
           body: `# Requires DNS A/AAAA pointing to this host and reachable ports 80/443\n# for default automatic HTTPS. Protect admin routes before public exposure.\n# Validate before applying: caddy validate --config /etc/caddy/Caddyfile\n${host} {\n  reverse_proxy 127.0.0.1:${port} {\n    flush_interval -1\n    transport http {\n      read_timeout 600s\n      write_timeout 600s\n    }\n  }\n}`,
         },
         {
-          title: "Nginx TLS reverse proxy with proxy_buffering off",
+          title: "Nginx TLS reverse proxy with proxy_buffering off", tab: "Nginx",
           file: "/etc/nginx/conf.d/styxrouter.conf",
           body: `# First provision a trusted certificate and renewal process for this hostname.\n# Replace these certificate paths; restrict private-key permissions.\n# Protect admin routes before exposure. Validate before applying: nginx -t\nserver {\n  listen 443 ssl;\n  server_name ${host};\n  ssl_certificate /absolute/path/to/fullchain.pem;\n  ssl_certificate_key /absolute/path/to/privkey.pem;\n\n  location / {\n    proxy_pass http://127.0.0.1:${port};\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n    proxy_set_header X-Real-IP $remote_addr;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    proxy_set_header X-Forwarded-Proto $scheme;\n    proxy_buffering off;\n    proxy_cache off;\n    proxy_read_timeout 600s;\n  }\n}`,
         },
@@ -413,16 +466,53 @@ export function buildTunnelSnippets(
   }
 }
 
+const modes = [
+  { id: "harnesses", label: "Clients", icon: Terminal },
+  { id: "tunnels", label: "Network", icon: Network },
+  { id: "endpoints", label: "API reference", icon: BookOpen },
+] as const;
+const toolQuery = {
+  tab: modes.map(m => m.id),
+  client: ALL_TOOLS.map(t => t.id),
+  tunnel: TUNNEL_MODES.map(t => t.id),
+  example: ["0", "1", "2"],
+};
+
+/** On narrow screens keep the preview in reach and expose invalid fields for correction. */
+function SettingsPanel({ label, icon: Icon, required, children, result }: {
+  label: string; icon: LucideIcon; required: boolean; children: ReactNode; result?: ReactNode;
+}) {
+  const fields = useId();
+  const [expanded, setExpanded] = useState(false);
+  const open = required || expanded;
+  return <section className="tools-settings" aria-label={label}>
+    <h2><Icon size={16} aria-hidden="true" />{label}</h2>
+    <button type="button" className="tools-settings-toggle" aria-expanded={open} aria-controls={fields}
+      disabled={required} onClick={() => setExpanded(!expanded)}>
+      <Icon size={16} aria-hidden="true" />{label}<ChevronDown size={16} aria-hidden="true" />
+    </button>
+    <div id={fields} className="tools-settings-fields" data-open={open} onFocus={() => setExpanded(true)}>
+      {children}
+    </div>
+    {result}
+  </section>;
+}
+
 export function Tools() {
   const tr = useTranslator();
-  const [workspaceTab, setWorkspaceTab] = useState<"harnesses" | "tunnels" | "endpoints">("harnesses");
-  const [tool, setTool] = useState<AnyToolId>("claude-code");
-  const [tunnelMode, setTunnelMode] = useState<TunnelModeId>("ssh");
+  const { values, commit } = useFilterQuery(toolQuery, { tab: "harnesses", client: "claude-code", tunnel: "ssh", example: "0" });
+  const workspaceTab = values.tab;
+  const activeSpec = ALL_TOOLS.find(t => t.id === values.client) ?? ALL_TOOLS[0];
+  const activeTunnel = TUNNEL_MODES.find(t => t.id === values.tunnel)!;
+  const tool = activeSpec.id;
+  const tunnelMode = activeTunnel.id;
+  const gateway = isGateway(tool);
   const [base, setBase] = useState(() => location.origin);
   const [key, setKey] = useState("");
   const [model, setModel] = useState("");
-  const [desktopPicker, setDesktopPicker] = useState<DesktopPicker>({ mode: "discover" });
-  const desktop = tool === "antigravity-desktop";
+  const [pickerMode, setPickerMode] = useState<GatewayPicker["mode"]>("discover");
+  const [additional, setAdditional] = useState("");
+  const picker: GatewayPicker = pickerMode === "pin" ? { mode: "pin", additional } : { mode: "discover" };
   const [localPort, setLocalPort] = useState("20128");
   const [publicHost, setPublicHost] = useState(() =>
     location.hostname && location.hostname !== "127.0.0.1" && location.hostname !== "localhost"
@@ -443,7 +533,7 @@ export function Tools() {
 
   const models = useFetch<{ data?: CatalogOption[] }>("/v1/models?configuredOnly=true&prefix=canonical");
   const allModels = models.status === "ok" ? models.data.data ?? [] : [];
-  const catalog = desktop ? allModels.filter(isDesktopChatModel) : allModels;
+  const catalog = gateway || isCodex(tool) ? allModels.filter(isChatModel) : allModels;
   const defaultModel =
     catalog.find((m) => m.owned_by && m.owned_by !== "combo")?.id ??
     catalog[0]?.id ?? "";
@@ -454,6 +544,7 @@ export function Tools() {
   const reviewing = useRef(false);
   const intent = useRef(0);
   const [keyUncertain, setKeyUncertain] = useState(false);
+  useEffect(() => { setFresh(null); }, [tool, workspaceTab]);
   useEffect(() => {
     intent.current++;
     setProbing(false);
@@ -466,11 +557,8 @@ export function Tools() {
     return () => document.removeEventListener("visibilitychange", hide);
   }, []);
 
-  const activeSpec = ALL_TOOLS.find((t) => t.id === tool) ?? ALL_TOOLS[0]!;
-  const activeTunnel = TUNNEL_MODES.find((m) => m.id === tunnelMode) ?? TUNNEL_MODES[0]!;
-  const shownBase = base.trim().replace(/\/+$/, "") || "http://127.0.0.1:20128";
-  const hasRealKey = key.trim().length > 0;
-  const shownKey = hasRealKey ? key.trim() : "YOUR_STYX_KEY";
+  const shownKey = key.trim();
+  const hasRealKey = !!shownKey && shownKey !== "YOUR_STYX_KEY";
   const shownModel = model.trim() || defaultModel;
   const lookup = modelLookup(new Map(catalog.flatMap(m => m.name ? [[m.id, m.name] as const] : [])));
   const describe = (id: string) => {
@@ -500,8 +588,9 @@ export function Tools() {
   }
 
   async function runLiveProbe() {
-    if (probe.current || reviewing.current || !hasRealKey || !shownModel) return;
-    const target = `${normalizeRouterBase(shownBase)}/v1/chat/completions`;
+    if (probe.current || reviewing.current || !hasRealKey || !shownModel || snippetError) return;
+    const responses = isCodex(tool);
+    const target = `${root}/v1/${responses ? "responses" : "chat/completions"}`;
     const version = intent.current;
     reviewing.current = true;
     const accepted = await confirmation.confirm({
@@ -522,12 +611,17 @@ export function Tools() {
       const res = await fetch(target, {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: { Authorization: `Bearer ${shownKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: shownModel, messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 16 }),
+        body: JSON.stringify(responses
+          ? { model: shownModel, input: "Reply with the word ok.", max_output_tokens: 16, stream: false }
+          : { model: shownModel, messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 16 }),
       });
       const payload = await res.json().catch(() => null);
       if (probe.current !== controller) return;
-      const reply = redact(res.ok ? payload?.choices?.[0]?.message?.content ?? tr("(empty response)") : payload?.error?.message ?? res.statusText);
-      setProbeResult({ ok: res.ok, status: res.status, latencyMs: Math.round(performance.now() - started), reply });
+      const text = responses ? payload?.output_text ?? payload?.output?.find?.((item: { type: string }) => item?.type === "message")?.content?.[0]?.text
+        : payload?.choices?.[0]?.message?.content;
+      const ok = res.ok && !payload?.error && typeof text === "string" && !!text.trim();
+      const reply = redact(ok ? text : payload?.error?.message ?? (res.ok ? tr("(empty response)") : res.statusText));
+      setProbeResult({ ok, status: res.status, latencyMs: Math.round(performance.now() - started), reply });
     } catch {
       if (probe.current === controller) setProbeResult({ ok: false, status: 0, latencyMs: Math.round(performance.now() - started), reply: tr("Request failed; outcome unknown. No automatic retry.") });
     } finally {
@@ -536,421 +630,153 @@ export function Tools() {
   }
 
   // Invalid intermediate input must not crash the page while the user edits.
-  let snippets: ReturnType<typeof buildSnippets> = [];
-  let secretSnippets: ReturnType<typeof buildSnippets> = [];
-  let tunnelSnippets: ReturnType<typeof buildTunnelSnippets> = [];
+  let snippets: Recipe[] = [];
+  let secretSnippets: Recipe[] = [];
+  let tunnelSnippets: Recipe[] = [];
+  let root = "";
   let snippetError = "";
   let tunnelError = "";
   try {
-    snippets = buildSnippets(tool, shownBase, "YOUR_STYX_KEY", desktop ? shownModel : shownModel || "provider/model-id", desktopPicker, allModels);
-    if (hasRealKey && !desktop) secretSnippets = buildSnippets(tool, shownBase, shownKey, shownModel || "provider/model-id");
+    root = normalizeRouterBase(base);
+    if (workspaceTab === "harnesses") {
+      const target = gateway ? shownModel : shownModel || "provider/model-id";
+      snippets = buildSnippets(tool, base, "YOUR_STYX_KEY", target, picker, allModels);
+      if (hasRealKey && !gateway) secretSnippets = buildSnippets(tool, base, shownKey, target);
+    }
   }
   catch (e) { snippetError = e instanceof Error ? e.message : "Invalid connection settings."; }
-  try { tunnelSnippets = buildTunnelSnippets(tunnelMode, localPort, publicHost, sshTarget, tunnelMode === "ssh" ? { sshPort: sshPort.trim(), remotePort: remotePort.trim() || localPort.trim() || "20128" } : undefined); }
+  try {
+    if (workspaceTab === "tunnels") tunnelSnippets = buildTunnelSnippets(tunnelMode, localPort, publicHost, sshTarget,
+      tunnelMode === "ssh" ? { sshPort: sshPort.trim(), remotePort: remotePort.trim() || localPort.trim() || "20128" } : undefined);
+  }
   catch (e) { tunnelError = e instanceof Error ? e.message : "Invalid tunnel settings."; }
 
-  return (
-    <div className="page tools-page">
-      {confirmation.dialog}{confirmationDialog}
-      <div className="section-head" style={{ marginBottom: 16 }}>
-        <div>
-          <h1 style={{ marginBottom: 4 }}>{tr("Connect tools")}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {tr("Generate ready-to-paste client configs, tunnel setups (Local, SSH, Cloudflare, Tailscale, Caddy), and test live dispatch.")}
-          </p>
+  const example = Number(values.example);
+  const chooseExample = (next: string) => commit({ example: next });
+  const selectTab = (tab: string) => commit({ tab, example: "0" });
+  const recommended = activeTunnel.recommendedBase(localPort.trim() || "20128", publicHost.trim() || "styx.example.com");
+  const baseField = <label className="tools-field">
+    <span>{tr("Router base URL")}</span>
+    <input type="text" autoComplete="off" spellCheck={false} value={base} aria-invalid={!root}
+      placeholder="http://127.0.0.1:20128" onChange={e => setBase(e.target.value)} />
+  </label>;
+  return <div className="page tools-page">
+    {confirmation.dialog}{confirmationDialog}
+    <WorkspaceTabs className="tools-modes" heading={tr("Connect tools")} label={tr("Integration mode")}
+      items={modes.map(m => ({ ...m, label: tr(m.label) }))} value={workspaceTab} onChange={selectTab}>
+      {workspaceTab === "harnesses" && <>
+        <div className="tools-choice">
+          <PanelSearchSelect className="tools-client-trigger" label={tr("Client tools")} searchLabel={tr("Search clients")}
+            choices={ALL_TOOLS} selected={activeSpec} onChange={client => commit({ client, example: "0" })} />
+          <div className="tools-description"><span className="vendor-badge">{tr(activeSpec.badge)}</span>{tr(activeSpec.summary)}</div>
         </div>
-        <div className="row-actions" style={{ flexWrap: "wrap" }}>
-          <button type="button" className="btn-ghost" disabled={busy !== null || keyUncertain} onClick={makeKey}>
-            <KeyRound size={14} />
-            <span>{busy === "key" ? tr("Generating…") : tr("Generate key for {0}", {0: String(activeSpec.name)})}</span>
-          </button>
-          <button type="button" className="btn-add" disabled={probing || !hasRealKey || !shownModel || !!snippetError} onClick={runLiveProbe}>
-            <Play size={14} />
-            <span>{probing ? tr("Testing…") : tr("Test connection")}</span>
-          </button>
-          {probing && <button type="button" className="btn-ghost" onClick={() => {
-            probe.current?.abort();
-            probe.current = null;
-            setProbing(false);
-          }}>{tr("Cancel request")}</button>}
-        </div>
-      </div>
-
-      {fresh && <SecretBanner title={fresh.title} secret={fresh.key} onDismiss={() => setFresh(null)} />}
-
-      <section className="card tools-config-card">
-        <div className="tools-config-grid">
-          <label className="tools-field">
-            <span>{tr("Router base URL")}</span>
-            <input
-              type="text"
-              value={base}
-              placeholder="http://127.0.0.1:20128"
-              onChange={(e) => setBase(e.target.value)}
-            />
-            <small className="muted" style={{ overflowWrap: "anywhere" }}>{tr("Current origin:")}<code>{location.origin}</code>{tr(". Use loopback or your tunnel URL.")}</small>
-          </label>
-
-          <label className="tools-field">
-            <span>{tr("Client API key")}</span>
-            <input
-              type="password"
-              autoComplete="off"
-              placeholder={tr("Paste sk-… or click Generate key above")}
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-            />
-            <small className={hasRealKey ? "ok" : "muted"}>
-              {desktop ? tr("Only used by Test connection. The launcher asks for a key at startup.") : hasRealKey
-                ? tr("Key supplied. Previews use a placeholder.")
-                : tr("Previews use YOUR_STYX_KEY. Add a key to enable copying with credentials.")}
-            </small>
-          </label>
-
-          <div className="tools-field">
-            <ModelPicker
-              label={defaultModel ? tr("Target model (default: {0})", {0: describe(defaultModel)}) : tr("Target model")}
-              value={model}
-              onChange={setModel}
-              catalog={catalog}
-            />
-          </div>
-        </div>
-        {error && <p className="bad" style={{ margin: "10px 0 0" }}>{error}</p>}
-      </section>
-
-      {probeResult && (
-        <section
-          className={`card tools-probe-banner ${probeResult.ok ? "probe-ok" : "probe-bad"}`}
-          role="status"
-        >
-          <div className="section-head">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <Sparkles size={15} />
-              <strong>
-                {probeResult.ok ? tr("Live dispatch succeeded") : tr("Live dispatch failed")}
-              </strong>
-              <code className="provider-id">
-                {probeResult.status ? `HTTP ${probeResult.status}` : "NETWORK"} · {probeResult.latencyMs}ms
-              </code>
+        {fresh && <SecretBanner title={fresh.title} secret={fresh.key} onDismiss={() => setFresh(null)} />}
+        <div className="tools-workspace">
+          <SettingsPanel key="clients" label={tr("Connection settings")} icon={SlidersHorizontal}
+            required={probing || !!snippetError || !!fresh}
+            result={probeResult && <div className={`tools-probe-banner ${probeResult.ok ? "probe-ok" : "probe-bad"}`} role="status">
+              <strong>{tr(probeResult.ok ? "Live dispatch succeeded" : "Live dispatch failed")}</strong>
+              <div>{probeResult.status ? `HTTP ${probeResult.status}` : "NETWORK"} · {probeResult.latencyMs}ms</div>
               <ModelName id={shownModel} name={lookup(shownModel)} />
-            </div>
-            <button type="button" className="btn-ghost" onClick={() => setProbeResult(null)}>{tr("Dismiss")}</button>
-          </div>
-          <pre className="tools-probe-reply">{probeResult.reply}</pre>
-        </section>
-      )}
-
-      <div className="tabs" role="tablist" aria-label={tr("Integration mode")} style={{ flexWrap: "wrap" }}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={workspaceTab === "harnesses"}
-          className={workspaceTab === "harnesses" ? "tab active" : "tab"}
-          onClick={() => setWorkspaceTab("harnesses")}
-        >
-          <Terminal size={14} />
-          <span>{tr("Client Harnesses & SDKs")}</span>
-          <span className="tab-count">{ALL_TOOLS.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={workspaceTab === "tunnels"}
-          className={workspaceTab === "tunnels" ? "tab active" : "tab"}
-          onClick={() => setWorkspaceTab("tunnels")}
-        >
-          <Network size={14} />
-          <span>{tr("Tunnels & Network Exposure")}</span>
-          <span className="tab-count">{TUNNEL_MODES.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={workspaceTab === "endpoints"}
-          className={workspaceTab === "endpoints" ? "tab active" : "tab"}
-          onClick={() => setWorkspaceTab("endpoints")}
-        >
-          <Globe size={14} />
-          <span>{tr("Wire Protocol Matrix")}</span>
-        </button>
-      </div>
-
-      {workspaceTab === "harnesses" && (
-        <div className="tools-workspace">
-          <div className="tools-selector" role="tablist" aria-label={tr("Client tools")}>
-            {ALL_TOOLS.map((t) => {
-              const active = t.id === tool;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={active ? "tools-tab active" : "tools-tab"}
-                  onClick={() => setTool(t.id)}
-                >
-                  <div className="tools-tab-top">
-                    <strong>{t.name}</strong>
-                    <span className="vendor-badge">{tr(t.badge)}</span>
-                  </div>
-                  <small>{tr(t.summary)}</small>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="tools-output">
-            {desktop && <DesktopOptions picker={desktopPicker} onChange={setDesktopPicker} launcher={snippets[0]?.body} />}
-            {!desktop && !hasRealKey && (
-              <div className="tools-key-notice">
-                <span>
-                  {tr("Snippets currently contain")} <code>YOUR_STYX_KEY</code>{tr(". Click")}{" "}
-                  <strong>{tr("Generate key for")} {activeSpec.name}</strong> {tr("to enable Copy with key.")}
-                </span>
+              <pre className="tools-probe-reply">{probeResult.reply}</pre>
+              <button type="button" className="btn-ghost" onClick={() => setProbeResult(null)}>{tr("Dismiss")}</button>
+            </div>}>
+              {baseField}
+              {gateway && <label className="tools-field">
+                {tr("Antigravity model picker")}
+                <PanelSelect label={tr("Antigravity model picker")} value={picker.mode}
+                  onValueChange={mode => setPickerMode(mode === "pin" ? "pin" : "discover")} options={[
+                    { value: "discover", label: tr("Discover chat models at launch") },
+                    { value: "pin", label: tr("Pin the target model and optional alternatives") },
+                  ]} />
+              </label>}
+              <div className="tools-field">
+                <ModelPicker label={tr("Target model")} value={model} onChange={setModel} catalog={catalog}
+                  placeholder={defaultModel ? describe(defaultModel) : "provider/model-id"} />
+                {gateway && picker.mode === "discover" && <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
               </div>
-            )}
-            {snippetError && <p className="bad" role="alert">{tr(snippetError)}</p>}
-            {snippets.map((s, i) => (
-              <SnippetCard key={`${tool}-${i}`} title={s.title} file={s.file} body={s.body} secretBody={secretSnippets[i]?.body} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {workspaceTab === "tunnels" && (
-        <div className="tools-workspace">
-          <div className="tools-selector" role="tablist" aria-label={tr("Tunnel topologies")}>
-            {TUNNEL_MODES.map((m) => {
-              const active = m.id === tunnelMode;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={active ? "tools-tab active" : "tools-tab"}
-                  onClick={() => setTunnelMode(m.id)}
-                >
-                  <div className="tools-tab-top">
-                    <strong>{tr(m.name)}</strong>
-                    <span className="vendor-badge">{tr(m.badge)}</span>
-                  </div>
-                  <small>{tr(m.summary)}</small>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="tools-output">
-            <section className="card" style={{ padding: 14 }}>
-              <div className="tools-config-grid">
-                <label className="tools-field">
-                  <span>{tr("Local StyxRouter port")}</span>
-                  <input
-                    type="text"
-                    value={localPort}
-                    placeholder="20128"
-                    onChange={(e) => setLocalPort(e.target.value)}
-                  />
-                </label>
-                <label className="tools-field">
-                  <span>{tr("Public / Tailnet hostname")}</span>
-                  <input
-                    type="text"
-                    value={publicHost}
-                    placeholder="styx.yourdomain.com"
-                    onChange={(e) => setPublicHost(e.target.value)}
-                  />
-                </label>
-                <label className="tools-field">
-                  <span>{tr("VPS SSH target (for SSH tunnel)")}</span>
-                  <input
-                    type="text"
-                    value={sshTarget}
-                    placeholder="user@example.org"
-                    onChange={(e) => setSshTarget(e.target.value)}
-                  />
-                </label>
-              </div>
-              {tunnelMode === "ssh" && <details>
-                <summary>{tr("SSH port overrides")}</summary>
-                <div className="tools-config-grid">
-                  <label className="tools-field">{tr("SSH server port")}<input inputMode="numeric" value={sshPort} onChange={e => setSshPort(e.target.value)} /></label>
-                  <label className="tools-field">{tr("Remote StyxRouter port")}<input inputMode="numeric" value={remotePort} placeholder={localPort || "20128"} onChange={e => setRemotePort(e.target.value)} /></label>
+              {gateway && picker.mode === "pin" && <label className="tools-field">
+                {tr("Additional model IDs (one per line)")}
+                <textarea rows={2} value={additional} placeholder="provider/model-id" onChange={e => setAdditional(e.target.value)} />
+                <small>{tr("The target model comes first. Use exact IDs allowed by the key.")}</small>
+              </label>}
+              <div className="tools-field">
+                <label htmlFor="tools-key">{tr("Client API key")}</label>
+                <div className="tools-key-input">
+                  <input id="tools-key" type="password" autoComplete="off" placeholder={tr("Paste a key")} value={key}
+                    onChange={e => { setFresh(null); setKey(e.target.value); }} />
+                  <button type="button" className="btn-ghost" disabled={busy !== null || keyUncertain} onClick={makeKey}
+                    aria-label={tr("Generate key for {0}", { 0: activeSpec.name })}>
+                    <KeyRound size={15} aria-hidden="true" />{busy === "key" ? tr("Generating…") : tr("Generate")}
+                  </button>
                 </div>
-              </details>}
-              <div className="row-actions" style={{ marginTop: 12, flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn-add"
-                  disabled={!!tunnelError}
-                  onClick={() => {
-                    const nextBase = activeTunnel.recommendedBase(localPort.trim() || "20128", publicHost || "styx.yourdomain.com");
-                    setBase(nextBase);
-                    toast.success(tr("Base URL updated to {0}", { 0: nextBase }));
-                  }}
-                >
-                  <span>
-                    {tr("Use")} {activeTunnel.recommendedBase(localPort.trim() || "20128", publicHost || "styx.yourdomain.com")} {tr("in harness snippets")}
-                  </span>
-                </button>
+                <small>{gateway ? tr("Only used by Test connection. The launcher asks for a key at startup.")
+                  : hasRealKey ? tr("Key supplied. Previews use a placeholder.") : tr("Previews use YOUR_STYX_KEY. Add a key to enable copying with credentials.")}</small>
               </div>
-            </section>
-
-            {tunnelError && <p className="bad" role="alert">{tr(tunnelError)}</p>}
-            {tunnelSnippets.map((s, i) => (
-              <SnippetCard key={`${tunnelMode}-${i}`} title={s.title} file={s.file} body={s.body} />
-            ))}
-          </div>
+              {error && <p className="bad" role="alert">{error}</p>}
+              <div className="row-actions tools-request-test">
+                <button type="button" className="btn-add" disabled={probing || !hasRealKey || !shownModel || !!snippetError} onClick={runLiveProbe}>
+                  <Play size={14} aria-hidden="true" />{probing ? tr("Testing…") : tr("Test connection")}
+                </button>
+                {probing && <button type="button" className="btn-ghost" onClick={() => {
+                  probe.current?.abort(); probe.current = null; setProbing(false);
+                }}>{tr("Cancel request")}</button>}
+              </div>
+          </SettingsPanel>
+          <section className="tools-output" aria-label={tr("Configuration preview")}>
+            {snippetError ? <p className="bad" role="alert">{tr(snippetError)}</p> :
+              <RecipeViewer key={tool} recipes={snippets} withKey={secretSnippets} index={example} onChange={chooseExample}>
+                {gateway && <div className="tools-note">{example === 1
+                  ? tr("Merge the managed JSON and supply AGY_LLM_GATEWAY_API_KEY separately. Skip the launcher.")
+                  : picker.mode === "discover" ? tr("Discovers models with your key at launch.") : tr("Uses the models pinned in Connection settings.")}</div>}
+                {isCodex(tool) && (example !== 1 || tool === "codex-desktop") && <div className="tools-note">{example === 1
+                  ? tr("Use a private .env file only if the app cannot read STYX_API_KEY from its environment. Keep it out of your project.")
+                  : tr("Keep model and model_provider above the first TOML table. Update existing settings instead of duplicating them.")}</div>}
+              </RecipeViewer>}
+          </section>
         </div>
-      )}
+      </>}
 
-      {workspaceTab === "endpoints" && (
-        <section className="card" style={{ padding: 0, overflow: "hidden" }}>
-          <TableScroll label={tr("StyxRouter wire protocol endpoints")} stickyPrimary>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{tr("Endpoint Path")}</th>
-                  <th>{tr("Wire Protocol")}</th>
-                  <th>{tr("Auth Header")}</th>
-                  <th>{tr("Compatible Harnesses")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><code>{shownBase}/v1/chat/completions</code></td>
-                  <td>OpenAI Chat Completions (SSE & JSON)</td>
-                  <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>Antigravity Desktop, Hermes Agent, OpenCode, Aider, Cursor, Cline, Roo Code, Continue, Factory Droid, Goose</td>
-                </tr>
-                <tr>
-                  <td><code>{shownBase}/v1/messages</code></td>
-                  <td>{tr("Anthropic Messages API (with Thinking blocks)")}</td>
-                  <td><code>x-api-key: &lt;key&gt;</code> {tr("or")} <code>Bearer</code></td>
-                  <td>Claude Code CLI, Anthropic Python/TS SDK</td>
-                </tr>
-                <tr>
-                  <td><code>{shownBase}/v1/responses</code></td>
-                  <td>{tr("OpenAI Responses API (Stateful & Reasoning)")}</td>
-                  <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>OpenAI Codex CLI (<code>wire_api = "responses"</code>), OpenAI SDK</td>
-                </tr>
-                <tr>
-                  <td><code>{shownBase}/v1/models</code></td>
-                  <td>{tr("Model Discovery Catalog")}</td>
-                  <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>{tr("All IDEs and CLIs for dynamic model dropdown population")}</td>
-                </tr>
-                <tr>
-                  <td><code>{shownBase}/v1/embeddings</code></td>
-                  <td>{tr("OpenAI Embeddings Wire")}</td>
-                  <td><code>Authorization: Bearer &lt;key&gt;</code></td>
-                  <td>{tr("Codebase indexers (Continue, Roo Code, RAG pipelines)")}</td>
-                </tr>
-              </tbody>
-            </table>
-          </TableScroll>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function DesktopOptions({ picker, onChange, launcher }: {
-  picker: DesktopPicker; onChange: (picker: DesktopPicker) => void; launcher?: string;
-}) {
-  const tr = useTranslator();
-  function download() {
-    if (!launcher) return;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([launcher], { type: "text/plain;charset=utf-8" }));
-    a.download = desktopLauncherName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-  return <section className="card tools-desktop-options">
-    <label className="tools-field">
-      {tr("Antigravity model picker")}
-      <PanelSelect value={picker.mode} onValueChange={mode => onChange(mode === "pin" ? { mode: "pin", additional: "" } : { mode: "discover" })}
-        options={[
-          { value: "discover", label: tr("Discover chat models at launch") },
-          { value: "pin", label: tr("Pin the target model and optional alternatives") },
-        ]} />
-    </label>
-    {picker.mode === "pin" ? <label className="tools-field">
-      {tr("Additional model IDs (one per line)")}
-      <textarea rows={3} value={picker.additional} placeholder="provider/model-id"
-        onChange={e => onChange({ mode: "pin", additional: e.target.value })} />
-      <small>{tr("The target model comes first. Use exact IDs allowed by the key.")}</small>
-    </label> : <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
-    <p>{tr("Quit Antigravity fully. Run the launcher from a terminal and enter a StyxRouter key when prompted. Gateway mode replaces Google sign-in for this launch.")}</p>
-    <div className="row-actions"><button type="button" className="btn-ghost" disabled={!launcher} onClick={download}>
-      <Download size={14} />{tr("Download launcher")}
-    </button><code>bash {desktopLauncherName}</code></div>
-    <small>{tr("For managed devices, merge the JSON below instead and set AGY_LLM_GATEWAY_API_KEY in the app environment. Neither file includes a key.")}</small>
-  </section>;
-}
-
-export function SnippetCard({ title, file, body, secretBody }: { title: string; file: string; body: string; secretBody?: string }) {
-  const tr = useTranslator();
-  const [copied, setCopied] = useState(false);
-  const confirmation = useConfirmation();
-  const currentSecretBody = useRef(secretBody);
-  currentSecretBody.current = secretBody;
-  async function copyWithKey() {
-    const snapshot = secretBody;
-    if (!snapshot) return;
-    const accepted = await confirmation.confirm({
-      title: tr("Copy configuration with API key?"),
-      description: tr("The clipboard will contain a client credential. Paste it only into a trusted destination."),
-      resource: file, action: tr("Copy with key"), danger: true,
-    });
-    if (!accepted || currentSecretBody.current !== snapshot) return;
-    try {
-      await navigator.clipboard.writeText(snapshot);
-      toast.success(tr("Copied"));
-    } catch { toast.error(tr("Clipboard unavailable")); }
-  }
-  return (
-    <section className="tools-snippet-card">
-      {confirmation.dialog}
-      <header className="tools-snippet-head">
-        <div className="tools-snippet-meta">
-          <Terminal size={14} />
-          <strong>{tr(title)}</strong>
-          <code>{file}</code>
+      {workspaceTab === "tunnels" && <>
+        <div className="tools-choice">
+          <PanelSelect label={tr("Tunnel topologies")} value={tunnelMode}
+            options={TUNNEL_MODES.map(t => ({ value: t.id, label: tr(t.name) }))}
+            onValueChange={tunnel => commit({ tunnel, example: "0" })} />
+          <div className="tools-description"><span className="vendor-badge">{tr(activeTunnel.badge)}</span>{tr(activeTunnel.summary)}</div>
         </div>
-        <button
-          type="button"
-          className="btn-ghost"
-          onClick={() =>
-            navigator.clipboard?.writeText(body).then(
-              () => {
-                setCopied(true);
-                toast.success(tr("Copied {0} snippet", { 0: file }));
-                setTimeout(() => setCopied(false), 2000);
-              },
-              () => setCopied(false),
-            )
-          }
-        >
-          {copied ? (
-            <>
-              <Check size={13} />
-              <span>{tr("Copied")}</span>
-            </>
-          ) : (
-            <>
-              <Copy size={13} />
-              <span>{tr("Copy snippet")}</span>
-            </>
-          )}
-        </button>
-        {secretBody && <button type="button" className="btn-ghost" onClick={() => void copyWithKey()}>{tr("Copy with key")}</button>}
-      </header>
-      <pre className="tools-snippet-body">{body}</pre>
-    </section>
-  );
+        <div className="tools-workspace tools-network">
+          <SettingsPanel key="network" label={tr("Network settings")} icon={Network} required={!!tunnelError}>
+              <label className="tools-field">{tr("Local StyxRouter port")}
+                <input inputMode="numeric" value={localPort} placeholder="20128" onChange={(e) => setLocalPort(e.target.value)} />
+              </label>
+              {tunnelMode === "ssh" ? <>
+                <label className="tools-field">{tr("SSH target")}
+                  <input value={sshTarget} placeholder="user@example.org" onChange={e => setSshTarget(e.target.value)} />
+                </label>
+                <div className="tools-port-pair">
+                  <label className="tools-field">{tr("SSH server port")}<input inputMode="numeric" value={sshPort} onChange={e => setSshPort(e.target.value)} /></label>
+                  <label className="tools-field">{tr("Remote port")}<input inputMode="numeric" value={remotePort} placeholder={localPort || "20128"} onChange={e => setRemotePort(e.target.value)} /></label>
+                </div>
+              </> : tunnelMode !== "local" && <label className="tools-field">{tr("Public / Tailnet hostname")}
+                <input value={publicHost} placeholder="styx.example.com" onChange={e => setPublicHost(e.target.value)} />
+              </label>}
+              {tunnelError ? <p role="alert" className="bad">{tr(tunnelError)}</p> : <div className="tools-apply-base">
+                <code>{recommended}</code>
+                <button type="button" className="btn-add" onClick={() => {
+                  setBase(recommended); selectTab("harnesses");
+                  toast.success(tr("Base URL updated to {0}", { 0: recommended }));
+                }}>{tr("Use in client settings")}</button>
+              </div>}
+          </SettingsPanel>
+          <section className="tools-output" aria-label={tr("Configuration preview")}>
+            <RecipeViewer key={tunnelMode} recipes={tunnelSnippets} index={example} onChange={chooseExample} />
+          </section>
+        </div>
+      </>}
+      {workspaceTab === "endpoints" && <>
+        {baseField}
+        {root ? <ApiReference root={root} /> : <p role="alert" className="bad">{tr(snippetError)}</p>}
+      </>}
+    </WorkspaceTabs>
+  </div>;
 }
