@@ -30,6 +30,18 @@ test("invalid credentials receive neither catalog nor picker hints", async () =>
   }
 });
 
+test("the Codex picker respects models endpoint permissions on both GET and HEAD", async () => {
+  const key = await createApiKey("desktop", "test");
+  await updateApiKeyPermissions(key.id, { allowedEndpoints: ["chat"] });
+  for (const method of ["GET", "HEAD"]) {
+    const response = await app.request("/v1/codex/models?client_version=0.179.0", { method, headers: headers(key.key) });
+    expect(response.status).toBe(403);
+    expect(response.headers.has("etag")).toBe(false);
+  }
+  await updateApiKeyPermissions(key.id, { allowedEndpoints: ["models"] });
+  expect((await catalog(key.key)).status).toBe(200);
+});
+
 test("picker hints track the key-visible catalog and warm after invalidation", async () => {
   const full = await createApiKey("full", "test");
   const limited = await createApiKey("limited", "test");

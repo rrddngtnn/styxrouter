@@ -7,7 +7,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { SignJWT, jwtVerify } from "jose";
 import { getSettings } from "../src/lib/db/settings.ts";
 import { validateApiKey } from "../src/lib/db/apiKeys.ts";
-import { isAntigravityDesktop } from "./antigravityDesktop.ts";
+import { isAntigravityGateway } from "./antigravityGateway.ts";
 import {
   ensurePersistentManagementPasswordHash,
   getStoredManagementPassword,
@@ -109,7 +109,7 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
       return next();
     }
     if (!key && c.req.method === "GET" && path === "/v1/models" &&
-        !isAntigravityDesktop(c.req.raw) && (await hasSession(c))) return next();
+        !isAntigravityGateway(c.req.raw) && (await hasSession(c))) return next();
     return denied(c, 401, key ? "Invalid API key" : "Authentication required");
   }
 

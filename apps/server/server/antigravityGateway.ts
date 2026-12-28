@@ -2,8 +2,9 @@ import { ALL_COMBOS_ACCESS_RULE } from "../src/shared/constants/comboAccess.ts";
 import { getApiKeyMetadata, isModelAllowedForKey } from "../src/lib/db/apiKeys.ts";
 
 // Opt in from the launcher. This is a presentation hint, never an auth signal.
-export function isAntigravityDesktop(request: Request): boolean {
-  return request.headers.get("x-styx-client") === "antigravity-desktop";
+export function isAntigravityGateway(request: Request): boolean {
+  const client = request.headers.get("x-styx-client");
+  return client === "antigravity-desktop" || client === "antigravity-cli";
 }
 
 type ListedModel = {
@@ -20,7 +21,7 @@ type ListedModel = {
 
 // Limit the agent picker to chat routes, not embeddings or image generators.
 // Keep exact routing IDs (including nested provider paths and named combos).
-export function desktopChatModels(rows: ListedModel[]) {
+export function gatewayChatModels(rows: ListedModel[]) {
   const seen = new Set<string>();
   return rows.flatMap(({ id, type, supported_endpoints, owned_by, created, name, context_length, max_output_tokens, input_modalities }) => {
     if ((type && type !== "chat") || typeof id !== "string" || !id.trim() || seen.has(id)) return [];
@@ -32,7 +33,7 @@ export function desktopChatModels(rows: ListedModel[]) {
 
 // Mounted at GET /v1/models, after Bearer validation and endpoint policy.
 // Project after the shared key-scoped cache so other clients keep their original response.
-export async function desktopCatalog(request: Request) {
+export async function antigravityCatalog(request: Request) {
   const { getUnifiedModelsResponse } = await import("../src/app/api/v1/models/catalog.ts");
   const { hasModelAccessRules, matchesComboAccessRule } = await import("../src/shared/utils/apiKeyPolicy.ts");
   const { extractApiKey } = await import("../src/sse/services/auth.ts");
@@ -54,7 +55,7 @@ export async function desktopCatalog(request: Request) {
   const scoped = !quotaOnly && hasModelAccessRules(scope);
   const checkCombos = !quotaOnly && !scope.allowedCombos.includes(ALL_COMBOS_ACCESS_RULE);
   const models = [];
-  for (const row of desktopChatModels(data)) {
+  for (const row of gatewayChatModels(data)) {
     if (checkCombos && row.owned_by === "combo" && !scope.allowedCombos.some(rule => matchesComboAccessRule(row.id, row.id, rule))) continue;
     if (scoped && !(await isModelAllowedForKey(key, row.id))) continue;
     models.push(row);

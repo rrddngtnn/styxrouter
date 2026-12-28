@@ -77,3 +77,27 @@ test("rejects ambiguous IDs and untrusted cleartext destinations, while allowing
   for (const value of ["", "a,b", "a\nb", "a\0b"]) expect(() => build(root, value, "")).toThrow();
   expect(() => build(root, id, "model,bad")).toThrow();
 });
+
+test("agy CLI uses its own embedded server, header and executable, preserving arguments and pinned IDs", () => {
+  const snippets = buildSnippets("antigravity-cli", root + "/v1/", key, id, { mode: "pin", additional: `Team\n${id}\nTeam` });
+  const [launch, policy] = snippets;
+  expect(launch!.file).toBe("styx-agy.sh");
+  expect(launch!.download).toBe(launch!.file);
+  for (const snippet of snippets) expect(snippet.body).not.toContain(key);
+  expect(JSON.parse(policy!.body)).toMatchObject({
+    gateway: { url: root, wireProtocol: "openai", customHeaders: { "X-Styx-Client": "antigravity-cli" } },
+    models: { defaultModelId: id, list: [{ modelId: id }, { modelId: "Team" }] },
+  });
+  const result = run(launch!.body);
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`${root}\nopenai\nX-Styx-Client: antigravity-cli\n${id},Team\n`);
+  expect(run(launch!.body, key, "\n", true).status).toBe(1);
+  const discovery = buildSnippets("antigravity-cli", root, key, "")[0]!.body;
+  expect(run(discovery).stdout).toEndWith("unset\n");
+  const stub = 'function exec() { printf "%s\\n" "$@"; }\n';
+  const bash = spawnSync("bash", ["-c", stub + discovery.replaceAll("/etc/antigravity/admin_settings.json", "/dev/null/missing"),
+    "launcher", "--model", id, "-p", "two words"], { encoding: "utf8", env: { STYX_API_KEY: key } });
+  expect(bash.status).toBe(0);
+  expect(bash.stdout).toBe(`agy\n--no-server\n--model\n${id}\n-p\ntwo words\n`);
+  expect(() => buildSnippets("antigravity-cli", "http://router.example", key, id)).toThrow("HTTPS");
+});
