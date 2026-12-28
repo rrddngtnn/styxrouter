@@ -100,10 +100,42 @@ catalog tag. If StyxRouter is still computing the tag, that may take one more re
 The Antigravity app and CLI connect directly to StyxRouter using the native
 Enterprise Gateway, independently of the [upstream Antigravity profile](antigravity-profiles.md).
 
-In **Connect tools → Clients**, select **Antigravity Desktop** or **Antigravity CLI**.
-In **Connection settings**, enter the router root (including any proxy prefix,
-without `/v1`; HTTPS outside loopback). Scope a router key to the required models
-and `chat` (`POST /v1/chat/completions`). Choose a picker mode:
+Use the router root, including any proxy prefix, without `/v1`. Use HTTPS outside
+loopback. Allow `models` for discovery and `chat` for requests. A reverse proxy
+must pass `Authorization: Bearer <key>` and `X-Styx-Client` and forward SSE
+without buffering. The client header selects a compact chat catalog and grants
+no access. Use a dedicated key: subprocesses may inherit the client's environment.
+
+### Antigravity CLI
+
+In **Connect tools → Clients → Antigravity CLI**, check the URL, then paste
+**Copy snippet** into a terminal with `agy` on PATH and `STYX_API_KEY` set.
+The command configures just that invocation. Leave **Target model** empty to
+choose with `/model`, or enter an exact ID to start with `--model`.
+
+```sh
+AGY_LLM_GATEWAY_URL='https://router.example.com' \
+AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai \
+AGY_LLM_GATEWAY_HEADERS='X-Styx-Client: antigravity-cli' \
+AGY_LLM_GATEWAY_MODELS='' \
+AGY_LLM_GATEWAY_API_KEY="${STYX_API_KEY:?Set STYX_API_KEY}" \
+agy --no-server
+```
+
+To list the available models, change the last line to `agy --no-server models`.
+The empty model list clears inherited pins for this command. `--no-server`
+avoids attaching to a shared server with different settings. On managed devices,
+confirm the destination before supplying a key: administrator settings take
+precedence over the URL in the command.
+
+The CLI uses OpenAI Chat Completions, including for Claude models routed by
+StyxRouter. The [supported protocols](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway#supported-wire-protocols)
+are `openai` and `genai`. We verified discovery, model selection and a streamed
+reply with CLI 1.6.4 (Linux x64) against a simulated gateway.
+
+### Antigravity Desktop
+
+In **Connect tools → Clients → Antigravity Desktop**, choose a picker mode:
 
 - **Discover chat models at launch** also requires `models` (`GET /v1/models`).
   The client requests a compact chat catalog scoped to its key. **Target model** only
@@ -114,41 +146,20 @@ and `chat` (`POST /v1/chat/completions`). Choose a picker mode:
   Pinning controls the picker only. The router checks permissions when you send
   a message. Choose a model with streaming and tool support for agent tasks.
 
-Have the reverse proxy preserve `Authorization: Bearer <key>` and `X-Styx-Client`
-(`antigravity-desktop` or `antigravity-cli`) and forward SSE without buffering.
-The client header selects the chat catalog; it grants no access.
-
 Choose **Launcher → Download launcher**. Inspect the Linux script and verify its
 destination URL. Run it from a terminal and enter the key at the hidden prompt
 or supply `STYX_API_KEY` securely in the environment. Use a dedicated key: the
 client and subprocesses can inherit its environment. Gateway mode replaces
 Google sign-in for this invocation. Exit and launch normally to switch back.
 
-### Antigravity Desktop
-
 Quit Antigravity fully, then run `bash styx-antigravity.sh` from the download
 directory. We verified App 2.43.1 on Linux x64 against an isolated router with
 a simulated upstream, including streaming and a `read_file` round trip.
 Orchestrator appeared in the managed picker; we didn't run an Orchestrator task.
 
-### Antigravity CLI
+#### Managed devices
 
-With `agy` on your PATH, run `bash styx-agy.sh` and use `/model` to select a
-model. To list the models or select one for a session from the shell:
-
-```sh
-bash styx-agy.sh models
-bash styx-agy.sh --model 'provider/model-id'
-```
-
-The launcher uses `agy --no-server` so it doesn't attach to a shared server with
-different settings. It forwards [CLI arguments](https://antigravity.google/docs/cli/reference)
-unchanged. We verified `models` and `--model` with both discovery and pins on
-CLI 1.6.4 (Linux x64) against a simulated gateway.
-
-### Managed devices
-
-Both launchers stop if `/etc/antigravity/admin_settings.json` exists. Merge
+The Desktop launcher stops if `/etc/antigravity/admin_settings.json` exists. Merge
 **Managed JSON** into that file instead and supply `AGY_LLM_GATEWAY_API_KEY`
 in the client environment. Neither generated file
 contains a key. The per-user settings file alone didn't activate gateway mode
@@ -168,7 +179,8 @@ are rejected.
 | --- | --- | --- |
 | Claude Code | `ANTHROPIC_BASE_URL` is the router root; `ANTHROPIC_AUTH_TOKEN` supplies the gateway credential. Settings use an `env` object. | [Connect to a gateway](https://code.claude.com/docs/en/llm-gateway-connect), [gateway compatibility](https://code.claude.com/docs/en/llm-gateway-protocol) |
 | [Codex Desktop and CLI](#codex-model-discovery) | `~/.codex/config.toml`: `model_provider`, `model_providers.styx`, `base_url` ending in `/v1`, `env_key`, `wire_api = "responses"`. | [Connect to a gateway](https://developers.openai.com/codex/enterprise/connect-to-a-gateway) |
-| [Antigravity Desktop and CLI](#antigravity-gateway) | `AGY_LLM_GATEWAY_URL` is the router root; `AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai`. Set `AGY_LLM_GATEWAY_MODELS` to pin IDs or leave it unset for discovery. | [Deploy a gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway), [Connect to a gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway) |
+| [Antigravity CLI](#antigravity-cli) | One terminal command uses the router root and API key with `AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai`. Choose a model with `/model` or `--model`. | [CLI reference](https://antigravity.google/docs/cli/reference), [Connect to a gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway) |
+| [Antigravity Desktop](#antigravity-desktop) | The launcher and managed JSON use the router root with the OpenAI protocol. Discover chat models or pin exact IDs. | [Deploy a gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway) |
 | OpenCode | `opencode.json`: `provider.styx`, `@ai-sdk/openai-compatible`, `options.baseURL`, `models`, and a `styx/<model>` selection. | [Providers](https://opencode.ai/docs/providers/) |
 | Hermes Agent | `model.provider: custom`, `model.default`, `model.base_url`, `model.key_env: STYX_API_KEY`; apply dotted settings using `hermes config set`, then launch with the exported secret. | [Providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), [configuration](https://hermes-agent.nousresearch.com/docs/user-guide/configuration) |
 | Factory Droid | `~/.factory/settings.json`: `customModels` entries with `model`, `displayName`, `baseUrl`, `apiKey: "${STYX_API_KEY}"`, `provider: "generic-chat-completion-api"`; export the key, run `droid`, select via `/model`. | [Custom models / BYOK](https://docs.factory.ai/cli/byok/overview) |
