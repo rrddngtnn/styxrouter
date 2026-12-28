@@ -1,10 +1,10 @@
 import { ALL_COMBOS_ACCESS_RULE } from "../src/shared/constants/comboAccess.ts";
 import { getApiKeyMetadata, isModelAllowedForKey } from "../src/lib/db/apiKeys.ts";
 
-// Opt in from the launcher. This is a presentation hint, never an auth signal.
-export function isAntigravityGateway(request: Request): boolean {
+// Native clients opt into a compact picker. This hint never grants access.
+export function usesGatewayCatalog(request: Request): boolean {
   const client = request.headers.get("x-styx-client");
-  return client === "antigravity-desktop" || client === "antigravity-cli";
+  return client === "antigravity-desktop" || client === "antigravity-cli" || client === "claude-desktop";
 }
 
 type ListedModel = {
@@ -33,7 +33,7 @@ export function gatewayChatModels(rows: ListedModel[]) {
 
 // Mounted at GET /v1/models, after Bearer validation and endpoint policy.
 // Project after the shared key-scoped cache so other clients keep their original response.
-export async function antigravityCatalog(request: Request) {
+export async function gatewayCatalog(request: Request) {
   const { getUnifiedModelsResponse } = await import("../src/app/api/v1/models/catalog.ts");
   const { hasModelAccessRules, matchesComboAccessRule } = await import("../src/shared/utils/apiKeyPolicy.ts");
   const { extractApiKey } = await import("../src/sse/services/auth.ts");
@@ -60,7 +60,12 @@ export async function antigravityCatalog(request: Request) {
     if (scoped && !(await isModelAllowedForKey(key, row.id))) continue;
     models.push(row);
   }
-  return Response.json({ object: "list", data: models }, {
+  // Claude filters IDs itself. Preserve the exact route and never assign a
+  // Claude tier, family or context capability to another provider's model.
+  const entries = request.headers.get("x-styx-client") === "claude-desktop"
+    ? models.map(({ id, name }) => ({ id, type: "model", display_name: name || id }))
+    : models;
+  return Response.json({ object: "list", data: entries }, {
     headers: { "Cache-Control": "private, no-store", Vary: "Authorization, X-Styx-Client" },
   });
 }

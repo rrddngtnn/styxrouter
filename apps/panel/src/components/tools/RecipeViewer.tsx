@@ -54,6 +54,7 @@ export function RecipeViewer({ recipes, withKey, index, onChange, children }: {
 
 export function SnippetCard({ title, file, body, secretBody, download }: Recipe & { secretBody?: string }) {
   const tr = useTranslator();
+  const jsonFile = download?.endsWith(".json");
   const [status, setStatus] = useState<"copied" | "error" | null>(null);
   const confirmation = useConfirmation();
   const currentSecretBody = useRef(secretBody);
@@ -84,7 +85,7 @@ export function SnippetCard({ title, file, body, secretBody, download }: Recipe 
   function save() {
     if (!download) return;
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
+    link.href = URL.createObjectURL(new Blob([body], { type: jsonFile ? "application/json" : "text/plain;charset=utf-8" }));
     link.download = download;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -92,7 +93,7 @@ export function SnippetCard({ title, file, body, secretBody, download }: Recipe 
   return <section className="tools-snippet-card" aria-label={tr(title)}>
     {confirmation.dialog}
     <header className="tools-snippet-head">
-      <div className="tools-snippet-meta">{download
+      <div className="tools-snippet-meta">{download && !jsonFile
         ? <>{tr("Run on Linux:")} <code>bash {download}</code></>
         : <><FileCode2 size={16} aria-hidden="true" /><code>{file}</code></>}</div>
       <div className="row-actions">
@@ -101,7 +102,7 @@ export function SnippetCard({ title, file, body, secretBody, download }: Recipe 
           {status === "copied" ? tr("Copied") : tr("Copy snippet")}
         </button>
         {secretBody && <button type="button" className="btn-ghost" onClick={() => void copy(true)}>{tr("Copy with key")}</button>}
-        {download && <button type="button" className="btn-add" onClick={save}><Download size={15} aria-hidden="true" />{tr("Download launcher")}</button>}
+        {download && <button type="button" className="btn-add" onClick={save}><Download size={15} aria-hidden="true" />{tr(jsonFile ? "Download JSON" : "Download launcher")}</button>}
       </div>
     </header>
     {status === "error" && <div role="alert" className="bad tools-copy-status">{tr("Clipboard unavailable")}</div>}

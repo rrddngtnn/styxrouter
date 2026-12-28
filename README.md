@@ -113,6 +113,11 @@ env_key = "STYX_API_KEY"
 wire_api = "responses"
 ```
 
+**[Claude Desktop](docs/harness-connections.md#claude-desktop):** Download the
+gateway JSON from **Connect tools → Clients → Claude Desktop**. Import it in
+**Configure Third-Party Inference** and supply a router key in the app or via
+the Linux keyring. Use Claude model IDs, including the provider prefix.
+
 **Claude Code:** Use the router root without `/v1`.
 
 ```sh

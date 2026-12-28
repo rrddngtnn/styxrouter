@@ -10,6 +10,22 @@ import { modelSupportsContext1mBeta } from "../config/context1m.ts";
 
 export const ANTHROPIC_VERSION_HEADER = "2023-06-01";
 
+// These are negotiated by Messages clients, not defaults. Some relays have no
+// base beta header; others replace it during request preparation.
+export const TOOL_REVIEW_BETA = "dangerous-tool-use-2026-09-03";
+const NATIVE_MESSAGES_BETAS = Object.freeze([
+  TOOL_REVIEW_BETA,
+  "per-turn-control-2026-07-01",
+  "tool-search-tool-2025-10-19",
+]);
+
+export function mergeNativeMessagesBetas(headers: Record<string, string>, requested: string): void {
+  normalizeAnthropicHeaderVariants(headers);
+  const key = Object.keys(headers).find(k => k.toLowerCase() === "anthropic-beta") ?? "anthropic-beta";
+  const merged = mergeClientAnthropicBeta(headers[key] ?? "", requested, NATIVE_MESSAGES_BETAS);
+  if (merged) headers[key] = merged;
+}
+
 const ANTHROPIC_BETA_BASE = Object.freeze([
   "claude-code-20250219",
   "oauth-2025-04-20",

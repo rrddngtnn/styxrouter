@@ -1,13 +1,7 @@
-import { normalizeRouterBase, shellQuote } from "./clientConfig.ts";
+import { gatewayRoot, pinnedModels, shellQuote, type DesktopPicker } from "./clientConfig.ts";
 import type { CatalogOption } from "../components/ModelPicker.tsx";
 
-export type DesktopPicker = { mode: "discover" } | { mode: "pin"; additional: string };
 const desktopLauncher = "styx-antigravity.sh";
-
-export function isChatModel(row: CatalogOption): boolean {
-  return (!row.type || row.type === "chat") && (!row.supported_endpoints?.length ||
-    row.supported_endpoints.some(e => e === "chat" || e === "responses"));
-}
 
 function modelEntry(modelId: string) {
   // Only assign a vendor where the route identifies it. In particular, a
@@ -19,20 +13,10 @@ function modelEntry(modelId: string) {
   return { modelId, provider };
 }
 
-function gatewayRoot(base: string) {
-  const root = normalizeRouterBase(base);
-  const url = new URL(root);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" &&
-      (url.hostname === "localhost" || url.hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(url.hostname)))) {
-    throw new Error("Antigravity requires HTTPS outside loopback.");
-  }
-  return root;
-}
-
 // Scope the provider to this invocation. A shared server can retain a different
 // gateway, and inherited model pins would suppress the key's model catalog.
 export function cliSnippet(base: string, key: string, model: string) {
-  const root = gatewayRoot(base);
+  const root = gatewayRoot(base, "Antigravity");
   const target = model.trim();
   const credential = key && key !== "YOUR_STYX_KEY" ? shellQuote(key) : '"${STYX_API_KEY:?Set STYX_API_KEY}"';
   return {
@@ -50,20 +34,9 @@ export function cliSnippet(base: string, key: string, model: string) {
 }
 
 export function desktopSnippets(base: string, model: string, picker: DesktopPicker, catalog: CatalogOption[] = []) {
-  const root = gatewayRoot(base);
+  const root = gatewayRoot(base, "Antigravity");
   const client = "antigravity-desktop";
-  const ids = picker.mode === "pin"
-    ? [...new Set([model.trim(), ...picker.additional.split(/\r?\n/).map(s => s.trim()).filter(Boolean)])]
-    : [];
-  if (ids.some(id => !id || /[,\x00-\x1f\x7f]/.test(id))) {
-    throw new Error("Use one model ID per line, without commas or control characters.");
-  }
-  // The panel catalog is advisory: manual IDs can belong to another router.
-  if (ids.length && catalog.length) {
-    const known = new Set(catalog.map(row => row.id));
-    const chat = new Set(catalog.filter(isChatModel).map(row => row.id));
-    if (ids.some(id => known.has(id) && !chat.has(id))) throw new Error("Select a chat model for Antigravity.");
-  }
+  const ids = pinnedModels(model, picker, catalog, "Antigravity");
   // Environment settings affect only this invocation. Admin policy wins over
   // them, so never send a Styx key through an existing machine-wide profile.
   const launch = [

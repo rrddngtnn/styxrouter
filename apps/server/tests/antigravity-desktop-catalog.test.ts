@@ -1,7 +1,7 @@
 import "./helpers/test-secrets";
 import { expect, test } from "bun:test";
 import { SignJWT } from "jose";
-import { gatewayChatModels } from "../server/antigravityGateway";
+import { gatewayChatModels } from "../server/gatewayCatalog";
 import { createApiKey, updateApiKeyPermissions } from "../src/lib/db/apiKeys";
 import { createProviderConnection } from "../src/lib/db/providers";
 import { createCombo } from "../src/lib/db/combos";
@@ -10,6 +10,7 @@ import server from "../server/styx";
 
 const client = { "X-Styx-Client": "antigravity-desktop" };
 const cli = { "X-Styx-Client": "antigravity-cli" };
+const claude = { "X-Styx-Client": "claude-desktop" };
 const get = (headers: Record<string, string>, query = "", method = "GET") =>
   server.fetch(new Request(`http://localhost/v1/models${query}`, { headers, method }));
 
@@ -22,13 +23,14 @@ test("desktop projection keeps exact IDs, never imports specialty models or arbi
   expect(rows[0]).not.toHaveProperty("extra");
 });
 
-test("AGY requires a client key even with an admin cookie and honors models endpoint permissions", async () => {
+test("gateway pickers require a client key even with an admin cookie and honor models endpoint permissions", async () => {
   const token = await new SignJWT({ authenticated: true }).setProtectedHeader({ alg: "HS256" })
     .setExpirationTime("1h").sign(new TextEncoder().encode(process.env.JWT_SECRET));
   const cookie = `auth_token=${token}`;
   expect((await get({ cookie })).status).toBe(200);
   expect((await get({ cookie, ...client })).status).toBe(401);
   expect((await get({ cookie, ...cli })).status).toBe(401);
+  expect((await get({ cookie, ...claude })).status).toBe(401);
   expect((await get({ ...client, authorization: "Bearer bogus" })).status).toBe(401);
   const key = await createApiKey("chat only", "fixture");
   expect((await get({ ...client, "x-api-key": key.key, cookie })).status).toBe(401);
@@ -36,12 +38,13 @@ test("AGY requires a client key even with an admin cookie and honors models endp
   for (const method of ["GET", "HEAD"]) {
     expect((await get({ ...client, authorization: `Bearer ${key.key}` }, "", method)).status).toBe(403);
     expect((await get({ ...cli, authorization: `Bearer ${key.key}` }, "", method)).status).toBe(403);
+    expect((await get({ ...claude, authorization: `Bearer ${key.key}` }, "", method)).status).toBe(403);
   }
 });
 
 test("compact discovery and ordinary clients share no projected response across keys or permission changes", async () => {
   const account = await createProviderConnection({ provider: "inferway", authType: "apikey", name: "AGY", apiKey: "fixture-only" });
-  const a = "vendor/Exact.Model", b = "vendor/Other";
+  const a = "vendor/Org/claude-sonnet-4-6", b = "vendor/Other";
   await replaceSyncedAvailableModelsForConnection("inferway", String(account.id), [a, b].map(id => ({ id, name: id })));
   const first = await createApiKey("A", "fixture"), second = await createApiKey("B", "fixture");
   const allow = (keyId: string, name: string) => updateApiKeyPermissions(keyId, { modelAccessMode: "restricted", allowedModels: [`inferway/${name}`] });
@@ -59,6 +62,12 @@ test("compact discovery and ordinary clients share no projected response across 
     const terminal = await get({ ...headers, ...cli });
     expect(terminal.headers.get("cache-control")).toContain("no-store");
     expect((await terminal.json()).data.map(row => row.id)).toEqual([`inferway/${expected}`]);
+    const desktop = await get({ ...headers, ...claude }, "?configuredOnly=false&prefix=dual");
+    expect(desktop.headers.get("cache-control")).toContain("no-store");
+    expect(desktop.headers.get("vary")).toContain("X-Styx-Client");
+    expect((await desktop.json()).data).toEqual([
+      { id: `inferway/${expected}`, type: "model", display_name: expect.any(String) },
+    ]);
     expect(JSON.stringify(result)).not.toContain(key);
     const original = await (await get(headers, "?configuredOnly=true&prefix=canonical&effort=compact")).json();
     expect(original.data.find(row => row.id === `inferway/${expected}`)?.type).toBe("chat");
@@ -84,4 +93,6 @@ test("desktop hides denied public IDs and combos, even when their underlying mod
   expect(ids).toContain("inferhub/Visible");
   expect(ids).not.toContain("Private");
   expect(ids).not.toContain("inferhub/Hidden");
+  const forClaude = await get({ ...claude, authorization: `Bearer ${key.key}` });
+  expect((await forClaude.json()).data.map(row => row.id)).toEqual(ids);
 }, 20_000);

@@ -61,6 +61,7 @@ test("harness schemas follow current official contracts without conflating unrel
 test("tools catalog includes Claude Code, Codex, OpenCode, Aider, IDE, Python SDK and cURL with attached file headers", () => {
   expect(TOOLS.map((t) => t.id)).toEqual([
     "claude-code",
+    "claude-desktop",
     "codex",
     "codex-desktop",
     "antigravity-desktop",

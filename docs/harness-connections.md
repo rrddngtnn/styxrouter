@@ -18,9 +18,9 @@ files rather than replacing them.
 **Copy snippet** uses a placeholder wherever the example needs a key. If you
 enter a key, **Copy with key** asks for confirmation and appears only where the
 example can include it. **Test connection** asks before sending a real request
-that may incur charges. It uses `/v1/responses` for both Codex clients and
-`/v1/chat/completions` otherwise. Test streaming and tool calls separately in
-your client.
+that may incur charges. It uses `/v1/messages` for Claude Desktop and Claude
+Code, `/v1/responses` for both Codex clients and `/v1/chat/completions` for
+other clients. Test streaming and tool calls separately in your client.
 
 Use **Network** to prepare a tunnel or proxy example and apply its URL to the
 client. **API reference** lets you search by client or endpoint, expand a row
@@ -49,6 +49,82 @@ curl --fail http://127.0.0.1:20128/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"provider/model-id","messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":32,"stream":false}'
 ```
+
+## Claude Desktop
+
+Use [Claude Desktop on 3P](https://claude.com/docs/third-party/claude-desktop/gateway)
+with StyxRouter as the **Gateway**. The app uses the Anthropic Messages API.
+Its profile is separate from Claude Code's `~/.claude/settings.json` and from
+the Desktop MCP configuration. No additional launcher is required.
+
+1. In **Connect tools → Clients → Claude Desktop**, check the router root,
+   including any proxy prefix but without `/v1`. Use HTTPS outside loopback.
+   Give the client key `chat` for `/v1/messages` and `models` for discovery.
+2. Choose discovery or pin exact Claude IDs. Choose a credential source below
+   and **Download JSON**. The panel key field is for **Test connection** only;
+   the download and the ordinary clipboard never include that key.
+3. On the sign-in screen in Claude Desktop, choose **Help → Troubleshooting →
+   Enable Developer Mode**, then **Developer → Configure Third-Party Inference**.
+   In the configuration picker, choose **Import configuration…** and select
+   `styx-claude-desktop.json`. Check the destination before supplying a key.
+   If the form is managed, ask your administrator to update the profile.
+4. With **Static API key**, replace `YOUR_STYX_KEY` in the app's **Gateway API
+   key** field. Keep **Bearer** selected. Apply changes, restart and continue
+   with the gateway. Continuing can send a real test message to the provider.
+   Treat a profile exported *from Claude* as a secret; it can contain the key.
+
+### Linux keyring
+
+Instead of a static key, select **Linux keyring** on a machine with an unlocked
+Secret Service keyring and `/usr/bin/secret-tool` (`libsecret-tools` on Debian
+and Ubuntu). Run the **Store key** command from the panel in a terminal and enter
+the key at the hidden prompt. Then import the **Gateway JSON** and relaunch.
+Claude runs `secret-tool lookup` as its [credential helper](https://claude.com/docs/third-party/claude-desktop/credential-helper).
+The attributes include the normalized router URL, so separate proxy prefixes
+can use different keys. Running **Store key** again updates that entry. To
+rotate the key, update it in the keyring and fully restart Claude. To remove
+the entry, use your system keyring manager. The app can also request the
+optional `/api/oauth/usage` endpoint; StyxRouter does not provide this usage view.
+
+### Desktop model selection
+
+- **Discover Claude models at launch**: the app loads `GET /v1/models` with
+  the client key and filters the result for Claude IDs. The target field only
+  selects the panel test model. Forward `Authorization`, `X-Styx-Client`,
+  `anthropic-version` and `anthropic-beta` through your reverse proxy and
+  stream SSE without buffering.
+  `X-Styx-Client: claude-desktop` selects a compact catalog with exact IDs and
+  display names. It grants no access. The panel's suggestions use the panel
+  catalog and do not establish what a particular key can call.
+- **Pin the target model and optional alternatives**: set the default first and
+  enter additional exact IDs, one per line. For example, `vendor/Org/claude-sonnet-4-6`
+  is a nested route. Use IDs your router serves. The list replaces discovery.
+  The app can use a different model for its connection check.
+
+We tested Claude Desktop 20.3155.2 on Linux x64 with disposable profiles and
+synthetic keys. The app discovered a key-scoped route from StyxRouter and
+completed its Messages check against a simulated upstream. Pinned lists and
+keyring lookup also worked with a local test gateway. The app removed GPT and
+Gemini IDs even from explicit lists. Opaque aliases could pass a connection
+check yet leave the picker empty. The panel suggests Claude routes and does
+not rename other models.
+
+### Tool review and privacy
+
+Use a trusted native Messages route for [provider tool reviews](https://claude.com/docs/third-party/claude-desktop/gateway-auto-mode).
+Desktop can send `safeguards` even in Manual mode. The field can include
+workspace paths, usernames, Git state and permission rules. StyxRouter redacts
+review fields in structured log copies. Check how your proxy and provider log
+requests, too.
+
+On the native Anthropic API path, the router forwards negotiated review and
+per-turn betas and preserves the provider's `safeguard_results` and tool IDs
+in JSON and SSE. Desktop requests skip response replay and the legacy
+classifier shortcut. If a review needs protocol translation or conflicts with
+a web tool interception rule, the router returns HTTP 400. A successful
+connection check does not verify Cowork, Auto mode or
+provider support for reviews. Test those [requirements](https://claude.com/docs/third-party/claude-desktop/gateway-requirements)
+with each intended upstream.
 
 ## Codex model discovery
 
@@ -177,6 +253,7 @@ are rejected.
 
 | Client | Generated contract | Official reference |
 | --- | --- | --- |
+| [Claude Desktop](#claude-desktop) | Import the 3P gateway profile, then use a static key or the Linux keyring. Select discovery or pin full Claude IDs. | [Import configuration](https://claude.com/docs/third-party/claude-desktop/in-app-configuration), [Model picker](https://claude.com/docs/third-party/claude-desktop/models) |
 | Claude Code | `ANTHROPIC_BASE_URL` is the router root; `ANTHROPIC_AUTH_TOKEN` supplies the gateway credential. Settings use an `env` object. | [Connect to a gateway](https://code.claude.com/docs/en/llm-gateway-connect), [gateway compatibility](https://code.claude.com/docs/en/llm-gateway-protocol) |
 | [Codex Desktop and CLI](#codex-model-discovery) | `~/.codex/config.toml`: `model_provider`, `model_providers.styx`, `base_url` ending in `/v1`, `env_key`, `wire_api = "responses"`. | [Connect to a gateway](https://developers.openai.com/codex/enterprise/connect-to-a-gateway) |
 | [Antigravity CLI](#antigravity-cli) | One terminal command uses the router root and API key with `AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai`. Choose a model with `/model` or `--model`. | [CLI reference](https://antigravity.google/docs/cli/reference), [Connect to a gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway) |

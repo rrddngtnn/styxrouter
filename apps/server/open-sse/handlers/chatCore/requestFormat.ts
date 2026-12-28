@@ -16,6 +16,8 @@ import {
   shouldUseNativeXaiResponsesPassthrough,
 } from "./passthroughHelpers.ts";
 import { FORMATS } from "../../translator/formats.ts";
+import { TOOL_REVIEW_BETA } from "../../config/anthropicHeaders.ts";
+import { getHeaderValueCaseInsensitive } from "./headers.ts";
 
 /** True when the request originates from a Copilot client (matched by user-agent or any header). */
 function isCopilotClient(
@@ -88,6 +90,15 @@ export function resolveChatCoreRequestFormat(opts: {
   const { clientRawRequest, body, provider, userAgent } = opts;
   const endpointPath = String(clientRawRequest?.endpoint || "");
   const sourceFormat = detectFormatFromEndpoint(body, endpointPath);
+  const messages = sourceFormat === FORMATS.CLAUDE;
+  const messagesBeta = messages ? getHeaderValueCaseInsensitive(clientRawRequest?.headers, "anthropic-beta") : null;
+  const hasSafeguards = messages && typeof body === "object" && body !== null && Object.hasOwn(body, "safeguards");
+  const reviewRequested = hasSafeguards ||
+    messagesBeta?.split(",").some(token => token.trim().toLowerCase() === TOOL_REVIEW_BETA) === true;
+  // Reviews are session-specific. Desktop's separate classifier turns may
+  // carry neither the beta nor the field, so also honor its client hint.
+  const requireFreshMessages = reviewRequested || (messages &&
+    getHeaderValueCaseInsensitive(clientRawRequest?.headers, "x-styx-client") === "claude-desktop");
   const isResponsesEndpoint =
     /\/responses(?=\/|$)/i.test(endpointPath) || /^responses(?=\/|$)/i.test(endpointPath);
   const nativeCodexPassthrough = shouldUseNativeCodexPassthrough({
@@ -113,6 +124,10 @@ export function resolveChatCoreRequestFormat(opts: {
   return {
     endpointPath,
     sourceFormat,
+    messagesBeta,
+    hasSafeguards,
+    reviewRequested,
+    requireFreshMessages,
     isResponsesEndpoint,
     nativeCodexPassthrough,
     nativeXaiResponsesPassthrough,

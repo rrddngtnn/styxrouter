@@ -311,6 +311,7 @@ export function buildClaudeCodeCompatibleRequest({
     max_tokens: maxTokens,
     thinking,
     output_config: outputConfig,
+    ...(claudeBody?.safeguards !== undefined ? { safeguards: claudeBody.safeguards } : {}),
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     ...(stream ? { stream: true } : {}),
   };
