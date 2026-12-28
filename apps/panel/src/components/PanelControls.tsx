@@ -1,4 +1,5 @@
-import type { ReactNode, ComponentPropsWithoutRef } from "react";
+import type { ReactNode } from "react";
+import { PanelSelect, type PanelSelectProps } from "./PanelSelect.tsx";
 import { RefreshCw } from "lucide-react";
 import { useTranslator } from "../lib/useTranslator.ts";
 
@@ -28,28 +29,27 @@ export function SectionHeading({ title, description, actions }: {
   </div>;
 }
 
-/** Keep the native menu, arrow keys and option values, including opaque server identifiers. */
-export function FilterSelect({ label, allLabel, allValue = "all", count, children, ...props }:
-  Omit<ComponentPropsWithoutRef<"select">, "className" | "aria-label"> & {
+export function FilterSelect({ allLabel, allValue = "all", count, options, ...props }:
+  Omit<PanelSelectProps, "className"> & {
     label: string; allLabel?: string; allValue?: string; count?: number;
   }) {
-  return <select {...props} aria-label={label} className="filter-select">
-    {allLabel && <option value={allValue}>{count == null ? allLabel : `${allLabel} (${count})`}</option>}
-    {children}
-  </select>;
+  const all = allLabel && { value: allValue, label: count == null ? allLabel : `${allLabel} (${count})` };
+  return <PanelSelect {...props} className="filter-select" options={all ? [all, ...options] : options} />;
 }
 
 /** Keep a selected value visible even when a bounded feed evicts its last matching row. */
-export function CountedFilter({ label, allLabel, values, value, onChange }: {
-  label: string; allLabel: string; values: string[]; value: string; onChange: (value: string) => void;
-}) {
+export function countedChoices(values: string[], value: string) {
   const counts = new Map<string, number>();
   for (const key of values) if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   if (value !== "all" && !counts.has(value)) counts.set(value, 0);
+  return [...counts.keys()].sort().map(key => ({ value: key, label: `${key} (${counts.get(key)})` }));
+}
+
+export function CountedFilter({ label, allLabel, values, value, onChange }: {
+  label: string; allLabel: string; values: string[]; value: string; onChange: (value: string) => void;
+}) {
   return <FilterSelect label={label} allLabel={allLabel} count={values.length} value={value}
-    onChange={event => onChange(event.target.value)}>
-    {[...counts.keys()].sort().map(key => <option key={key} value={key}>{key} ({counts.get(key)})</option>)}
-  </FilterSelect>;
+    onValueChange={onChange} options={countedChoices(values, value)} />;
 }
 
 export function MoveButtons({ index, count, onMove, disabled, step = false }: {

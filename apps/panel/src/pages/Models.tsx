@@ -9,6 +9,7 @@ import { EmptyState, LoadingState } from "../components/PageStates.tsx";
 import { TableScroll } from "../components/TableScroll.tsx";
 import { Pagination } from "../components/Pagination.tsx";
 import { FilterSelect } from "../components/PanelControls.tsx";
+import { PanelSelect } from "../components/PanelSelect.tsx";
 import { ModelName } from "../components/ModelName.tsx";
 import { compareModelNames, effortRange, withoutProvider } from "../lib/model-names.ts";
 import { ModelDefaultsPanel } from "../components/settings/RoutingPoliciesPanel.tsx";
@@ -236,19 +237,18 @@ export function ModelEditor({
       {capabilities.map(([key, label]) => (
         <label key={key}>
           {tr(label)}
-          <select
+          <PanelSelect
             value={values[key] === null ? "auto" : String(values[key])}
-            onChange={(event) =>
+            onValueChange={(value) =>
               setValues((previous) => ({
                 ...previous,
-                [key]: event.target.value === "auto" ? null : event.target.value === "true",
+                [key]: value === "auto" ? null : value === "true",
               }))
             }
-          >
-            <option value="auto">{tr("Automatic")} ({model[key] ? tr("enabled") : tr("disabled")})</option>
-            <option value="true">{tr("Enabled")}</option>
-            <option value="false">{tr("Disabled")}</option>
-          </select>
+            options={[
+              { value: "auto", label: `${tr("Automatic")} (${model[key] ? tr("enabled") : tr("disabled")})` },
+              { value: "true", label: tr("Enabled") }, { value: "false", label: tr("Disabled") },
+            ]} />
         </label>
       ))}
       </fieldset>
@@ -454,23 +454,16 @@ export function Models() {
         <FilterSelect
           label={tr("Filter by provider")} allLabel={tr("All providers")} count={matchingGroups.length}
           value={providerFilter}
-          onChange={(e) => {
-            setProviderFilter(e.target.value);
+          onValueChange={(value) => {
+            setProviderFilter(value);
             setPage(1);
           }}
-        >
-          {providers.map((p) => (
-            <option key={p} value={p}>
-              {providerNames[p] || p} ({providerCounts.get(p) ?? 0})
-            </option>
-          ))}
-        </FilterSelect>
-        <FilterSelect label={tr("Filter by type")} allLabel={tr("All types")} value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
-          {types.map((t) => <option key={t} value={t}>{t}</option>)}
-        </FilterSelect>
-        <FilterSelect label={tr("Filter by capability")} allLabel={tr("All capabilities")} value={capabilityFilter} onChange={(e) => { setCapabilityFilter(e.target.value); setPage(1); }}>
-          {capabilities.map(([, label]) => <option key={label} value={label}>{tr(label)}</option>)}
-        </FilterSelect>
+          options={providers.map(p => ({ value: p, label: `${providerNames[p] || p} (${providerCounts.get(p) ?? 0})` }))} />
+        <FilterSelect label={tr("Filter by type")} allLabel={tr("All types")} value={typeFilter} options={types}
+          onValueChange={value => { setTypeFilter(value); setPage(1); }} />
+        <FilterSelect label={tr("Filter by capability")} allLabel={tr("All capabilities")} value={capabilityFilter}
+          onValueChange={value => { setCapabilityFilter(value); setPage(1); }}
+          options={capabilities.map(([, label]) => ({ value: label, label: tr(label) }))} />
         <span className="muted" style={{ marginLeft: "auto" }}>
           {groups.length} {tr(groups.length === 1 ? "model" : "models")}
         </span>

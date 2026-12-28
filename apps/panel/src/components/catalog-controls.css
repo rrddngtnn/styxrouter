@@ -11,6 +11,26 @@
 .panel-model-picker input { width: 100%; min-width: 0; box-sizing: border-box; }
 .panel-model-picker label { font-size: 14px; }
 .panel-model-picker small { font-size: 14px; line-height: 1.5; }
+.model-picker-field { position: relative; min-width: 0; }
+.panel-model-picker .model-picker-field input[type="text"] { padding-inline-end: 34px; }
+.model-picker-field svg { position: absolute; top: 50%; inset-inline-end: 11px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
+.radix-themes.panel-menu.model-suggestions {
+  width: min(var(--radix-popover-trigger-width), var(--radix-popover-content-available-width));
+  min-width: 0;
+  max-height: min(20rem, var(--radix-popover-content-available-height));
+  padding: var(--base-menu-content-padding);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--base-menu-content-padding);
+}
+.model-suggestions .panel-menu-option {
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  user-select: none;
+}
+.model-suggestions .model-name { min-width: 0; margin: 0; }
+.model-suggestions [aria-selected="false"] .model-name code { color: var(--muted); }
 .panel-provider-search { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin: 16px 0 20px; }
 .panel-provider-search label { display: grid; gap: 5px; flex: 1; max-width: 420px; font-size: 14px; font-weight: 500; color: var(--fg-secondary); }
 .panel-provider-search input, .panel-model-picker input {

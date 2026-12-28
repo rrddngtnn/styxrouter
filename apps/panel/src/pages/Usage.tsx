@@ -146,9 +146,11 @@ export function Usage() {
           <p className="muted" style={{ margin: 0 }}>{tr("Request volume, token consumption, latency, and estimated cost across providers, models, and client keys.")}</p>
         </div>
         <div className="toolbar" style={{ marginBottom: 0 }}>
-          <label>{tr("Provider")}{" "}<FilterSelect label={tr("Provider")} allLabel={tr("All providers")} allValue="" value={provider} onChange={(event) => setProvider(event.target.value)}>
-            {(allProviders.data?.byProvider ?? []).map((p) => { const pid = p.providerId ?? p.provider; return <option key={pid} value={pid}>{label(pid)}</option>; })}
-          </FilterSelect></label>
+          <label>{tr("Provider")}{" "}<FilterSelect label={tr("Provider")} allLabel={tr("All providers")} allValue="" value={provider} onValueChange={setProvider}
+            options={(allProviders.data?.byProvider ?? []).map(p => {
+              const pid = p.providerId ?? p.provider;
+              return { value: pid, label: label(pid) };
+            })} /></label>
           <div className="seg" role="group" aria-label={tr("Range")}>
             {RANGES.map((r) => (
               <button key={r} type="button" className={r === range ? "seg-on" : ""} onClick={() => setRange(r)}>

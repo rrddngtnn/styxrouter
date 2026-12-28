@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { startTestServer } from "./helpers/start-test-server";
 import { stopTestProcess } from "./helpers/stop-test-process";
+import { selectChoice } from "../../panel/tests/panel-select.browser.mjs";
 
 // Exercise the production panel against the real admin routes, with outbound fetch fenced.
 test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel: account order, inheritance, filtered trace and policy reloads", async () => {
@@ -93,8 +94,8 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     await dialog.getByRole("spinbutton").fill("3");
     await dialog.getByRole("button", { name: "Save changes" }).click();
     await rows.last().filter({ hasText: "Delta" }).waitFor();
-    const strategy = page.locator(".account-strategy select");
-    await strategy.selectOption("round-robin");
+    const strategy = page.locator(".account-strategy").getByRole("combobox");
+    await selectChoice(strategy, "round-robin");
     await page.getByLabel("Sticky limit", { exact: true }).fill("7");
     await button("Save strategy").click();
     await page.locator(".account-strategy small").filter({ hasText: "Provider override" }).waitFor();
@@ -147,7 +148,8 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
     await goto("models");
     await page.getByRole("tab", { name: "Thinking & Modality Defaults" }).click();
     await page.getByLabel("Override Codex speed (Fast mode)").check();
-    await page.getByRole("combobox", { name: "Codex speed", exact: true }).selectOption({ label: "Fast" });
+    await page.getByRole("combobox", { name: "Codex speed", exact: true }).click();
+    await page.getByRole("option", { name: "Fast", exact: true }).click();
     reread = settled();
     await button("Save AI & modality defaults").click();
     await reread;
@@ -159,7 +161,7 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
       evictReason = false;
       await goto(`providers/${provider}?tab=custom`);
       await rows.nth(2).waitFor();
-      expect(await strategy.inputValue()).toBe("");
+      expect(await strategy.getAttribute("data-value")).toBe("");
       await button(id ? "Atur prioritas untuk Alpha" : "Set priority for Alpha").click();
       expect(await dialog.getByRole("spinbutton").inputValue()).toBe("1");
       await noOverflow();
@@ -169,17 +171,17 @@ test.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.CHROMIUM_PATH)("panel
       await goto("routing");
       await page.getByRole("tab", { name: id ? "Jejak keputusan" : "Decision Trace" }).click();
       const filter = page.getByLabel(id ? "Filter jejak menurut alasan" : "Filter trace by reason");
-      await filter.getByRole("option", { name: id ? "Semua alasan (1000)" : "All reasons (1000)" }).waitFor({ state: "attached" });
+      await filter.filter({hasText: id ? "Semua alasan (1000)" : "All reasons (1000)"}).waitFor();
       expect(await filter.evaluate(el => getComputedStyle(el).borderRadius)).toBe("6px");
-      await filter.selectOption("quotaPolicy");
+      await selectChoice(filter, "quotaPolicy");
       await page.locator(".settings-card tbody tr").nth(1).waitFor();
       expect(await page.locator(".settings-card tbody tr").count()).toBe(2);
       evictReason = true;
       await button(id ? "Muat ulang" : "Refresh").click();
-      await filter.getByRole("option", { name: "quotaPolicy (0)" }).waitFor({ state: "attached" });
-      expect(await filter.inputValue()).toBe("quotaPolicy");
+      await filter.filter({hasText: "quotaPolicy (0)"}).waitFor();
+      expect(await filter.getAttribute("data-value")).toBe("quotaPolicy");
       expect(await page.locator(".settings-card tbody tr").count()).toBe(0);
-      await filter.selectOption("all");
+      await selectChoice(filter, "all");
       await page.locator(".settings-card tbody tr").nth(99).waitFor();
       expect(await page.locator(".settings-card tbody tr").count()).toBe(100);
       await noOverflow();

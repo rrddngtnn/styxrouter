@@ -7,6 +7,7 @@ import { quotaResetLabel } from "../lib/quota-reset-label";
 import { nextTabIndex } from "../lib/tab-navigation";
 import { ReadFreshness } from "../components/OperationalUI";
 import { ReloadButton } from "../components/PanelControls.tsx";
+import { PanelSelect } from "../components/PanelSelect.tsx";
 import { usePreferences } from "../lib/preferences.tsx";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, UNSAFE_DataRouterContext, useBlocker, useSearchParams } from "react-router-dom";
@@ -595,11 +596,13 @@ export function QuotaPoolsSection({ active, onCount, onDirty }: { active: boolea
     {inventoryStatus === "ok" && !accounts.length && <p>{tr("No accounts connected.")} <Link to="/providers">{tr("Providers")}</Link></p>}
     <form onSubmit={createPoolNow} className="stack-form quota-pool-form">
       <label>{tr("Pool name")}<input type="text" aria-label={tr("Pool name")} placeholder={tr("Pool name (e.g. team-alpha)")} value={poolName} onChange={e => setPoolName(e.target.value)} disabled={busy} /></label>
-      <label>{tr("Primary account")}<select aria-label={tr("Primary account")} value={connId} onChange={e => setConnId(e.target.value)} disabled={busy || inventoryStatus !== "ok" || !accounts.length}>
-        <option value="">{tr("Choose an account")}</option>
-        {connId && !accounts.some(c => c.id === connId) && <option value={connId} disabled>{tr("Selected account unavailable")}</option>}
-        {accounts.map(c => <option key={c.id} value={c.id} disabled={c.isActive === false}>{c.name || c.id} ({c.provider}){c.isActive === false ? ` · ${tr("Disabled")}` : ""}</option>)}
-      </select></label>
+      <label>{tr("Primary account")}<PanelSelect label={tr("Primary account")} value={connId} onValueChange={setConnId}
+        disabled={busy || inventoryStatus !== "ok" || !accounts.length} options={[
+          { value: "", label: tr("Choose an account") },
+          ...(connId && !accounts.some(c => c.id === connId) ? [{ value: connId, label: tr("Selected account unavailable"), disabled: true }] : []),
+          ...accounts.map(c => ({ value: c.id, disabled: c.isActive === false,
+            label: `${c.name || c.id} (${c.provider})${c.isActive === false ? ` · ${tr("Disabled")}` : ""}` })),
+        ]} /></label>
       <div className="row-actions"><button type="submit" className="btn-add" disabled={busy || unresolvedCreate || inventoryStatus !== "ok" || !poolName.trim() || !poolTarget(accounts, connId)}>{tr("Create pool")}</button></div>
     </form>
     {(notice || unresolvedCreate) && <p role="status">{tr(notice ?? "Pool creation was not confirmed. Draft preserved; do not submit again.")}</p>}

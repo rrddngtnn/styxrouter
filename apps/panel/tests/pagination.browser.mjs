@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { selectChoice } from './panel-select.browser.mjs';
 import assert from 'node:assert/strict';
 
 // Start NODE_ENV=development npm run dev -- --host 127.0.0.1 --port 5186.
@@ -53,7 +54,7 @@ test('quota numbered pagination supports navigation, size, jump, resets and data
   await nav.getByLabel('Go to page', { exact: true }).fill('99');
   await nav.getByRole('button', { name: 'Go', exact: true }).click();
   assert.equal(await current().innerText(), '4');
-  await nav.getByLabel('Items per page').selectOption('16');
+  await selectChoice(nav.getByRole('combobox',{name:'Items per page'}),'16');
   await nav.getByText('1–16 of 64 accounts', { exact: true }).waitFor();
   assert.equal(await page.locator('.quota-account').count(), 16);
   await nav.getByRole('button', { name: 'Go to page 4', exact: true }).click();
@@ -70,7 +71,7 @@ test('quota numbered pagination supports navigation, size, jump, resets and data
   await providerButton('claude').click();
   await nav.getByText('Page 1 of 1', { exact: true }).waitFor();
   await providerButton('codex').click();
-  await nav.getByLabel('Items per page').selectOption('8');
+  await selectChoice(nav.getByRole('combobox',{name:'Items per page'}),'8');
   await nav.getByText('Page 1 of 8', { exact: true }).waitFor();
   assert.equal(await nav.evaluate(el => el.scrollWidth <= el.clientWidth), true, 'pagination fits 320px');
   assert.deepEqual(errors, []);

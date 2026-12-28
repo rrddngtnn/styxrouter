@@ -1,3 +1,4 @@
+import { selectChoice } from './panel-select.browser.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
@@ -102,7 +103,7 @@ try {
  await page.goto(`${origin}/panel/providers/openai?auth=apikey`);
  if(width<=860)await page.getByRole('button',{name:account.name,exact:true}).click();
  await page.getByRole('button',{name:language==='id'?'Uji Model':'Test Model',exact:true}).click();
- const dialog=page.getByRole('dialog');await dialog.getByLabel('Model',{exact:true}).selectOption('fixture-model');assert.equal(writes.length,0);
+ const dialog=page.getByRole('dialog');await selectChoice(dialog.getByLabel('Model',{exact:true}),'fixture-model');assert.equal(writes.length,0);
  await dialog.getByRole('button',{name:language==='id'?'Jalankan inferensi':'Run inference',exact:true}).click();await dialog.getByText('Synthetic completion — not live provider evidence',{exact:true}).waitFor();
  assert.equal(writes.length,1);await page.keyboard.press('Escape');
  await context.route('**/api/auth/status',r=>r.fulfill({json:{authenticated:false}}));

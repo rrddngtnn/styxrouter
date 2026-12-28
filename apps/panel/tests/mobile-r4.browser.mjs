@@ -1,3 +1,4 @@
+import { selectChoice } from './panel-select.browser.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {known,account} from './redesign-api.fixture.mjs';
@@ -19,7 +20,7 @@ await p.getByRole('button',{name:'Select',exact:true}).click();await p.getByRole
 await p.getByRole('button',{name:'Cancel selection',exact:true}).click();
 await p.getByRole('button',{name:account.name,exact:true}).click();await p.getByRole('heading',{name:account.name,exact:true}).waitFor();assert.ok(new URL(p.url()).searchParams.has('inspect'));
 assert.ok(await p.getByText(account.id,{exact:true}).isVisible());assert.equal(writes.length,0);
-await p.getByRole('button',{name:'Test Model',exact:true}).click();let d=p.getByRole('dialog');await d.getByLabel('Model',{exact:true}).selectOption('fixture-model');assert.equal(writes.length,0);await d.getByRole('button',{name:'Run inference',exact:true}).click();await d.getByText('Synthetic r4 completion',{exact:true}).waitFor();assert.equal(writes.length,1);await p.keyboard.press('Escape');
+await p.getByRole('button',{name:'Test Model',exact:true}).click();let d=p.getByRole('dialog');await selectChoice(d.getByLabel('Model',{exact:true}),'fixture-model');assert.equal(writes.length,0);await d.getByRole('button',{name:'Run inference',exact:true}).click();await d.getByText('Synthetic r4 completion',{exact:true}).waitFor();assert.equal(writes.length,1);await p.keyboard.press('Escape');
 await p.locator("[data-sonner-toast]").waitFor({state:"hidden",timeout:10000});await p.evaluate(()=>window.scrollTo(0,0));
 await p.screenshot({path:`${out}/account-detail.png`,fullPage:true});
 await p.goBack();await p.getByRole('list',{name:'Connected accounts'}).waitFor();assert.equal(new URL(p.url()).searchParams.has('inspect'),false);

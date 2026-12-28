@@ -4,6 +4,7 @@ import { ReadFreshness } from "../OperationalUI";
 import { useEffect, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { ReloadButton, SectionHeading } from "../PanelControls.tsx";
+import { PanelSelect } from "../PanelSelect.tsx";
 import { RoutingTraceTable, useClearModelLocks, type RoutingTracePayload } from "../RoutingTrace.tsx";
 export type { RoutingTraceEvent, RoutingTracePayload } from "../RoutingTrace.tsx";
 import { toast } from "sonner";
@@ -13,6 +14,7 @@ import { when } from "../../lib/format.ts";
 import { useTranslator } from "../../lib/useTranslator.ts";
 import { TableScroll } from "../TableScroll.tsx";
 import { version as panelVersion } from "../../../package.json";
+import "./version-drift.css";
 
 // Identify the loaded bundle, including stale tabs. Never render a module URL.
 export function panelBuildIdentity(moduleUrl: string) {
@@ -129,49 +131,49 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
   };
 
   return (
-    <div className="card version-drift-card" style={{ padding: 14 }}>
-      <div className="section-head" style={{ marginBottom: 10 }}>
+    <div className="card version-drift-card">
+      <div className="section-head">
         <div>
-          <strong style={{ fontSize: 15 }}>{title}</strong>
-          <p className="muted" style={{ margin: "2px 0 0 0", fontSize: 14 }}>{subtitle}</p>
+          <strong>{title}</strong>
+          <p className="muted">{subtitle}</p>
         </div>
-        {onRefresh && <ReloadButton label={tr("Refresh now")} disabled={busy} onClick={onRefresh} />}
+        {onRefresh && <ReloadButton label={tr("Refresh now")} title={`${tr("Refresh now")} · ${title}`} disabled={busy} onClick={onRefresh} />}
       </div>
 
-      <div className="cards" style={{ marginBottom: 12 }}>
+      <dl className="version-drift-stats">
         <div>
-          <div className="muted" style={{ fontSize: 14 }}>{tr("Effective version")}</div>
-          <code>{status?.effectiveVersion ?? "—"}</code>
+          <dt>{tr("Effective version")}</dt>
+          <dd><code>{status?.effectiveVersion ?? "—"}</code></dd>
         </div>
         <div>
-          <div className="muted" style={{ fontSize: 14 }}>{tr("Cached upstream")}</div>
-          <code>{status?.cachedVersion ?? "—"}</code>
+          <dt>{tr("Cached upstream")}</dt>
+          <dd><code>{status?.cachedVersion ?? "—"}</code></dd>
         </div>
         <div>
-          <div className="muted" style={{ fontSize: 14 }}>{tr("Pinned override")}</div>
-          <code>{status?.pinnedVersion ?? tr("Auto (unpinned)")}</code>
+          <dt>{tr("Pinned override")}</dt>
+          <dd><code>{status?.pinnedVersion ?? tr("Auto (unpinned)")}</code></dd>
         </div>
         <div>
-          <div className="muted" style={{ fontSize: 14 }}>{tr("Last observed")}</div>
-          <span>
+          <dt>{tr("Last observed")}</dt>
+          <dd>
             <code>{status?.observedVersion ?? "—"}</code>{" "}
             {status?.observedAt ? <span className="muted">({formatObservedTime(status.observedAt)})</span> : null}
-          </span>
+          </dd>
         </div>
-      </div>
+      </dl>
 
-      <form onSubmit={handleSavePin} className="row-actions" style={{ flexWrap: "wrap", gap: 8 }}>
+      <form onSubmit={handleSavePin} className="row-actions">
         <input
           type="text"
           className="version-pin-input"
           aria-label={`${title} ${tr("Pinned version")}`}
-          placeholder={tr("Pinned version (x.y.z)")}
+          title={tr("Pinned version (x.y.z)")}
+          placeholder="x.y.z"
           value={draft}
           onChange={(e) => {
             setDraft(e.target.value);
             if (validationError) setValidationError(null);
           }}
-          style={{ maxWidth: 220 }}
         />
         <button type="submit" className="btn-add" disabled={busy || !draft.trim()}>
           <span>{tr("Pin version")}</span>
@@ -191,7 +193,7 @@ function VersionDriftRow({ title, subtitle, status, busy, onPin, onRefresh }: Ve
           </button>
         )}
       </form>
-      {validationError && <p className="bad" style={{ marginTop: 8, marginBottom: 0 }}>{validationError}</p>}
+      {validationError && <p className="bad">{validationError}</p>}
     </div>
   );
 }
@@ -628,16 +630,11 @@ export function WebhookAlertsCard({
           <div className="two-col" style={{ gap: 12 }}>
             <label>
               {tr("Channel kind")}
-              <select
-                value={kind}
-                onChange={(e) => setKind(e.target.value as WebhookSubscriptionRow["kind"])}
-                disabled={busy}
-              >
-                <option value="telegram">Telegram</option>
-                <option value="discord">Discord</option>
-                <option value="slack">Slack</option>
-                <option value="custom">{tr("Custom HMAC Webhook")}</option>
-              </select>
+              <PanelSelect value={kind} onValueChange={value => setKind(value as typeof kind)} disabled={busy}
+                options={[
+                  { value: "telegram", label: "Telegram" }, { value: "discord", label: "Discord" },
+                  { value: "slack", label: "Slack" }, { value: "custom", label: tr("Custom HMAC Webhook") },
+                ]} />
             </label>
             <label>
               {tr("Label / description")}
@@ -898,15 +895,12 @@ export function OutboundProxyConfigSection({ onDirtyChange }: { onDirtyChange?: 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
           <label>
             {tr("Scope")}
-            <select
-              value={level}
-              onChange={(e) => setLevel(e.target.value as "global" | "provider" | "key")}
-              disabled={busy}
-            >
-              <option value="provider">{tr("Per provider (e.g. codebuddy-cn)")}</option>
-              <option value="key">{tr("Per account connection ID")}</option>
-              <option value="global">{tr("Global fallback proxy")}</option>
-            </select>
+            <PanelSelect value={level} onValueChange={value => setLevel(value as typeof level)} disabled={busy}
+              options={[
+                { value: "provider", label: tr("Per provider (e.g. codebuddy-cn)") },
+                { value: "key", label: tr("Per account connection ID") },
+                { value: "global", label: tr("Global fallback proxy") },
+              ]} />
           </label>
           {level !== "global" && (
             <label>

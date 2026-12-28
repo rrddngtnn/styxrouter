@@ -1,4 +1,5 @@
 import { ReadFreshness } from "../components/OperationalUI";
+import { PanelSelect } from "../components/PanelSelect.tsx";
 import { useRef, useState } from "react";
 import { api, type JsonValue } from "../lib/api.ts";
 import { useFetch } from "../lib/useFetch.ts";
@@ -57,10 +58,15 @@ export function ProviderImport({providerId,onSaved}:{providerId:string;onSaved:(
     {contracts.stale && <><ReadFreshness resource="Import support" state={contracts} /><button type="button" className="btn-ghost" onClick={contracts.reload}>{tr("Retry")}</button></>}
     {contracts.status==="loading" && <p role="status">{tr("Loading import support")}</p>}
     {contracts.status==="error" && <p role="alert">{tr("Could not load import support")} <button type="button" className="btn-ghost" onClick={contracts.reload}>{tr("Retry")}</button></p>}
-    {contracts.status==="ok" && <><label>{tr("Fallback provider")}<select value={provider} onChange={e=>{reset();setProvider(e.target.value);}}>{!contract && <option value={providerId}>{providerId} — {tr("Unsupported")}</option>}{contracts.data.providers.map(c=><option key={c.id} value={c.id}>{c.id}{c.supported?"":` — ${tr("Unsupported")}`}</option>)}</select></label>
+    {contracts.status==="ok" && <><label>{tr("Fallback provider")}<PanelSelect value={provider} disabled={busy}
+      onValueChange={value => { reset(); setProvider(value); }} options={[
+        ...(!contract ? [{ value: providerId, label: `${providerId} — ${tr("Unsupported")}` }] : []),
+        ...contracts.data.providers.map(c => ({ value: c.id, label: c.supported ? c.id : `${c.id} — ${tr("Unsupported")}` })),
+      ]} /></label>
     {!contract?.supported && <p role="status">{tr("Unsupported")}: {contract?.reason && safeErrors.has(contract.reason) ? tr(contract.reason) : contract ? tr("Credential contract has not been verified for generic token import") : tr("Custom providers are not supported by this importer.")}</p>}
     {contract?.supported && <p className="muted">{tr("Access token")}: {contract.access ? tr("Supported") : tr("Unsupported")} · {tr("Access + refresh")}: {contract.accessRefresh ? tr("Supported") : tr("Unsupported")}{contract.accessRefresh && ` — ${tr("Refresh token saved; auto refresh unavailable")}`}</p>}
-    <label>{tr("Import format")}<select value={mode} onChange={e=>{reset();setMode(e.target.value as typeof mode);}}><option value="access">{tr("Access token")}</option><option value="pair">{tr("Access + refresh")}</option><option value="json">{tr("JSON")}</option></select></label>
+    <label>{tr("Import format")}<PanelSelect value={mode} disabled={busy} onValueChange={value => { reset(); setMode(value as typeof mode); }}
+      options={[{ value: "access", label: tr("Access token") }, { value: "pair", label: tr("Access + refresh") }, { value: "json", label: tr("JSON") }]} /></label>
     {!allowed && contract?.supported && <p role="status">{tr("This import format is not supported for this provider.")}</p>}
     {phase==="result" && <button type="button" className="btn-ghost" onClick={reset}>{tr("Start another import")}</button>}
     {phase!=="result" && <form className="stack-form" onSubmit={submit}>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PanelSelect } from '../PanelSelect.tsx';
 import { Copy, Download, Database, Lock, Search, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '../../lib/actions.tsx';
@@ -59,8 +60,8 @@ export function EnvironmentEditorSection() {
     <div className="section-head"><div><h2 className="advanced-migration-title">{t('Environment (.env) syntax-checked editor')}</h2><p className="muted">{t('Update allowlisted non-secret environment variables with quote-balance validation and automatic .env.bak backup before writing.')}</p></div></div>
     <form className="stack-form" onSubmit={saveEnvKey}>
       <div className="two-col" style={{ gap: 12 }}>
-        <label>{t('Allowlisted variable')}<select value={keyName} onChange={e=>setKeyName(e.target.value)} disabled={busy}>
-          {[
+        <label>{t('Allowlisted variable')}<PanelSelect value={keyName} onValueChange={setKeyName} disabled={busy}
+          options={[
             'STYX_ANTIGRAVITY_CLIENT_PROFILE',
             'STYX_TRUSTED_PUBLIC_ORIGIN',
             'AUTH_COOKIE_SECURE',
@@ -72,8 +73,7 @@ export function EnvironmentEditorSection() {
             'STREAM_RECOVERY_ENABLED',
             'STREAM_RECOVERY_MIDSTREAM_ENABLED',
             'STREAM_THROUGHPUT_WATCHDOG_ENABLED',
-          ].map(k => <option key={k} value={k}>{k}</option>)}
-        </select></label>
+          ]} /></label>
         <label>{t('Value')}<input type="text" placeholder={t('New value')} value={keyValue} onChange={e=>setKeyValue(e.target.value)} disabled={busy} required/></label>
       </div>
       <div><button type="submit" className="btn-add" disabled={busy||!keyValue.trim()}><span>{busy?'…':t('Validate & write .env')}</span></button></div>
@@ -149,7 +149,8 @@ export function EncryptedConfigBundleSection() {
       <form className="stack-form" onSubmit={handleImport}>
         <strong>{t('Import encrypted bundle')}</strong>
         <label>{t('Decryption passphrase')}<input type="password" autoComplete="off" placeholder={t('Enter bundle passphrase')} minLength={12} value={importPass} onChange={e=>setImportPass(e.target.value)} disabled={busy!==null}/></label>
-        <label>{t('Import mode')}<select value={importMode} onChange={e=>setImportMode(e.target.value as 'merge'|'replace')} disabled={busy!==null}><option value="merge">{t('Merge with existing combos & settings')}</option><option value="replace">{t('Replace existing combos')}</option></select></label>
+        <label>{t('Import mode')}<PanelSelect value={importMode} onValueChange={value=>setImportMode(value as typeof importMode)} disabled={busy!==null}
+          options={[{value:'merge',label:t('Merge with existing combos & settings')},{value:'replace',label:t('Replace existing combos')}]} /></label>
         <label>{t('Encrypted bundle JSON file')}<input type="file" accept=".json,application/json" disabled={busy!==null} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{setBundleText(await file.text());}catch{setErr('Could not read file');}}}/></label>
         <div><button type="submit" className="btn-ghost" disabled={busy!==null||importPass.trim().length<12||!bundleText.trim()}><Upload size={14}/><span>{busy==='import'?'…':t('Import bundle')}</span></button></div>
       </form>

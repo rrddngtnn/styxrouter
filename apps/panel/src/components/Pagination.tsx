@@ -1,4 +1,5 @@
 import { useTranslator } from "../lib/useTranslator.ts";
+import { PanelSelect } from "./PanelSelect.tsx";
 import { paginationItems, paginationState } from "../lib/pagination.ts";
 import "./pagination.css";
 
@@ -30,9 +31,10 @@ export function Pagination({ total, page, pageSize, onPageChange, itemLabel = "i
       <button type="button" className="btn-ghost" disabled={state.page === state.pages} onClick={() => onPageChange(state.page + 1)}>{tr("Next")}</button>
     </div>
     <div className="pagination-options">
-      {onPageSizeChange && <label>{tr("Items per page")}<select value={state.pageSize} onChange={event => { onPageSizeChange(Number(event.target.value)); onPageChange(1); }}>
-        {[...new Set([...pageSizeOptions, state.pageSize])].filter(size => Number.isInteger(size) && size > 0).sort((a, b) => a - b).map(size => <option key={size} value={size}>{size}</option>)}
-      </select></label>}
+      {onPageSizeChange && <label>{tr("Items per page")}<PanelSelect value={state.pageSize}
+        onValueChange={next => { onPageSizeChange(Number(next)); onPageChange(1); }}
+        options={[...pageSizeOptions, state.pageSize].filter(size => Number.isInteger(size) && size > 0).sort((a, b) => a - b).map(String)} />
+      </label>}
       {state.pages > 7 && <form key={`${state.page}-${state.pages}`} onSubmit={event => {
         event.preventDefault();
         const input = event.currentTarget.elements.namedItem("page") as HTMLInputElement;

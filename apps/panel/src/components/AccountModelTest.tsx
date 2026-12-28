@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Modal } from '../lib/actions.tsx';
 import { useFetch } from '../lib/useFetch.ts';
 import {ReadFreshness} from './OperationalUI';
+import { PanelSelect } from './PanelSelect.tsx';
 import { usePreferences } from '../lib/preferences.tsx';
 import { diagnosticText, InferenceSummary, type InferenceResult as Result } from './InferenceSummary.tsx';
 
@@ -41,11 +42,12 @@ function AccountModelTestForm({account,result,onResult}:{account:Account;result:
   finally {setBusy(false);}
  }
  return <div className="stack-form" style={{minWidth:0,overflowWrap:'anywhere'}}>
-  <ReadFreshness resource="Provider models" state={models}/><label>{t("Model")}<select style={{minWidth:0,maxWidth:'100%'}} aria-label={t("Model")} value={model} onChange={e=>setModel(e.target.value)} disabled={busy || models.status !== 'ok'}><option value="">{t("Choose a model")}</option>
-   {models.status==='ok' && models.data.models.map(m=>({id:m.id,name:withoutProvider(m.displayName ?? m.name ?? m.id)}))
-    .sort((a,b)=>compareModelNames(a.name,b.name))
-    .map(m=><option key={m.id} value={m.id}>{m.name} · {m.id}</option>)}
-  </select></label>
+  <ReadFreshness resource="Provider models" state={models}/>
+  <label>{t("Model")}<PanelSelect label={t("Model")} value={model} onValueChange={setModel} disabled={busy || models.status !== 'ok'}
+    options={[{value:"", label:t("Choose a model")}, ...(models.data?.models ?? [])
+      .map(m=>({id:m.id,name:withoutProvider(m.displayName ?? m.name ?? m.id)}))
+      .sort((a,b)=>compareModelNames(a.name,b.name))
+      .map(m=>({value:m.id, label:`${m.name} · ${m.id}`}))]} /></label>
   {models.status==='ok' && <p>{models.data.catalogStatus === 'known' ? t("Account synced inventory; not proof of entitlement or inference.") : t("Inventory unknown \u2014 provider inventory only, not account entitlement.")}</p>}
   {canonical && <p>{t("Selected")}: <code>{canonical}</code></p>}
   {models.status==='error' && <p role="alert">{t("Model inventory unavailable.")}</p>}

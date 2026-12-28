@@ -4,6 +4,7 @@ import { api } from "../lib/api.ts";
 import { usePreferences } from "../lib/preferences.tsx";
 import { useFetch } from "../lib/useFetch.ts";
 import { ReadFreshness } from "./OperationalUI.tsx";
+import { PanelSelect } from "./PanelSelect.tsx";
 
 const reasons = {
   disabled: "Account disabled", expired: "Token expired", cooldown: "Account or model cooldown",
@@ -66,10 +67,8 @@ export function AccountAvailability({ account, disabled, onUpdated, close }: {
       <ReadFreshness state={catalog} />
       {catalog.data && <>
         <p className="muted">{t("Provider models and cached account checks do not verify access or inference.")}</p>
-        <label>{t("Model")}<select value={model} disabled={busy} onChange={e => setModel(e.target.value)}>
-          <option value="">{t("Choose a model")}</option>
-          {catalog.data.modelIds.map(id => <option key={id} value={id}>{id}</option>)}
-        </select></label>
+        <label>{t("Model")}<PanelSelect value={model} disabled={busy} onValueChange={setModel}
+          options={[{ value: "", label: t("Choose a model") }, ...catalog.data.modelIds]} /></label>
         {model && <ReadFreshness state={check} />}
         {current.data && <CatalogObservation data={current.data} selected={!!model} />}
         {refreshable && catalog.data.modelDiscovery === "may-refresh-credentials" && <p>{t("Fetching may refresh and save this account’s credentials.")}</p>}

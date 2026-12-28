@@ -1,3 +1,4 @@
+import { selectChoice } from './panel-select.browser.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -42,7 +43,7 @@ for(const width of [320,390]) for(const theme of ['light','dark']) test(`provide
   await writeFile(`${output}/hit-test-${width}-${theme}.json`,JSON.stringify(geometry,null,2));
   await page.screenshot({path:`${output}/failure-${width}-${theme}.png`,fullPage:true});throw error;
  }
- const dialog=page.getByRole('dialog');await dialog.getByLabel('Model',{exact:true}).selectOption('fixture-model');assert.equal(writes.length,0,'opening model dialog must not infer');
+ const dialog=page.getByRole('dialog');await selectChoice(dialog.getByLabel('Model',{exact:true}),'fixture-model');assert.equal(writes.length,0,'opening model dialog must not infer');
  await dialog.getByRole('button',{name:'Run inference',exact:true}).click();await dialog.getByText('Synthetic pointer completion',{exact:true}).waitFor();
  assert.equal(writes.length,1);await page.keyboard.press('Escape');
  await row.getByRole('button',{name:'Test',exact:true}).click();

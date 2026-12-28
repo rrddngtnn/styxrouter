@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CountedFilter } from "../src/components/PanelControls.tsx";
+import { CountedFilter, countedChoices } from "../src/components/PanelControls.tsx";
+import { PanelSelect, panelChoices } from "../src/components/PanelSelect.tsx";
 import { accountsForProvider } from "../src/lib/account-management.ts";
 import { translate } from "../src/lib/preferences-core.ts";
 import { previewReason } from "../src/lib/routing-preview.ts";
@@ -22,10 +23,27 @@ test("counted filters retain an evicted selection, even on an empty feed", () =>
   for (const values of [[], ["selected", "selected"]]) {
     const html = renderToStaticMarkup(<CountedFilter label="Reason" allLabel="All reasons" values={values}
       value="quotaPolicy" onChange={() => {}} />);
-    expect(html).toContain(`All reasons (${values.length})`);
-    expect(html).toContain('value="quotaPolicy" selected="">quotaPolicy (0)');
-    if (values.length) expect(html).toContain("selected (2)");
+    const all = renderToStaticMarkup(<CountedFilter label="Reason" allLabel="All reasons" values={values}
+      value="all" onChange={() => {}} />);
+    expect(all).toContain(`All reasons (${values.length})`);
+    expect(html).toContain('data-value="quotaPolicy"');
+    expect(html).toContain('quotaPolicy (0)');
+    if (values.length) expect(countedChoices(values, "quotaPolicy")).toContainEqual({ value: "selected", label: "selected (2)" });
   }
+});
+
+test("controlled choices preserve distinct IDs, empty values, numeric equivalents and disabled states", () => {
+  const options = [{ value: "", label: "All" }, { value: "a", label: "Same", disabled: true },
+    { value: "A", label: "Same" }, "a", ":", { value: 8, label: "Eight" }, "8"];
+  const choices = panelChoices(options);
+  expect([...choices.keys()]).toEqual(["", "a", "A", ":", "8"]);
+  expect(choices.get("a")?.disabled).toBe(true);
+  expect(panelChoices([...options, ...options])).toEqual(choices);
+  const html = renderToStaticMarkup(<PanelSelect label="Size" value={8} options={options} disabled onValueChange={() => { throw Error("unexpected change"); }} />);
+  expect(html).toContain('role="combobox"');
+  expect(html).toContain('aria-label="Size"');
+  expect(html).toContain('disabled=""');
+  expect(html).toContain('Eight');
 });
 
 test("Indonesian routing copy preserves identifiers, counts and diagnostic details", () => {

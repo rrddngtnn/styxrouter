@@ -99,6 +99,8 @@ test("HealthAndVersionsView renders ZCode and Antigravity version drift, pin con
   );
 
   expect(html).toContain("ZCode CLI");
+  expect(html.match(/<dl class="version-drift-stats">/g)).toHaveLength(3);
+  expect(html).toContain('aria-label="ZCode CLI Pinned version"');
   expect(html).toContain("3.14.0");
   expect(html).toContain("3.16.3");
   expect(html).toContain("Antigravity IDE");

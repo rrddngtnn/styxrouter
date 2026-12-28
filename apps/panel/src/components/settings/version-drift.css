@@ -1,0 +1,62 @@
+.card.version-drift-card {
+  container: version-drift / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.version-drift-card .section-head { gap: 6px 12px; }
+.version-drift-card .section-head > div { flex: 1 1 14rem; }
+.version-drift-card strong { font-size: 15px; }
+.version-drift-card .section-head p.muted,
+.version-drift-card > p.bad {
+  margin: 0;
+  font: inherit;
+  letter-spacing: normal;
+}
+.version-drift-card p.muted, .version-drift-stats dt { color: var(--muted); }
+.version-drift-card p.bad { color: var(--bad); }
+
+/* Give the observed version and its local timestamp the widest column. */
+.version-drift-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.3fr) minmax(0, 2.2fr);
+  align-items: start;
+  gap: 8px 12px;
+  margin: 0;
+}
+.version-drift-stats dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 2px 0 0;
+}
+
+.version-drift-card .row-actions { gap: 8px; }
+.version-drift-card .version-pin-input { width: min(100%, 220px); }
+
+@container version-drift (max-width: 42rem) {
+  .version-drift-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container version-drift (max-width: 25rem) {
+  .version-drift-card .section-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+  .version-drift-card .section-head > div { display: contents; }
+  .version-drift-card .section-head p { grid-column: 1 / -1; grid-row: 2; }
+  .version-drift-card .reload-button { padding-inline: 8px; }
+  .version-drift-stats { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .version-drift-stats > div { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; }
+  .version-drift-stats dd { display: contents; }
+  .version-drift-stats dd span { width: 100%; }
+  .version-drift-card .version-pin-input { flex: 1 1 5rem; max-width: 220px; padding-inline: 8px; }
+  .version-drift-card .row-actions button { padding-inline: 9px; }
+  .version-drift-card :is(button, input) { min-height: 44px; }
+}
+@container version-drift (max-width: 18rem) {
+  .version-drift-card .reload-button { width: 44px; }
+  .version-drift-card .reload-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

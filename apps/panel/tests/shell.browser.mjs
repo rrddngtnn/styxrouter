@@ -84,7 +84,8 @@ test('provider lookup failure leaves route search working and can be retried', a
   await page.route('**/api/providers', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
   await page.getByRole('button', { name: 'Search pages and providers' }).click();
   const dialog = page.getByRole('dialog', { name: 'Go to' });
-  await dialog.getByText('Provider lookup unavailable. Pages are still available; reopen to retry.').waitFor();
+  await dialog.getByText('Provider lookup unavailable. Pages are still available.').waitFor();
+  await dialog.getByRole('button', { name: 'Retry' }).waitFor();
   await dialog.getByRole('combobox').fill('routing');
   await page.keyboard.press('Enter');
   assert.match(page.url(), /\/routing$/);
@@ -129,6 +130,7 @@ test('Ctrl+K searches routes and lazily loaded providers with keyboard selection
   const input = dialog.getByRole('combobox', { name: 'Search pages and providers' });
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   await input.fill('quota');
+  await dialog.getByRole('complementary', { name: 'Preview' }).getByText('/panel/quota', { exact: true }).waitFor();
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'hidden' });
   assert.match(page.url(), /\/quota$/);

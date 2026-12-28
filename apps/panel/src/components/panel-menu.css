@@ -1,0 +1,69 @@
+/* Shared by Radix's portalled menus, selects and editable model suggestions. */
+.radix-themes.panel-menu {
+  --base-menu-content-padding: 5px;
+  --select-content-padding: 5px;
+  --select-item-indicator-width: 26px;
+  max-width: min(34rem, calc(100vw - 20px));
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-5);
+  color: var(--fg);
+}
+
+.panel-menu.rt-SelectContent {
+  min-width: min(var(--radix-select-trigger-width), calc(100vw - 20px));
+  max-height: min(23rem, var(--radix-select-content-available-height));
+}
+.panel-menu :is(.rt-BaseMenuItem, .rt-SelectItem, .panel-menu-option) {
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  padding-block: 7px;
+  padding-right: 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.panel-menu :is(.rt-BaseMenuItem, .rt-SelectItem)[data-disabled] { color: var(--muted); cursor: not-allowed; }
+.panel-menu :is(.rt-BaseMenuItem, .rt-SelectItem)[data-highlighted],
+.panel-menu .panel-menu-option[aria-selected="true"] { background: var(--accent-9); color: var(--accent-contrast); }
+.panel-menu :is(.rt-SelectViewport, .rt-ScrollAreaViewport) { overscroll-behavior: contain; }
+
+.panel-select.rt-SelectTrigger {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  height: 40px;
+  gap: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg);
+  background: var(--panel);
+  box-shadow: none;
+  font: 400 15px/1.3 var(--font-sans);
+  cursor: pointer;
+}
+.panel-select .rt-SelectTriggerInner { min-width: 0; }
+.panel-select .rt-SelectIcon { color: var(--muted); }
+.panel-select.rt-SelectTrigger:disabled { opacity: .55; cursor: not-allowed; }
+.panel-select.rt-SelectTrigger:hover:not(:disabled) { background: var(--panel-2); border-color: var(--ghost-hover-border); }
+.panel-select.rt-SelectTrigger:is(:focus-visible, [data-state="open"]) {
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:where(.stack-form, .model-editor, .settings-fields, .provider-import, .tools-field) .panel-select { width: 100%; }
+:where(.stack-form, .model-editor, .toolbar) label:has(.panel-select) { min-width: 0; max-width: 100%; }
+.panel-select.shell-language { width: 114px; padding-inline: 9px; font-size: 14px; flex-shrink: 0; }
+@media (max-width: 600px), (pointer: coarse) {
+  .panel-select.rt-SelectTrigger, .panel-menu :is(.rt-BaseMenuItem, .rt-SelectItem, .panel-menu-option) { min-height: 44px; }
+  .panel-select.shell-language { width: 104px; padding-inline: 7px; gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-menu.rt-PopperContent { animation: none !important; }
+}

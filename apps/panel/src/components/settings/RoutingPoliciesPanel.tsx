@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { LoadingState } from "../PageStates.tsx";
 import { CountedFilter, ReloadButton, SectionHeading } from "../PanelControls.tsx";
+import { PanelSelect } from "../PanelSelect.tsx";
 import { type AccountRouting, StrategySelect } from "../AccountRouting.tsx";
 import { RoutingTraceTable, useClearModelLocks, type RoutingTracePayload } from "../RoutingTrace.tsx";
 import { api, ApiError, type JsonValue } from "../../lib/api.ts";
@@ -219,10 +220,8 @@ export function RoutingPoliciesForm({
             <div className="two-col" style={{ gap: 12 }}>
               <label>
                 {t("Combo expansion strategy")}
-                <select value={comboStrategy} onChange={(e) => set("comboStrategy", e.target.value)}>
-                  <option value="fallback">{tr("fallback (in order)")}</option>
-                  <option value="round-robin">round-robin</option>
-                </select>
+                <PanelSelect value={comboStrategy} onValueChange={value => set("comboStrategy", value)}
+                  options={[{ value: "fallback", label: tr("fallback (in order)") }, "round-robin"]} />
               </label>
               <StrategySelect choices={routing?.choices ?? [form.base.fallbackStrategy]} value={fallbackStrategy}
                 disabled={!routing || disabled} onChange={(value) => set("fallbackStrategy", value)} />
@@ -501,15 +500,13 @@ export function ModelDefaultsPanel() {
             <p className="muted" style={{ margin: 0, fontSize: 14 }}>
               {tr("Control how reasoning budgets and effort levels are normalized across Claude, Gemini Argon, GLM, and Codex.")}
             </p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, alignItems: "end" }}>
+            <div className="settings-fields">
               <label>
                 {tr("Thinking mode")}
-                <select value={thinkingMode} onChange={(e) => setThinkingMode(e.target.value)}>
-                  <option value="passthrough">{tr("passthrough")}</option>
-                  <option value="auto">{tr("auto (strip)")}</option>
-                  <option value="custom">{tr("custom budget")}</option>
-                  <option value="adaptive">{tr("adaptive effort")}</option>
-                </select>
+                <PanelSelect value={thinkingMode} onValueChange={setThinkingMode} options={[
+                  { value: "passthrough", label: tr("passthrough") }, { value: "auto", label: tr("auto (strip)") },
+                  { value: "custom", label: tr("custom budget") }, { value: "adaptive", label: tr("adaptive effort") },
+                ]} />
               </label>
               <label>
                 {tr("Custom budget tokens")}
@@ -524,13 +521,7 @@ export function ModelDefaultsPanel() {
               </label>
               <label>
                 {tr("Effort level")}
-                <select value={thinkingEffort} onChange={(e) => setThinkingEffort(e.target.value)}>
-                  {["none", "low", "medium", "high", "max"].map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </select>
+                <PanelSelect value={thinkingEffort} onValueChange={setThinkingEffort} options={["none", "low", "medium", "high", "max"]} />
               </label>
             </div>
             <div className="two-col" style={{ gap: 12, alignItems: "end" }}>
@@ -540,11 +531,9 @@ export function ModelDefaultsPanel() {
               </label>
               <label>
                 {tr("Codex speed")}
-                <select value={codexTier} onChange={(e) => setCodexTier(e.target.value)} disabled={!codexTierEnabled}>
-                  <option value="default">{tr("Standard")}</option>
-                  <option value="priority">{tr("Fast")}</option>
-                  <option value="flex">{tr("Flex")}</option>
-                </select>
+                <PanelSelect value={codexTier} onValueChange={setCodexTier} disabled={!codexTierEnabled} options={[
+                  { value: "default", label: tr("Standard") }, { value: "priority", label: tr("Fast") }, { value: "flex", label: tr("Flex") },
+                ]} />
               </label>
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 14 }}>
@@ -712,21 +701,13 @@ export function ProviderNetworkRulesPanel({ onDirtyChange }: { onDirtyChange?: (
             </label>
             <label>
               {tr("Lock scope")}
-              <select value={ruleScope} onChange={(e) => setRuleScope(e.target.value as "model" | "provider" | "connection")}>
-                <option value="model">model</option>
-                <option value="connection">{tr("connection")}</option>
-                <option value="provider">{tr("provider")}</option>
-              </select>
+              <PanelSelect value={ruleScope} onValueChange={value => setRuleScope(value as typeof ruleScope)}
+                options={["model", { value: "connection", label: tr("connection") }, { value: "provider", label: tr("provider") }]} />
             </label>
             <label>
               {tr("Reason")}
-              <select value={ruleReason} onChange={(e) => setRuleReason(e.target.value)}>
-                <option value="quota_exhausted">quota_exhausted</option>
-                <option value="rate_limit_exceeded">rate_limit_exceeded</option>
-                <option value="model_capacity">model_capacity</option>
-                <option value="auth_error">auth_error</option>
-                <option value="server_error">server_error</option>
-              </select>
+              <PanelSelect value={ruleReason} onValueChange={setRuleReason}
+                options={["quota_exhausted", "rate_limit_exceeded", "model_capacity", "auth_error", "server_error"]} />
             </label>
             <label>
               {tr("Cooldown (sec)")}
