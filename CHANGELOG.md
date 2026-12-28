@@ -7,7 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
-| v0.5.15 | 2026-12-29 | Add Codex Desktop and Antigravity CLI to Connect tools. Search clients, switch examples and collapse settings on mobile to reach the preview faster. Both Codex clients test through Responses, and their catalog now respects the `models` endpoint permission. No database migration. |
+| v0.5.15 | 2026-12-29 | Add Codex Desktop and a single OpenAI-compatible terminal command for Antigravity CLI to Connect tools. Search clients, switch examples and collapse settings on mobile to reach the preview faster. Both Codex clients test through Responses, and their catalog now respects the `models` endpoint permission. No database migration. |
 | v0.5.14 | 2026-12-28 | Connect Antigravity Desktop through its native gateway with a key-free Linux launcher or managed settings, automatic discovery and pinned models. Enforce model denials and key-group rules on chat and routing targets. Unify panel dropdowns, preview destinations in the command palette and tighten CLI version cards. No database migration. |
 | v0.5.13 | 2026-12-28 | Add Inferway.ai and InferHub (inferhub.dev) API-key providers, per-account model discovery and native InferHub Responses routing. No database migration. |
 | v0.5.12 | 2026-12-27 | ChatGPT desktop Responses history compatibility: replayed web-search and other Responses-only metadata no longer breaks Claude/Chat Completions targets. No database migration. |

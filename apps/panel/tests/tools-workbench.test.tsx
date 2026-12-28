@@ -41,7 +41,10 @@ test('direct links select one configuration and never turn query text into crede
   }
   expect(render('client=codex-desktop&example=1')).toContain('STYX_API_KEY=YOUR_STYX_KEY');
   expect(render('client=codex-desktop&example=2')).toContain('model_catalog_url');
-  expect(render('client=antigravity-cli&example=0')).toContain('styx-agy.sh');
+  const cli=render('client=antigravity-cli&example=1');
+  expect(cli).toContain('agy --no-server');
+  expect(cli).toContain('AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai');
+  expect(cli).not.toMatch(/Download launcher|Managed JSON|Antigravity model picker|--model|admin_settings/);
   for(const mode of ['tunnels','endpoints']) {
    const other=render(`tab=${mode}`);
    expect(other).not.toContain('type="password"');

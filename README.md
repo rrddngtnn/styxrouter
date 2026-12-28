@@ -89,11 +89,13 @@ In **Connect tools → Clients**, search for your tool and open **Connection
 settings** to customize its examples. On mobile, the settings fold away so you
 can copy the selected example directly.
 
-**[Antigravity Desktop](docs/harness-connections.md#antigravity-desktop) and
-[CLI](docs/harness-connections.md#antigravity-cli):** Choose discovery or pin
-chat models, then download the Linux launcher. For Desktop, quit the app fully
-and run `bash styx-antigravity.sh`. For the CLI, run `bash styx-agy.sh` and
-select a model with `/model`. Gateway mode replaces Google sign-in for that launch.
+**[Antigravity CLI](docs/harness-connections.md#antigravity-cli):** Select
+**Antigravity CLI**, check the router URL and paste the command in the shell
+where you set `STYX_API_KEY`. Choose a model with `/model`.
+
+**[Antigravity Desktop](docs/harness-connections.md#antigravity-desktop):**
+Choose discovery or pin chat models, then download the Linux launcher. Quit the
+app fully and run `bash styx-antigravity.sh` from the download directory.
 
 **[Codex Desktop and CLI](docs/harness-connections.md#codex-model-discovery):**
 Merge these settings into `~/.codex/config.toml`. For Desktop, make `STYX_API_KEY`

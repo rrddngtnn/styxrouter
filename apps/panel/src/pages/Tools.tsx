@@ -14,7 +14,7 @@ import { RecipeViewer, WorkspaceTabs, type Recipe } from "../components/tools/Re
 import { ApiReference } from "../components/tools/ApiReference.tsx";
 import { useFilterQuery } from "../lib/filter-query.ts";
 import { useFetch } from "../lib/useFetch.ts";
-import { gatewaySnippets, isChatModel, launcherNames, type GatewayClient, type GatewayPicker } from "../lib/antigravityGateway.ts";
+import { cliSnippet, desktopSnippets, isChatModel, type DesktopPicker } from "../lib/antigravityGateway.ts";
 import { normalizeRouterBase, shellQuote } from "../lib/clientConfig.ts";
 import "./tools.css";
 
@@ -24,7 +24,8 @@ export type ToolId =
   | "claude-code"
   | "codex"
   | "codex-desktop"
-  | GatewayClient
+  | "antigravity-desktop"
+  | "antigravity-cli"
   | "opencode"
   | "aider"
   | "ide"
@@ -79,9 +80,9 @@ export const TOOLS: ToolSpec<ToolId>[] = [
     id: "antigravity-cli",
     name: "Antigravity CLI",
     icon: Terminal,
-    aliases: "agy CLI Google",
-    badge: "Gateway",
-    summary: "Pick a StyxRouter model with /model. Gateway mode replaces Google sign-in for this session.",
+    aliases: "agy CLI Google OpenAI",
+    badge: "OpenAI-compatible",
+    summary: "Set STYX_API_KEY in your shell, run the command, then choose a model with /model.",
   },
   {
     id: "opencode",
@@ -197,10 +198,6 @@ export const TUNNEL_MODES: TunnelModeSpec[] = [
 export { normalizeRouterBase };
 const literal = (value: string) => JSON.stringify(value);
 
-function isGateway(tool: AnyToolId): tool is GatewayClient {
-  return Object.hasOwn(launcherNames, tool);
-}
-
 function isCodex(tool: AnyToolId) {
   return tool === "codex" || tool === "codex-desktop";
 }
@@ -210,10 +207,11 @@ export function buildSnippets(
   base: string,
   key: string,
   model: string,
-  picker: GatewayPicker = { mode: "discover" },
+  picker: DesktopPicker = { mode: "discover" },
   catalog: CatalogOption[] = [],
 ): Recipe[] {
-  if (isGateway(tool)) return gatewaySnippets(tool, base, model, picker, catalog);
+  if (tool === "antigravity-cli") return [cliSnippet(base, key, model)];
+  if (tool === "antigravity-desktop") return desktopSnippets(base, model, picker, catalog);
   base = normalizeRouterBase(base);
   switch (tool) {
     case "claude-code":
@@ -506,13 +504,14 @@ export function Tools() {
   const activeTunnel = TUNNEL_MODES.find(t => t.id === values.tunnel)!;
   const tool = activeSpec.id;
   const tunnelMode = activeTunnel.id;
-  const gateway = isGateway(tool);
+  const desktop = tool === "antigravity-desktop";
+  const agy = tool === "antigravity-cli";
   const [base, setBase] = useState(() => location.origin);
   const [key, setKey] = useState("");
   const [model, setModel] = useState("");
-  const [pickerMode, setPickerMode] = useState<GatewayPicker["mode"]>("discover");
+  const [pickerMode, setPickerMode] = useState<DesktopPicker["mode"]>("discover");
   const [additional, setAdditional] = useState("");
-  const picker: GatewayPicker = pickerMode === "pin" ? { mode: "pin", additional } : { mode: "discover" };
+  const picker: DesktopPicker = pickerMode === "pin" ? { mode: "pin", additional } : { mode: "discover" };
   const [localPort, setLocalPort] = useState("20128");
   const [publicHost, setPublicHost] = useState(() =>
     location.hostname && location.hostname !== "127.0.0.1" && location.hostname !== "localhost"
@@ -533,7 +532,7 @@ export function Tools() {
 
   const models = useFetch<{ data?: CatalogOption[] }>("/v1/models?configuredOnly=true&prefix=canonical");
   const allModels = models.status === "ok" ? models.data.data ?? [] : [];
-  const catalog = gateway || isCodex(tool) ? allModels.filter(isChatModel) : allModels;
+  const catalog = desktop || agy || isCodex(tool) ? allModels.filter(isChatModel) : allModels;
   const defaultModel =
     catalog.find((m) => m.owned_by && m.owned_by !== "combo")?.id ??
     catalog[0]?.id ?? "";
@@ -639,9 +638,10 @@ export function Tools() {
   try {
     root = normalizeRouterBase(base);
     if (workspaceTab === "harnesses") {
-      const target = gateway ? shownModel : shownModel || "provider/model-id";
+      // Let agy discover its own default, even when the panel has a suggested model.
+      const target = agy ? model.trim() : desktop ? shownModel : shownModel || "provider/model-id";
       snippets = buildSnippets(tool, base, "YOUR_STYX_KEY", target, picker, allModels);
-      if (hasRealKey && !gateway) secretSnippets = buildSnippets(tool, base, shownKey, target);
+      if (hasRealKey && !desktop) secretSnippets = buildSnippets(tool, base, shownKey, target);
     }
   }
   catch (e) { snippetError = e instanceof Error ? e.message : "Invalid connection settings."; }
@@ -682,7 +682,7 @@ export function Tools() {
               <button type="button" className="btn-ghost" onClick={() => setProbeResult(null)}>{tr("Dismiss")}</button>
             </div>}>
               {baseField}
-              {gateway && <label className="tools-field">
+              {desktop && <label className="tools-field">
                 {tr("Antigravity model picker")}
                 <PanelSelect label={tr("Antigravity model picker")} value={picker.mode}
                   onValueChange={mode => setPickerMode(mode === "pin" ? "pin" : "discover")} options={[
@@ -691,11 +691,11 @@ export function Tools() {
                   ]} />
               </label>}
               <div className="tools-field">
-                <ModelPicker label={tr("Target model")} value={model} onChange={setModel} catalog={catalog}
-                  placeholder={defaultModel ? describe(defaultModel) : "provider/model-id"} />
-                {gateway && picker.mode === "discover" && <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
+                <ModelPicker label={tr(agy ? "Target model (optional)" : "Target model")} value={model} onChange={setModel} catalog={catalog}
+                  placeholder={agy ? tr("Choose in agy with /model") : defaultModel ? describe(defaultModel) : "provider/model-id"} />
+                {desktop && picker.mode === "discover" && <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
               </div>
-              {gateway && picker.mode === "pin" && <label className="tools-field">
+              {desktop && picker.mode === "pin" && <label className="tools-field">
                 {tr("Additional model IDs (one per line)")}
                 <textarea rows={2} value={additional} placeholder="provider/model-id" onChange={e => setAdditional(e.target.value)} />
                 <small>{tr("The target model comes first. Use exact IDs allowed by the key.")}</small>
@@ -710,7 +710,8 @@ export function Tools() {
                     <KeyRound size={15} aria-hidden="true" />{busy === "key" ? tr("Generating…") : tr("Generate")}
                   </button>
                 </div>
-                <small>{gateway ? tr("Only used by Test connection. The launcher asks for a key at startup.")
+                <small>{desktop ? tr("Only used by Test connection. The launcher asks for a key at startup.")
+                  : agy ? tr("Copy snippet reads STYX_API_KEY. Copy with key puts the key in your shell history.")
                   : hasRealKey ? tr("Key supplied. Previews use a placeholder.") : tr("Previews use YOUR_STYX_KEY. Add a key to enable copying with credentials.")}</small>
               </div>
               {error && <p className="bad" role="alert">{error}</p>}
@@ -726,7 +727,8 @@ export function Tools() {
           <section className="tools-output" aria-label={tr("Configuration preview")}>
             {snippetError ? <p className="bad" role="alert">{tr(snippetError)}</p> :
               <RecipeViewer key={tool} recipes={snippets} withKey={secretSnippets} index={example} onChange={chooseExample}>
-                {gateway && <div className="tools-note">{example === 1
+                {agy && <div className="tools-note">{tr("On managed devices, check the gateway URL with your administrator before using a key.")}</div>}
+                {desktop && <div className="tools-note">{example === 1
                   ? tr("Merge the managed JSON and supply AGY_LLM_GATEWAY_API_KEY separately. Skip the launcher.")
                   : picker.mode === "discover" ? tr("Discovers models with your key at launch.") : tr("Uses the models pinned in Connection settings.")}</div>}
                 {isCodex(tool) && (example !== 1 || tool === "codex-desktop") && <div className="tools-note">{example === 1
