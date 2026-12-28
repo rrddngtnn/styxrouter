@@ -23,15 +23,23 @@ if (process.env.STYX_POOL_HARNESS) {
     post: async (_path:string, body:any) => { posts.push(body); if(scenario==='rejected'||scenario==='auth-unknown') throw new ApiError('rejected'); if(scenario==='success') return {pool:{id:'new',connectionId:'a'}}; if(scenario==='malformed') return {pool:{}}; throw new Error('transport lost'); }
   } }));
   const { QuotaPoolsSection } = await import('../src/pages/Quota.tsx');
+  const { PanelSelect } = await import('../src/components/PanelSelect.tsx');
   const render = () => { cursor=0; return QuotaPoolsSection({active:true,onCount:()=>{},onDirty:()=>{}}); };
   const all = (n:any):any[] => !n||typeof n!=='object'?[]:[n,...[n.props?.children].flat(Infinity).flatMap(all)];
   const form = (tree:any) => all(tree).find(n=>n.type==='form');
-  const field = (tree:any,label:string) => all(tree).find(n=>n.props?.['aria-label']===label);
+  const fillDraft = (tree:any, name:string) => {
+    const fields = all(form(tree));
+    fields.find(n=>n.props?.['aria-label']==='Pool name').props.onChange({target:{value:name}});
+    const account = fields.find(n=>n.type===PanelSelect && n.props.label==='Primary account');
+    expect(account.props.disabled).toBe(scenario==='deleted-account');
+    // Simulate a stale selection too: the submit guard must reject a deleted account.
+    account.props.onValueChange('a');
+  };
   test('harness', async () => {
     let tree=render();
     const retry=all(tree).find(n=>n.type==='button'&&n.props.children==='Retry accounts');
     await retry.props.onClick();
-    tree=render(); field(tree,'Pool name').props.onChange({target:{value:'private draft'}}); field(tree,'Primary account').props.onChange({target:{value:'a'}});
+    fillDraft(render(), 'private draft');
     tree=render(); const submit=form(tree).props.onSubmit; const event={preventDefault:()=>{}};
     await Promise.all([submit(event), submit(event)]);
     expect(posts.length).toBe(scenario==='storage-denied'||scenario==='deleted-account'?0:1);
@@ -39,7 +47,7 @@ if (process.env.STYX_POOL_HARNESS) {
     if(scenario==='unknown-remount') {
       slots.length=0; tree=render();
       await all(tree).find(n=>n.type==='button'&&n.props.children==='Retry accounts').props.onClick();
-      tree=render(); field(tree,'Pool name').props.onChange({target:{value:'another draft'}}); field(tree,'Primary account').props.onChange({target:{value:'a'}});
+      fillDraft(render(), 'another draft');
       tree=render(); expect(all(tree).find(n=>n.type==='button'&&n.props.children==='Create pool').props.disabled).toBe(true);
       await form(tree).props.onSubmit(event); expect(posts.length).toBe(1); expect(values.size).toBe(1);
     }
