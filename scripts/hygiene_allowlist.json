@@ -1593,5 +1593,11 @@
   {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"tracked_file","line_sha256":"d27120963c4f999d86fb95494c0ddc9dd065cf9a8683bbd0350875eac768cf9c","reason":"Public container image reference in user documentation."},
   {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"historical_file","line_sha256":"d27120963c4f999d86fb95494c0ddc9dd065cf9a8683bbd0350875eac768cf9c","reason":"Public container image reference in user documentation."},
   {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"tracked_file","line_sha256":"0e0fd6ddbe3d39f9d2dd259982eee69b8befdb90591806dd8558587ff14248f6","reason":"Public container image reference in user documentation."},
-  {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"historical_file","line_sha256":"0e0fd6ddbe3d39f9d2dd259982eee69b8befdb90591806dd8558587ff14248f6","reason":"Public container image reference in user documentation."}
+  {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"historical_file","line_sha256":"0e0fd6ddbe3d39f9d2dd259982eee69b8befdb90591806dd8558587ff14248f6","reason":"Public container image reference in user documentation."},
+  {"pattern":"P-OP-GH","file":"README.md","surface":"tracked_file","line_sha256":"43c7508877dd980576c8408688f29d6f12c43788211fd03707ded2ec1301d6a7","reason":"Public container image reference in user documentation."},
+  {"pattern":"P-OP-GH","file":"README.md","surface":"historical_file","line_sha256":"43c7508877dd980576c8408688f29d6f12c43788211fd03707ded2ec1301d6a7","reason":"Public container image reference in user documentation."},
+  {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"tracked_file","line_sha256":"ca77f2a865c35aaa036d141b5c622b1b5176d73182fb378ece826d0ac4e548fd","reason":"Public container image reference in user documentation."},
+  {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"historical_file","line_sha256":"ca77f2a865c35aaa036d141b5c622b1b5176d73182fb378ece826d0ac4e548fd","reason":"Public container image reference in user documentation."},
+  {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"tracked_file","line_sha256":"617cda424b480ff96eb2e95c088a024c8bd7c6a26497b79f00373adcfe91ae9b","reason":"Public container image reference in user documentation."},
+  {"pattern":"P-OP-GH","file":"DOCKER.md","surface":"historical_file","line_sha256":"617cda424b480ff96eb2e95c088a024c8bd7c6a26497b79f00373adcfe91ae9b","reason":"Public container image reference in user documentation."}
 ]
