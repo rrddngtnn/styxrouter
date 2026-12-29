@@ -173,7 +173,10 @@ export function synthResponsesFailure(reason?: MalformedReason): string {
  *   since a Claude client receives the body in that shape (no
  *   `choices`/`object:"response"`).
  */
-export function detectMalformedNonStream(resp: unknown): MalformedReason | null {
+export function detectMalformedNonStream(
+  resp: unknown,
+  nativeDesktopProbe = false
+): MalformedReason | null {
   if (!resp || typeof resp !== "object") return "empty_choices";
 
   const body = resp as Record<string, unknown>;
@@ -266,6 +269,11 @@ export function detectMalformedNonStream(resp: unknown): MalformedReason | null 
     //     response genuinely empty.
     if (content.length === 0) {
       const stopReason = typeof body.stop_reason === "string" ? body.stop_reason : "";
+      // Preserve the actual native truncation. A one-token connectivity check
+      // can spend its entire budget before emitting a single content block.
+      if (nativeDesktopProbe && stopReason === "max_tokens" && body.role === "assistant" &&
+          typeof body.id === "string" && body.id.length > 0 && !Object.hasOwn(body, "error") &&
+          (body.usage as { output_tokens?: unknown } | null)?.output_tokens === 1) return null;
       const isTerminal = stopReason.length > 0;
       return isTerminal ? "empty_choices" : null;
     }

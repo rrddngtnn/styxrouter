@@ -738,6 +738,7 @@ export async function handleChatCore({
     hasSafeguards,
     reviewRequested,
     requireFreshMessages,
+    desktopProbe,
     isResponsesEndpoint,
     nativeCodexPassthrough,
     nativeXaiResponsesPassthrough,
@@ -4758,6 +4759,12 @@ export async function handleChatCore({
 
     let responseBody = parsed.responseBody;
     let responsePayloadFormat = parsed.responsePayloadFormat;
+    // Check the provider's metering before any client-side usage estimates.
+    const nativeDesktopProbe = desktopProbe && isClaudePassthrough &&
+      responsePayloadFormat === FORMATS.CLAUDE && providerResponse.status === 200 &&
+      responseBody.stop_reason === "max_tokens" && Array.isArray(responseBody.content) &&
+      responseBody.content.length === 0 && isJsonRecord(responseBody.usage) &&
+      responseBody.usage.output_tokens === 1;
 
     // ── ClinePass {success,data} envelope unwrap (before translation) ──────────
     // ClinePass wraps non-streaming JSON in a {success, data} envelope; errors
@@ -5175,7 +5182,7 @@ export async function handleChatCore({
     // this check runs after translation + sanitization + tool-call execution to catch
     // cases where a provider returns a structurally valid raw body that translates into
     // choices:[] or output:[] with no usable content (Responses API shape included).
-    const malformedTranslatedReason = detectMalformedNonStream(translatedResponse);
+    const malformedTranslatedReason = detectMalformedNonStream(translatedResponse, nativeDesktopProbe && !hasVerdict);
     if (malformedTranslatedReason) {
       const totalLatency = Date.now() - startTime;
       const rawBytes = (() => {
