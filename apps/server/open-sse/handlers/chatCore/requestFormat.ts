@@ -97,8 +97,16 @@ export function resolveChatCoreRequestFormat(opts: {
     messagesBeta?.split(",").some(token => token.trim().toLowerCase() === TOOL_REVIEW_BETA) === true;
   // Reviews are session-specific. Desktop's separate classifier turns may
   // carry neither the beta nor the field, so also honor its client hint.
-  const requireFreshMessages = reviewRequested || (messages &&
-    getHeaderValueCaseInsensitive(clientRawRequest?.headers, "x-styx-client") === "claude-desktop");
+  const desktop = messages &&
+    getHeaderValueCaseInsensitive(clientRawRequest?.headers, "x-styx-client") === "claude-desktop";
+  const requireFreshMessages = reviewRequested || desktop;
+  // Desktop sends a single dot with a one-token budget to check its gateway.
+  // A client hint alone must never relax validation of chat or review turns.
+  const request = body as Record<string, unknown> | null;
+  const desktopProbe = desktop && !reviewRequested && request?.max_tokens === 1 &&
+    !request.system && !request.tools && !request.tool_choice &&
+    Array.isArray(request.messages) && request.messages.length === 1 &&
+    request.messages[0]?.role === "user" && request.messages[0]?.content === ".";
   const isResponsesEndpoint =
     /\/responses(?=\/|$)/i.test(endpointPath) || /^responses(?=\/|$)/i.test(endpointPath);
   const nativeCodexPassthrough = shouldUseNativeCodexPassthrough({
@@ -128,6 +136,7 @@ export function resolveChatCoreRequestFormat(opts: {
     hasSafeguards,
     reviewRequested,
     requireFreshMessages,
+    desktopProbe,
     isResponsesEndpoint,
     nativeCodexPassthrough,
     nativeXaiResponsesPassthrough,

@@ -336,9 +336,8 @@ export interface ReconnectMatch {
 }
 
 /**
- * Mutable work budget shared across a single resolveConversationId call's
- * candidate walks. `stepsLeft` counts DOWN one chain-node id computation per
- * step; `stepsUsed` reports total spend for observability/tests.
+ * Logical work budget shared by all candidate walks for one request. Reused
+ * edges cost the same steps so the cutoff and winning anchor stay stable.
  */
 export interface ReconnectWalkBudget {
   stepsLeft: number;
@@ -389,11 +388,9 @@ export interface FindReconnectMatchResult {
  *
  * #7847-class stall fix: the (start × anchor × walk) product over a long
  * duplicate-heavy history is bounded by a step budget (`maxSteps` /
- * `DEFAULT_RECONNECT_MAX_STEPS`), and turn content hashes are memoized via
- * `turnHashes` so each step hashes ~130 fixed-size bytes instead of re-hashing
- * the turn's full text. Budget exhaustion returns the best match verified so
- * far (possibly none) — degrading to "new conversation" downstream, never an
- * unverified attachment.
+ * `DEFAULT_RECONNECT_MAX_STEPS`). Memoize turn hashes across candidates and
+ * verified transitions within each candidate. Budget exhaustion returns the
+ * best match verified so far (possibly none), never an unverified attachment.
  */
 export function findReconnectMatch(
   chainTurns: CanonicalTurn[],
@@ -406,6 +403,10 @@ export function findReconnectMatch(
     stepsUsed: 0,
   };
   let best: ReconnectMatch | null = null;
+  // Repeated turns and overlapping suffixes revisit the same edges. Keep the
+  // last lookup per parent (including misses) for this candidate only. A
+  // different next turn still requires a fresh check against the stored IDs.
+  const edges = new Map<string, { hash: string; child: string | null }>();
 
   for (let s = 0; s < chainTurns.length; s++) {
     if (budget.stepsLeft <= 0) break;
@@ -423,9 +424,15 @@ export function findReconnectMatch(
       while (matchEndIndex < chainTurns.length && budget.stepsLeft > 0) {
         budget.stepsLeft -= 1;
         budget.stepsUsed += 1;
-        const nodeId = chainNodeIdFromHash(parent, turnHashes[matchEndIndex]);
-        if (!index.nodeIds.has(nodeId)) break;
-        parent = nodeId;
+        const hash = turnHashes[matchEndIndex];
+        let edge = edges.get(parent);
+        if (!edge || edge.hash !== hash) {
+          const id = chainNodeIdFromHash(parent, hash);
+          edge = { hash, child: index.nodeIds.has(id) ? id : null };
+          edges.set(parent, edge);
+        }
+        if (edge.child === null) break;
+        parent = edge.child;
         matchEndIndex++;
       }
       const anchorHasChild = index.parentsWithChildren.has(parent);
@@ -493,6 +500,7 @@ export async function resolveConversationId(
 
   const candidates = findAgenticConversationsByFingerprint(fingerprintHash);
   for (const candidate of candidates) {
+    if (walkBudget.stepsLeft <= 0) break;
     const index = getConversationTurnIndex(candidate.id);
     if (index.nodeIds.size === 0) continue;
 
