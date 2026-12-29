@@ -1,4 +1,4 @@
-import { modelLookup } from "./Usage.tsx";
+import { modelLookup } from "../lib/modelLookup.ts";
 import { ModelName } from "../components/ModelName.tsx";
 import { useConfirmation } from "../components/ConfirmationDialog";
 import { useTranslator } from "../lib/useTranslator.ts";

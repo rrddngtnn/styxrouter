@@ -33,7 +33,7 @@ test("analytics cache serves hits and invalidates immediately when usage writes 
 
     const first = await fetch(server.base + "/api/usage/analytics?range=all", { headers: { cookie } });
     expect(first.status).toBe(200);
-    expect(first.headers.get("x-styxrouter-analytics-cache")).toBeNull();
+    expect(first.headers.get("x-styxrouter-analytics-cache")).toBe("miss");
     const firstBody: any = await first.json();
     expect(firstBody.summary.totalRequests).toBe(0);
 
@@ -52,9 +52,23 @@ test("analytics cache serves hits and invalidates immediately when usage writes 
 
     const third = await fetch(server.base + "/api/usage/analytics?range=all", { headers: { cookie } });
     expect(third.status).toBe(200);
-    expect(third.headers.get("x-styxrouter-analytics-cache")).toBeNull();
+    expect(third.headers.get("x-styxrouter-analytics-cache")).toBe("miss");
     const thirdBody: any = await third.json();
     expect(thirdBody.summary.totalRequests).toBe(1);
+    const overview = server.base + "/api/usage/analytics?range=all&view=overview";
+    const lite = await fetch(overview, { headers: { cookie } });
+    expect(lite.headers.get("cache-control")).toBe("no-store");
+    expect(lite.headers.get("server-timing")).toMatch(/^analytics;dur=[\d.]+;desc="miss"$/);
+    const body = await lite.json();
+    expect(Object.keys(body).sort()).toEqual(["byModel", "dailyTrend", "provider", "range", "summary"]);
+    expect(body.dailyTrend).toEqual(thirdBody.dailyTrend);
+    expect(body.byModel).toEqual(thirdBody.byModel.slice(0, 6));
+    expect(thirdBody.summary).toMatchObject(body.summary);
+    expect((await fetch(overview, { headers: { cookie } })).headers.get("x-styxrouter-analytics-cache")).toBe("hit");
+    expect((await fetch(overview)).status).toBe(401);
+    const diagnostics = await (await fetch(server.base + "/api/process-health/latency", { headers: { cookie } })).json();
+    expect(diagnostics.analytics.overview).toMatchObject({ hits: 1, misses: 1 });
+    expect(diagnostics.analytics.full).toMatchObject({ hits: 1, misses: 2 });
   } finally {
     if (proc) await stopTestProcess(proc);
     rmSync(dir, { recursive: true, force: true });

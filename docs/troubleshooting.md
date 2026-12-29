@@ -20,6 +20,27 @@ Open `/panel/` with the trailing slash. Source installs need
 `bun run panel:build`; a running server does not build the panel. Health only
 checks the HTTP host, not provider credentials or successful inference.
 
+## Intermittently slow panel
+
+In the browser Network tab, compare the HTML, versioned JS/CSS, session check
+and API requests. Only cache successful, content-hashed panel bundles at the
+proxy. Keep HTML and API responses out of the proxy cache. Serve compressed
+bundles with `Vary: Accept-Encoding`. If an open tab references a retired
+chunk, reload it to fetch the current HTML.
+
+Compare the reverse proxy's request time and upstream header time against
+`GET /api/process-health/latency` in a signed-in administrator session. This
+uncached endpoint reports timer lateness sampled every 250 ms over the last
+minute, the process peak, stalls of at least 500 ms, and per-view analytics
+timings and cache counts. A stall warning in the service log is rate-limited
+to once a minute. A delayed timer alone does not identify a particular query.
+
+Overview requests use `view=overview` for summary, daily totals and the six
+top models. Usage keeps the full report. Successful analytics responses include
+`Server-Timing` and `X-StyxRouter-Analytics-Cache`. Results are cached in the
+process for at most 30 seconds; local usage, pricing and settings changes and
+external SQLite commits invalidate them. No persistent schema change is needed.
+
 ## Login fails
 
 Check `JWT_SECRET` and use the saved panel password. `INITIAL_PASSWORD` only

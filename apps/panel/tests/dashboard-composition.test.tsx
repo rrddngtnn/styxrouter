@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { DashboardView } from "../src/pages/Dashboard.tsx";
-import { modelLookup } from "../src/pages/Usage.tsx";
+import { modelLookup } from "../src/lib/modelLookup.ts";
 const loading = { status: "loading" as const, data: null, error: null };
 const ok = <T,>(data: T) => ({ status: "ok" as const, data, error: null });
 

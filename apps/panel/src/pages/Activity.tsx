@@ -1,4 +1,4 @@
-import { modelLookup } from "./Usage.tsx";
+import { modelLookup } from "../lib/modelLookup.ts";
 import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useEffect, useMemo, useState } from "react";

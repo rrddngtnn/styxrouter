@@ -1,4 +1,4 @@
-import { modelLookup } from "./Usage.tsx";
+import { modelLookup } from "../lib/modelLookup.ts";
 import { ModelName, useModelNames } from "../components/ModelName.tsx";
 import { useTranslator } from "../lib/useTranslator.ts";
 import { useRef, useState } from "react";
@@ -17,9 +17,10 @@ import "./dashboard.css";
 
 type State<T> = { status: string; data?: T | null; error?: Error | null; stale?: boolean; pending?: boolean };
 interface Log { id: string; timestamp: string; model?: string; provider?: string; status?: number; duration?: number; error?: string | null }
+type Overview = Pick<Analytics, "summary" | "dailyTrend" | "byModel">;
 interface Props {
   range: string; onRange: (range: string) => void; now: number;
-  health: State<{ ok: boolean; uptime_seconds?: number }>; stats: State<Analytics>;
+  health: State<{ ok: boolean; uptime_seconds?: number }>; stats: State<Overview>;
   conns: State<{ connections?: Connection[] }>; provs: State<{ providers?: ProviderInfo[] }>;
   nodes?: State<{ nodes?: { id: string; name: string; prefix: string | null }[] }>;
   modelNames?: ReadonlyMap<string, string>;
@@ -31,14 +32,17 @@ function statusMessage(state: State<unknown>) {
   return state.status === "error" ? <p role="alert" className="bad">{state.error?.message ?? tr("Data unavailable")}</p> : <p className="muted" role="status">{tr("Loading…")}</p>;
 }
 export function Dashboard() {
-  const modelNames = useModelNames();
   const [range, setRange] = useState("7d");
   const health = useFetch<{ ok: boolean; uptime_seconds?: number }>("/api/health/ping");
-  const stats = useFetch<Analytics>(`/api/usage/analytics?range=${range}`);
+  const stats = useFetch<Overview>(`/api/usage/analytics?range=${range}&view=overview`);
   const conns = useFetch<{ connections?: Connection[] }>("/api/connections");
   const provs = useFetch<{ providers?: ProviderInfo[] }>("/api/providers");
   const nodes = useFetch<{ nodes?: { id: string; name: string; prefix: string | null }[] }>("/api/provider-nodes");
   const logs = useFetch<Log[]>("/api/usage/call-logs?limit=10");
+  // Friendly names are optional: prioritize the cards, skip catalog work on
+  // empty installs and render raw IDs while the names load.
+  const modelNames = useModelNames(stats.status !== "loading" && logs.status !== "loading" &&
+    Boolean(stats.data?.byModel?.length || logs.data?.some(row => row.model)));
   const refreshAll = () => {
     health.reload();
     stats.reload();

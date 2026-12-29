@@ -15,7 +15,7 @@ test("process health subroutes expose only uncached process-local metrics over t
         STYX_VERSION: "v1.2.3", STYX_REVISION: "0123456789abcdef", STYX_RESTART_COUNT: "0" },
     });
     proc = server.proc;
-    const routes = ["cpu", "peak", "swap", "start", "runtime"];
+    const routes = ["cpu", "peak", "swap", "start", "runtime", "latency"];
     const publicHealth = await (await fetch(server.base + "/api/health")).json();
     expect(Object.keys(publicHealth).sort()).toEqual(["host", "ok", "version"]);
     for (const route of routes) {
@@ -41,6 +41,10 @@ test("process health subroutes expose only uncached process-local metrics over t
       version: "v1.2.3", revision: "0123456789ab", restartCount: 0,
       backupScheduler: { enabled: false, running: false, intervalHours: null, lastOutcome: null },
     });
+    const latency = await get("latency");
+    expect(latency.eventLoop.samples).toBeLessThanOrEqual(250);
+    expect(latency.eventLoop.peakMs).toBeGreaterThanOrEqual(0);
+    expect(latency.analytics.overview.hits).toBe(0);
     const start = await get("start");
     expect(Object.keys(start)).toEqual(["startedAt"]);
     expect(Number.isFinite(Date.parse(start.startedAt))).toBe(true);

@@ -16,8 +16,8 @@ try{
  await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'styx-panel-preferences',newValue:JSON.stringify({theme:'dark',language:'id',providerView:'rows'})})));
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark'&&document.documentElement.lang==='id');assert.equal(mutations().length,0);
  results.push({case:'same preference/system/storage changes',pass:true,mutationCount:0});
- await page.goto(origin+'/panel/activity');await page.getByRole('button',{name:'Live tail',exact:true}).click();
- await page.getByRole('tab',{name:'Webhook Notifikasi',exact:true}).click().catch(async()=>{await page.locator('[role="tab"]').nth(1).click();});
+ await page.goto(origin+'/panel/activity');await page.getByRole('button',{name:'Pantauan langsung',exact:true}).click();
+ await page.getByRole('tab',{name:'Webhook peringatan',exact:true}).click();
  const logCount=()=>calls.filter(r=>r.path==='/api/usage/call-logs').length;const stopped=logCount();await page.waitForTimeout(3300);assert.equal(logCount(),stopped);
  results.push({case:'activity inactive tab stops live read polling',pass:true});
  // 200% text is not a browser zoom substitute; recorded separately.

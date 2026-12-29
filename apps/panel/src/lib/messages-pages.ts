@@ -1,4 +1,5 @@
 export const pageMessages: Record<string, string> = {
+  "Unable to load this page.": "Halaman ini tidak dapat dimuat.",
   "CSV": "CSV",
   "JSON": "JSON",
   "Import conflicts with existing credentials; existing account was not changed": "Impor bertentangan dengan kredensial yang ada; akun yang ada tidak diubah",

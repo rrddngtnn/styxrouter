@@ -5,8 +5,8 @@ import "./catalog-controls.css";
 type NamedModel = { id: string; name?: string };
 
 /** ID -> display name for views that only have a model ID. Unknown IDs are simply absent. */
-export function useModelNames(): ReadonlyMap<string, string> {
-  const state = useFetch<{ data?: NamedModel[] }>("/v1/models?configuredOnly=true&prefix=canonical");
+export function useModelNames(enabled = true): ReadonlyMap<string, string> {
+  const state = useFetch<{ data?: NamedModel[] }>(enabled ? "/v1/models?configuredOnly=true&prefix=canonical" : null);
   return useMemo(() => new Map((state.status === "ok" ? state.data.data ?? [] : [])
     .flatMap((model) => model.name ? [[model.id, model.name] as const] : [])), [state.data]);
 }

@@ -32,6 +32,13 @@ test('populated provider analytics scopes raw, history, account, key and errors 
   expect(response.status).toBe(200);
   const j: any = await response.json();
   expect(j.summary.totalRequests).toBe(5);
+  const overview = await (await fetch(base + path + '&view=overview', {headers:{cookie}})).json();
+  expect(j.summary).toMatchObject(overview.summary);
+  expect(j.byModel).toEqual(overview.byModel);
+  expect(j.dailyTrend).toEqual(overview.dailyTrend);
+  expect(overview).not.toHaveProperty('activityMap');
+  expect(overview).not.toHaveProperty('byApiKey');
+  expect(overview).not.toHaveProperty('presetSummaries');
   expect(j.summary.totalTokens).toBe(150);
   expect(j.dailyTrend.reduce((sum: number, day: any) => sum + day.requests, 0)).toBe(5);
   expect(j.dailyTrend.reduce((sum: number, day: any) => sum + day.totalTokens, 0)).toBe(150);
