@@ -12,6 +12,12 @@ await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
 const key = 'synthetic-secret-sentinel';
 const manual = 'private/Org/Exact.Model';
+const desktopClaude = 'vendor/claude-sonnet-4-6';
+const desktopGpt = 'openai/fixture-model';
+const desktopGemini = 'google/gemini-pro';
+const desktopAlias = 'claude/openai/fixture-model';
+const desktopNoThink = 'no-think/openai/fixture-model';
+const desktopCombo = 'Team [Fallback]';
 const results = [];
 
 async function checkLayout(page, name) {
@@ -56,18 +62,20 @@ async function exercise(width, theme, language) {
       if (url.pathname.endsWith('/v1/messages')) {
         assert.equal(req.headers()['anthropic-version'], '2023-06-01');
         assert.equal(req.headers()['x-styx-client'], 'claude-desktop');
-        if (requests.filter(r => r.path === url.pathname).length > 1) {
+        if (requests.filter(r => r.path === url.pathname).length > 2) {
           return route.fulfill({ json: { type: 'error', error: { message: `denied ${key}` } } });
         }
         return route.fulfill({ json: { type: 'message', role: 'assistant', content: [
-          { type: 'thinking', thinking: 'private' }, { type: 'text', text: `Claude reply ${key}` },
+          { type: 'thinking', thinking: 'private' }, { type: 'text', text: `Messages fixture reply ${key}` },
         ] } });
       }
       if (requests.length === 2) return route.fulfill({ json: { status: 'failed', error: { message: `fixture error ${key}` } } });
       return route.fulfill({ json: { output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: `fixture reply ${key}` }] }] } });
     }
     if (url.pathname === '/v1/models') return route.fulfill({ json: { data: [
-      ...known['/v1/models'].data, { id: 'vendor/claude-sonnet-4-6', type: 'chat' }, { id: 'vendor/claude-image', type: 'image' },
+      ...known['/v1/models'].data, { id: desktopClaude, type: 'chat' }, { id: desktopCombo, owned_by: 'combo', type: 'chat' },
+      { id: desktopAlias, name: 'Fixture gateway alias', type: 'chat' }, { id: desktopNoThink, type: 'chat' },
+      { id: 'vendor/claude-image', type: 'image' },
     ] } });
     if (/^\/(api|v1)\//.test(url.pathname)) return route.fulfill({ json: known[url.pathname] ?? {} });
     return route.continue();
@@ -263,27 +271,51 @@ async function exercise(width, theme, language) {
   assert.equal(discovery.inferenceGatewayApiKey, 'YOUR_STYX_KEY');
   assert.equal(discovery.modelDiscoveryEnabled, true);
   assert.ok(!discovery.inferenceModels);
+  await page.locator('.tools-note').filter({ hasText: local(/show the original model ID/, /menampilkan ID model asli/) }).waitFor();
+  assert.match(await page.locator('.tools-note').innerText(), local(/do not support provider reviews/, /tidak mendukung peninjauan oleh penyedia/));
   await settings(true);
   assert.equal(await target.inputValue(), '');
+  assert.equal(await target.getAttribute('placeholder'), desktopClaude, 'preserves the suggested Claude default');
   await target.click();
   const options = page.locator('.model-suggestions [role=option]');
   await options.first().waitFor();
-  assert.equal(await options.count(), 1, 'only Claude chat IDs are suggested');
-  await target.press('Escape');
-  await target.fill('openai/fixture-model');
-  assert.equal(await probe.isDisabled(), true);
+  assert.deepEqual(await options.locator('code').allTextContents(), [desktopGpt, desktopClaude, desktopCombo, desktopAlias, desktopNoThink]);
+  assert.match(await options.filter({ hasText: desktopAlias }).innerText(), /Fixture gateway alias/);
+  await options.filter({ hasText: desktopCombo }).click();
+  assert.equal(await target.inputValue(), desktopCombo);
+  assert.equal(await probe.isEnabled(), true);
   await target.fill('vendor/claude-image');
   assert.equal(await probe.isDisabled(), true);
+  await target.fill('invalid,id');
+  assert.equal(await probe.isDisabled(), true);
+  await target.fill(desktopGpt);
+  await options.first().waitFor();
+  await target.press('Escape');
+  await page.locator('.model-suggestions').waitFor({ state: 'detached' });
+  // Earlier clipboard confirmations can cover the probe on a narrow viewport.
+  if (mobile) await probe.evaluate(button => button.scrollIntoView({ block: 'center' }));
+  await probe.click();
+  assert.ok((await dialog.innerText()).includes(desktopGpt));
+  assert.doesNotMatch(await dialog.innerText(), /styx-claude-desktop-/);
+  await confirm(true);
+  await page.locator('.probe-ok .tools-probe-reply').filter({ hasText: 'Messages fixture reply [REDACTED]' }).waitFor();
+  assert.equal(await page.locator('.probe-ok code').textContent(), desktopGpt);
+  const discoveryProbe = requests.at(-1);
+  assert.match(discoveryProbe.body.model, /^styx-claude-desktop-/);
+  assert.deepEqual(discoveryProbe, { method: 'POST', path: '/test-prefix/v1/messages', auth: true,
+    body: { model: discoveryProbe.body.model, messages: [{ role: 'user', content: 'Reply with the word ok.' }], max_tokens: 32, stream: false } });
+  confirmed++;
   const claudeID = 'private/Org/claude-opus-4-6';
-  await target.fill(claudeID);
   const source = page.getByRole('combobox', { name: local('Credential source', 'Sumber kredensial') });
   const claudePicker = page.getByRole('combobox', { name: local('Claude Desktop model picker', 'Pilihan model Claude Desktop') });
   await selectChoice(claudePicker, 'pin');
   assert.equal(await additional.inputValue(), '', 'Antigravity draft stays separate');
-  await additional.fill('codex/gpt-5.4');
-  assert.equal(await code.count(), 0);
-  assert.equal(await probe.isDisabled(), true);
-  await additional.fill(`vendor/claude-sonnet-4-6\n${claudeID}`);
+  for (const invalid of ['vendor/claude-image', 'invalid,id']) {
+    await additional.fill(invalid);
+    assert.equal(await code.count(), 0);
+    assert.equal(await probe.isDisabled(), true);
+  }
+  await additional.fill([desktopGemini, claudeID, desktopAlias, desktopCombo, desktopGpt].join('\n'));
   await selectChoice(source, 'keyring');
   await settings(false);
   await checkLayout(page, 'claude-keyring');
@@ -292,7 +324,17 @@ async function exercise(width, theme, language) {
   const raw = await readFile(await profile.path(), 'utf8');
   assert.equal(raw, await code.textContent());
   assert.ok(!raw.includes(key));
-  assert.deepEqual(JSON.parse(raw).inferenceModels, [{ name: claudeID }, { name: 'vendor/claude-sonnet-4-6' }]);
+  const pinned = JSON.parse(raw);
+  assert.equal(pinned.modelDiscoveryEnabled, false);
+  assert.deepEqual(pinned.inferenceModels.map(({ name, labelOverride }) => labelOverride ?? name),
+    [desktopGpt, desktopGemini, claudeID, desktopAlias, desktopCombo]);
+  assert.deepEqual(pinned.inferenceModels[2], { name: claudeID });
+  const translated = pinned.inferenceModels.filter(entry => entry.name !== claudeID);
+  assert.equal(new Set(translated.map(entry => entry.name)).size, translated.length);
+  for (const entry of translated) {
+    assert.deepEqual(Object.keys(entry).sort(), ['labelOverride', 'name']);
+    assert.match(entry.name, /^styx-claude-desktop-/);
+  }
   await examples.last().click();
   await code.filter({ hasText: 'secret-tool store' }).waitFor();
   await copy.click();
@@ -301,14 +343,15 @@ async function exercise(width, theme, language) {
   await settings(true);
   await probe.click();
   assert.match(await dialog.innerText(), /test-prefix\/v1\/messages/);
-  assert.ok((await dialog.innerText()).includes(claudeID));
+  assert.ok((await dialog.innerText()).includes(desktopGpt));
+  assert.ok(!(await dialog.innerText()).includes(pinned.inferenceModels[0].name));
   await confirm(false);
   assert.equal(requests.length, confirmed);
   await probe.click();
   await confirm(true);
-  await page.locator('.probe-ok .tools-probe-reply').filter({ hasText: 'Claude reply [REDACTED]' }).waitFor();
-  assert.deepEqual(requests.at(-1), { method: 'POST', path: '/test-prefix/v1/messages', auth: true,
-    body: { model: claudeID, messages: [{ role: 'user', content: 'Reply with the word ok.' }], max_tokens: 32, stream: false } });
+  await page.locator('.probe-ok .tools-probe-reply').filter({ hasText: 'Messages fixture reply [REDACTED]' }).waitFor();
+  assert.deepEqual(requests.at(-1), discoveryProbe);
+  assert.equal(requests.at(-1).body.model, pinned.inferenceModels[0].name);
   confirmed++;
   if (width === 1440 && theme === 'dark' && language === 'en') {
     await probe.click();

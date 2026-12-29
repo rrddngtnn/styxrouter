@@ -8,6 +8,7 @@ COPY apps/panel/package.json ./apps/panel/package.json
 COPY apps/server/package.json ./apps/server/package.json
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY apps/panel/ ./apps/panel/
+COPY apps/server/src/shared/utils/desktopRoutes.ts ./apps/server/src/shared/utils/desktopRoutes.ts
 RUN bun run panel:build
 
 # 2) Production dependencies from the workspace root lockfile

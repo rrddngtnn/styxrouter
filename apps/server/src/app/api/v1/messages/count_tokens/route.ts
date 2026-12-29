@@ -4,9 +4,14 @@ import { isValidationFailure, validateBody } from "@/shared/validation/helpers";
 import { countTextTokens, type TokenizerContext } from "@/shared/utils/tiktokenCounter";
 import { getExecutor } from "@styxrouter/open-sse/executors/index.ts";
 import { runWithProxyContext } from "@styxrouter/open-sse/utils/proxyFetch.ts";
-import { getModelInfo } from "@/sse/services/model";
+import { getCombo, getComboForModel, getModelInfo } from "@/sse/services/model";
+import { resolveRoutingModel } from "@/sse/handlers/resolveRoutingModel";
+import { resolveCcDiscoveryAliasStrip } from "@/lib/ccDiscoveryAliasResolve";
+import { stripContextWindowSuffix } from "@styxrouter/open-sse/services/model.ts";
+import { applyNoThinkingAlias } from "@styxrouter/open-sse/utils/noThinkingAlias.ts";
 import { getProviderCredentials } from "@/sse/services/auth";
 import { enforceApiKeyPolicy } from "@/shared/utils/apiKeyPolicy";
+import { restoreDesktopModel } from "@/shared/utils/desktopRoutes";
 import { safeResolveProxy } from "@/sse/handlers/chatHelpers";
 import * as log from "@/sse/utils/logger";
 import { isInputTokenCountPlausible } from "@styxrouter/open-sse/utils/usageTracking.ts";
@@ -41,8 +46,21 @@ export async function POST(request) {
     });
   }
   const body = validation.data;
+  if (!restoreDesktopModel(request, body)) {
+    return Response.json({ error: "Invalid Desktop routing ID." }, { status: 400, headers: CORS_HEADERS });
+  }
 
-  const requestedModel = typeof body.model === "string" ? body.model : "";
+  const desktop = request.headers.get("x-styx-client") === "claude-desktop";
+  let requestedModel = typeof body.model === "string" ? body.model : "";
+  if (desktop && requestedModel) {
+    // Follow Messages routing before policy: a Claude Code mirror's first
+    // segment identifies the client, not the provider to send the text to.
+    applyNoThinkingAlias(body, { claudeFormat: true });
+    let route = resolveRoutingModel(request, { model: String(body.model) }) || requestedModel;
+    if (!(await getCombo(route))) route = stripContextWindowSuffix(route) || route;
+    requestedModel = (await resolveCcDiscoveryAliasStrip(route)).model;
+    body.model = requestedModel;
+  }
   const policy = await enforceApiKeyPolicy(request, requestedModel || null);
   if (policy.rejection) {
     return policy.rejection;
@@ -52,7 +70,9 @@ export async function POST(request) {
     model: requestedModel || undefined,
   };
   const estimated = buildEstimatedCountResponse(body, tokenizerContext);
-  if (!requestedModel) {
+  // A combo has no single provider before dispatch. Don't send the user's
+  // conversation to an unrelated provider inferred from the combo name.
+  if (!requestedModel || (desktop && await getComboForModel(requestedModel))) {
     return estimated;
   }
   const allowedConnections = policy.apiKeyInfo?.allowedConnections?.length

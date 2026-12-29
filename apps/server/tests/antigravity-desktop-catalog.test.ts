@@ -2,6 +2,7 @@ import "./helpers/test-secrets";
 import { expect, test } from "bun:test";
 import { SignJWT } from "jose";
 import { gatewayChatModels } from "../server/gatewayCatalog";
+import { desktopModelEntry, restoreDesktopModel } from "../src/shared/utils/desktopRoutes";
 import { createApiKey, updateApiKeyPermissions } from "../src/lib/db/apiKeys";
 import { createProviderConnection } from "../src/lib/db/providers";
 import { createCombo } from "../src/lib/db/combos";
@@ -65,9 +66,14 @@ test("compact discovery and ordinary clients share no projected response across 
     const desktop = await get({ ...headers, ...claude }, "?configuredOnly=false&prefix=dual");
     expect(desktop.headers.get("cache-control")).toContain("no-store");
     expect(desktop.headers.get("vary")).toContain("X-Styx-Client");
-    expect((await desktop.json()).data).toEqual([
-      { id: `inferway/${expected}`, type: "model", display_name: expect.any(String) },
+    const id = `inferway/${expected}`;
+    const { data } = await desktop.json();
+    expect(data).toEqual([
+      { id: desktopModelEntry(id).name, type: "model", display_name: expected === a ? expect.any(String) : id },
     ]);
+    const body = { model: data[0].id };
+    expect(restoreDesktopModel(new Request("http://localhost/v1/messages", { headers: claude }), body)).toBe(true);
+    expect(body.model).toBe(id);
     expect(JSON.stringify(result)).not.toContain(key);
     const original = await (await get(headers, "?configuredOnly=true&prefix=canonical&effort=compact")).json();
     expect(original.data.find(row => row.id === `inferway/${expected}`)?.type).toBe("chat");
@@ -94,5 +100,8 @@ test("desktop hides denied public IDs and combos, even when their underlying mod
   expect(ids).not.toContain("Private");
   expect(ids).not.toContain("inferhub/Hidden");
   const forClaude = await get({ ...claude, authorization: `Bearer ${key.key}` });
-  expect((await forClaude.json()).data.map(row => row.id)).toEqual(ids);
+  const entries = (await forClaude.json()).data;
+  expect(entries.map(row => row.id)).toEqual(ids.map(id => desktopModelEntry(id).name));
+  expect(entries.find(row => row.display_name === "Team")?.id).toStartWith("styx-claude-desktop-");
+  expect(entries.map(row => row.display_name)).not.toContain("Private");
 }, 20_000);

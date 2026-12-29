@@ -71,6 +71,7 @@ test("model suggestions match names and IDs, deduplicate exact IDs and keep stab
   expect(modelSuggestions(catalog, " CODEX/gPt ")).toEqual(ordered);
   expect(modelSuggestions(catalog, "aSSISTant")).toEqual([catalog[1]]);
   expect(modelSuggestions(catalog, "private/CaseSensitive")).toEqual([]);
+  expect(modelSuggestions(catalog, "no-think/", true)).toEqual([catalog[2]]);
 });
 
 test("reusable states announce loading and expose a useful empty action", () => {
