@@ -12,7 +12,7 @@
  */
 
 import { normalizePayloadForLog } from "@/lib/logPayloads";
-import { extractSSEErrorMessage } from "../sseParser.ts";
+import { extractSSEErrorMessage, isCompleteClaudeProbeStream } from "../sseParser.ts";
 import { readNonStreamingResponseBody } from "./nonStreamingResponseBody.ts";
 import {
   normalizeNonStreamingEventPayload,
@@ -59,6 +59,7 @@ export type NonStreamingParseResult =
 export async function parseNonStreamingResponseBody(opts: {
   providerResponse: Response;
   upstreamStream: boolean;
+  desktopProbe?: boolean;
   providerHeaders: Record<string, unknown> | Headers | null | undefined;
   finalBody: unknown;
   targetFormat: string;
@@ -69,7 +70,9 @@ export async function parseNonStreamingResponseBody(opts: {
     opts;
 
   const contentType = (providerResponse.headers.get("content-type") || "").toLowerCase();
-  const rawBody = await readNonStreamingResponseBody(providerResponse, contentType, upstreamStream);
+  const rawBody = await readNonStreamingResponseBody(
+    providerResponse, contentType, upstreamStream, undefined, opts.desktopProbe
+  );
   const normalizedProviderPayload = normalizePayloadForLog(rawBody);
   const looksLikeSSE =
     contentType.includes("text/event-stream") ||
@@ -78,6 +81,14 @@ export async function parseNonStreamingResponseBody(opts: {
 
   if (looksLikeSSE) {
     const streamPayload = normalizeNonStreamingEventPayload(rawBody, contentType);
+    if (opts.desktopProbe && !isCompleteClaudeProbeStream(streamPayload)) {
+      return {
+        kind: "invalid_sse",
+        message: "Incomplete or failed Messages stream during the gateway connection check",
+        looksLikeSSE: true,
+        normalizedProviderPayload,
+      };
+    }
     const streamKind = contentType.includes("application/x-ndjson") ? "NDJSON" : "SSE";
     if (shouldTreatBufferedEventResponseAsExpected(upstreamStream, providerHeaders, finalBody)) {
       log?.debug?.(

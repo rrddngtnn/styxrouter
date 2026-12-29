@@ -51,7 +51,8 @@ export async function readNonStreamingResponseBody(
   response: Response,
   contentType: string,
   upstreamStream: boolean,
-  maxBytes: number = MAX_NONSTREAMING_RESPONSE_BYTES
+  maxBytes: number = MAX_NONSTREAMING_RESPONSE_BYTES,
+  requireClaudeStop = false
 ): Promise<string> {
   if (
     !upstreamStream ||
@@ -66,7 +67,7 @@ export async function readNonStreamingResponseBody(
     return withBodyTimeout<string>(response.text());
   }
 
-  return drainNonStreamingSseBody(response.body, maxBytes);
+  return drainNonStreamingSseBody(response.body, maxBytes, requireClaudeStop);
 }
 
 /**
@@ -104,13 +105,15 @@ async function readNextNonStreamingChunk(
 
 async function drainNonStreamingSseBody(
   body: ReadableStream<Uint8Array>,
-  maxBytes: number
+  maxBytes: number,
+  requireClaudeStop: boolean
 ): Promise<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const terminalState: NonStreamingSseTerminalState = {
     currentEvent: "",
     pendingLine: "",
+    requireClaudeStop,
   };
   let rawBody = "";
   let bytesSeen = 0;

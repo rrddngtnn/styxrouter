@@ -101,6 +101,8 @@ function isNonStreamingSseTerminalType(eventType: string): boolean {
 export type NonStreamingSseTerminalState = {
   currentEvent: string;
   pendingLine: string;
+  /** A probe delta may still be followed by an error in the next chunk. */
+  requireClaudeStop?: boolean;
 };
 
 function hasClaudeTerminalMessageDelta(parsed: unknown, eventType: string): boolean {
@@ -178,7 +180,7 @@ function processNonStreamingSseTerminalLine(
         : state.currentEvent;
     return (
       isNonStreamingSseTerminalType(eventType) ||
-      hasClaudeTerminalMessageDelta(parsed, eventType) ||
+      (!state.requireClaudeStop && hasClaudeTerminalMessageDelta(parsed, eventType)) ||
       hasGeminiTerminalFinishReason(parsed)
     );
   } catch {

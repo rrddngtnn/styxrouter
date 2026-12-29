@@ -69,7 +69,7 @@ export function extractSSEErrorMessage(rawSSE: unknown): string | null {
  * Convert OpenAI-style SSE chunks into a single non-streaming JSON response.
  * Used as a fallback when upstream returns text/event-stream for stream=false.
  */
-function readSSEEvents(rawSSE) {
+function readSSEEvents(rawSSE, onMalformed?: () => void) {
   const lines = String(rawSSE || "").split("\n");
   const events = [];
   let currentEvent = "";
@@ -77,6 +77,7 @@ function readSSEEvents(rawSSE) {
 
   const flush = () => {
     if (currentData.length === 0) {
+      if (currentEvent === "error") onMalformed?.();
       currentEvent = "";
       return;
     }
@@ -84,6 +85,7 @@ function readSSEEvents(rawSSE) {
     const payload = currentData.join("\n").trim();
     currentData = [];
     if (!payload || payload === "[DONE]") {
+      if (currentEvent === "error") onMalformed?.();
       currentEvent = "";
       return;
     }
@@ -104,7 +106,8 @@ function readSSEEvents(rawSSE) {
         data,
       });
     } catch {
-      // Ignore malformed SSE events and continue best-effort parsing.
+      // Ordinary callers parse best-effort. Probes need positive evidence.
+      onMalformed?.();
     }
 
     currentEvent = "";
@@ -120,7 +123,7 @@ function readSSEEvents(rawSSE) {
     if (line.startsWith("event:")) {
       // Some relays omit the blank separator between Claude events. Flush the
       // previous event before accepting the next event name.
-      if (currentData.length > 0) flush();
+      if (currentData.length > 0 || currentEvent === "error") flush();
       currentEvent = line.slice(6).trim();
       continue;
     }
@@ -138,6 +141,37 @@ function readSSEEvents(rawSSE) {
 
   flush();
   return events;
+}
+
+// The general converter can synthesize an ID and default the role. Neither is
+// sufficient proof of a successful Desktop connection check. Validate the
+// provider's own envelope before flattening the buffered stream into JSON.
+export function isCompleteClaudeProbeStream(rawSSE: string): boolean {
+  let malformed = false;
+  const events = readSSEEvents(rawSSE, () => { malformed = true; });
+  if (malformed) return false;
+  let phase: "start" | "content" | "stop" | "done" = "start";
+  for (const { event, data } of events) {
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+        (event && event !== data.type) || data.type === "error" || Object.hasOwn(data, "error")) return false;
+    if (data.type === "ping") continue;
+    if (data.type === "message_start") {
+      const message = data.message;
+      if (phase !== "start" || message?.type !== "message" || message.role !== "assistant" ||
+          typeof message.id !== "string" || !message.id.trim() || Object.hasOwn(message, "error")) return false;
+      phase = "content";
+    } else if (data.type === "message_stop") {
+      if (phase !== "stop") return false;
+      phase = "done";
+    } else if (phase !== "content") {
+      return false;
+    } else if (data.type === "message_delta") {
+      if (!data.delta || typeof data.delta !== "object" || Object.hasOwn(data.delta, "error")) return false;
+      if (data.delta.stop_reason === "max_tokens" && data.usage?.output_tokens !== 1) return false;
+      if (typeof data.delta.stop_reason === "string" && data.delta.stop_reason) phase = "stop";
+    }
+  }
+  return phase === "done";
 }
 
 function toRecord(value) {

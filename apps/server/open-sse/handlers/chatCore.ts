@@ -4705,6 +4705,7 @@ export async function handleChatCore({
     const parsed = await parseNonStreamingResponseBody({
       providerResponse,
       upstreamStream,
+      desktopProbe: desktopProbe && isClaudePassthrough,
       providerHeaders,
       finalBody,
       targetFormat,
