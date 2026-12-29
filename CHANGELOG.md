@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.19 | 2026-12-30 | Reuse verified lookups when matching long conversation histories. Preserve native one-token truncations during Claude Desktop connection checks instead of returning a false 502. No database migration. |
 | v0.5.18 | 2026-12-29 | Load panel pages on demand, fetch a smaller Overview report and defer model labels until needed. Reuse analytics aggregates, invalidate cached reports on relevant writes and expose event-loop delay and analytics timing to signed-in administrators. No database migration. |
 | v0.5.17 | 2026-12-29 | Choose GPT, Gemini, custom chat routes and combos in Claude Desktop through automatic discovery or ordered pins. StyxRouter preserves the original labels and checks access on the restored target for Messages and token counts. Translated routes still reject unsupported tool reviews. No database migration. |
 | v0.5.16 | 2026-12-29 | Connect Claude Desktop through its third-party gateway mode with a downloadable, key-free configuration, automatic discovery or pinned Claude models, and optional Linux keyring storage. Provider tool reviews pass through native Messages routes unchanged; routes that cannot preserve them return `400 unsupported_safeguards`. No database migration. |

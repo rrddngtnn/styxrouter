@@ -2187,6 +2187,8 @@ export async function handleChatCore({
     : null;
   let antigravitySignatureReplay: { namespace: string; sessionScope: string | null } | undefined;
   const isClaudePassthrough = sourceFormat === FORMATS.CLAUDE && targetFormat === FORMATS.CLAUDE;
+  // Both the semaphore's initial drain and the parser must wait for message_stop.
+  const requireClaudeProbeStop = desktopProbe && isClaudePassthrough;
   const nativeMessagesBeta = isClaudePassthrough ? messagesBeta : null;
   const isClaudeCodeCompatible = usesClaudeBridge(provider, targetFormat, credentials);
   const isClaudeCodeSemanticPassthrough = isClaudeCodeSemanticPassthroughRequest({
@@ -3513,7 +3515,9 @@ export async function handleChatCore({
         const payload = await readNonStreamingResponseBody(
           rawResult.response,
           contentType,
-          upstreamStream
+          upstreamStream,
+          undefined,
+          requireClaudeProbeStop
         );
         releaseRawResultAccountSemaphore();
         releaseRawResultAccountSemaphore = () => {};
@@ -4705,6 +4709,7 @@ export async function handleChatCore({
     const parsed = await parseNonStreamingResponseBody({
       providerResponse,
       upstreamStream,
+      desktopProbe: requireClaudeProbeStop,
       providerHeaders,
       finalBody,
       targetFormat,
@@ -4760,7 +4765,7 @@ export async function handleChatCore({
     let responseBody = parsed.responseBody;
     let responsePayloadFormat = parsed.responsePayloadFormat;
     // Check the provider's metering before any client-side usage estimates.
-    const nativeDesktopProbe = desktopProbe && isClaudePassthrough &&
+    const nativeDesktopProbe = requireClaudeProbeStop &&
       responsePayloadFormat === FORMATS.CLAUDE && providerResponse.status === 200 &&
       responseBody.stop_reason === "max_tokens" && Array.isArray(responseBody.content) &&
       responseBody.content.length === 0 && isJsonRecord(responseBody.usage) &&
