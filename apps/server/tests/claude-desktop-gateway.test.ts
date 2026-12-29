@@ -1,13 +1,15 @@
 import "./helpers/test-secrets";
 import "./helpers/require-isolated-runner";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createApiKey } from "../src/lib/db/apiKeys";
+import { createApiKey, updateApiKeyPermissions } from "../src/lib/db/apiKeys";
+import { desktopModelEntry, restoreDesktopModel } from "../src/shared/utils/desktopRoutes";
 import { createProviderConnection } from "../src/lib/db/providers";
+import { createCombo } from "../src/lib/db/combos";
+import { comboNameSchema } from "../src/shared/validation/schemas/combo";
 import { startTestServer } from "./helpers/start-test-server";
 import { stopTestProcess } from "./helpers/stop-test-process";
 
 const models = ["fixture-messages", "fixture-responses", "fixture-gemini"] as const;
-type Model = (typeof models)[number];
 type UpstreamCall = { model: string; auth: boolean; url: string; body: Record<string, any> };
 const firstTurn = [{ role: "user", content: "request-tool" }];
 const toolOutput = "fixture-tool-result";
@@ -20,6 +22,7 @@ beforeAll(async () => {
     name: "Claude Desktop fixture", isActive: true,
   });
   key = (await createApiKey("claude-desktop-fixture", "test-machine")).key;
+  await createCombo({ name: "Team Router", strategy: "priority", models: ["opencode-zen/fixture-responses"], isActive: true });
   // Inherit the isolated runner's dotenv-free working directory and sandbox database.
   server = await startTestServer(process.execPath, {
     env: { ...process.env, STYX_DISABLE_TOKEN_HEALTHCHECK: "1", DISABLE_PROVIDER_LIMITS_AUTO_SYNC: "1" },
@@ -28,20 +31,20 @@ beforeAll(async () => {
 
 afterAll(() => stopTestProcess(server?.proc));
 
-function postMessages(model: Model, stream: boolean, messages: unknown[], bearer?: string, review = false) {
-  return fetch(`${server.base}/v1/messages`, {
+function postMessages(model: string, stream: boolean, messages: unknown[], bearer?: string, options: { review?: boolean; count?: boolean } = {}) {
+  return fetch(`${server.base}/v1/messages${options.count ? "/count_tokens" : ""}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "anthropic-version": "2023-06-01",
       "x-styx-client": "claude-desktop",
-      ...(review ? { "anthropic-beta": "dangerous-tool-use-2026-09-03" } : {}),
+      ...(options.review ? { "anthropic-beta": "dangerous-tool-use-2026-09-03" } : {}),
       "cache-control": "no-cache",
       ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
     },
     body: JSON.stringify({
-      model: `opencode-zen/${model}`, stream, max_tokens: 64, messages,
-      ...(review ? { safeguards: { fixture: true } } : {}),
+      model, stream, max_tokens: 64, messages,
+      ...(options.review ? { safeguards: { fixture: true } } : {}),
       tools: [{
         name: "read_file",
         input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
@@ -97,18 +100,88 @@ async function readBlock(response: Response, stream: boolean, type: "tool_use" |
 
 test("Claude Desktop /v1/messages rejects a missing bearer key before dispatch", async () => {
   const before = (await upstreamCalls()).length;
-  const response = await postMessages("fixture-messages", false, firstTurn);
+  const response = await postMessages(desktopModelEntry("opencode-zen/fixture-messages").name, false, firstTurn);
   await response.text();
   expect(response.status).toBe(401);
   expect(await upstreamCalls()).toHaveLength(before);
 });
 
+test("Desktop wire names are client-scoped and round-trip exact routes", () => {
+  const desktop = new Request("http://localhost/v1/messages", { headers: { "X-Styx-Client": "claude-desktop" } });
+  const other = new Request(desktop.url);
+  const ids = ["codex/gpt-6.3-astra", "agy/gemini-4-argon", "Team A", "team A", "vendor/Org/模型-2", "Team [1m]"];
+  const names = new Set<string>();
+  for (const id of ids) {
+    const entry = desktopModelEntry(id);
+    expect(entry.labelOverride).toBe(id);
+    expect(entry.name).toStartWith("styx-claude-desktop-v1:");
+    expect(comboNameSchema.safeParse(entry.name).success).toBe(false);
+    names.add(entry.name);
+    const body = { model: entry.name };
+    expect(restoreDesktopModel(other, body)).toBe(true);
+    expect(body.model).toBe(entry.name);
+    expect(restoreDesktopModel(desktop, body)).toBe(true);
+    expect(body.model).toBe(id);
+  }
+  expect(names.size).toBe(ids.length);
+  const literal = { model: "styx-claude-desktop-v1-5465616d" };
+  expect(comboNameSchema.safeParse(literal.model).success).toBe(true);
+  expect(restoreDesktopModel(desktop, literal)).toBe(true);
+  expect(literal.model).toBe("styx-claude-desktop-v1-5465616d");
+  const pinned = { model: desktopModelEntry(literal.model).name };
+  expect(restoreDesktopModel(desktop, pinned)).toBe(true);
+  expect(pinned).toEqual(literal);
+  expect(desktopModelEntry("vendor/Org/claude-sonnet-4-6")).toEqual({ name: "vendor/Org/claude-sonnet-4-6" });
+});
+
+test("malformed aliases and denied targets fail before dispatch, including token counts", async () => {
+  const before = (await upstreamCalls()).length;
+  const target = "opencode-zen/fixture-responses";
+  const wire = desktopModelEntry(target).name;
+  const limited = await createApiKey("limited", "fixture");
+  await updateApiKeyPermissions(limited.id, { blockedModels: [target] });
+  for (const count of [false, true]) {
+    for (const bad of ["", "a", "zz", "ff", "00", "61".repeat(513), Buffer.from(wire).toString("hex")]) {
+      const response = await postMessages(`styx-claude-desktop-v1:${bad}`, false, firstTurn, key, { count });
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(await response.json())).toContain("Invalid Desktop routing ID");
+    }
+    const denied = await postMessages(wire, false, firstTurn, limited.key, { count });
+    expect([400, 403]).toContain(denied.status);
+    expect(JSON.stringify(await denied.json())).toContain(target);
+  }
+  expect(await upstreamCalls()).toHaveLength(before);
+}, 15_000);
+
+test("Desktop discovery routes an allowed combo and rejects the same pin for another key", async () => {
+  const allowed = await createApiKey("combo-allowed", "fixture");
+  await updateApiKeyPermissions(allowed.id, { allowedCombos: ["combo/Team Router"] });
+  const limited = await createApiKey("combo-denied", "fixture");
+  await updateApiKeyPermissions(limited.id, { allowedCombos: ["combo/Other"] });
+  const response = await fetch(`${server.base}/v1/models`, {
+    headers: { authorization: `Bearer ${allowed.key}`, "X-Styx-Client": "claude-desktop" },
+  });
+  expect(response.status).toBe(200);
+  const row = (await response.json()).data.find(entry => entry.display_name === "Team Router");
+  expect(row?.id).toBe(desktopModelEntry("Team Router").name);
+  const before = (await upstreamCalls()).length;
+  const denied = await postMessages(row.id, false, firstTurn, limited.key);
+  expect(denied.status).toBe(403);
+  expect(await upstreamCalls()).toHaveLength(before);
+  const message = await postMessages(row.id, false, firstTurn, allowed.key);
+  expect(await readBlock(message, false, "tool_use")).toMatchObject({ name: "read_file" });
+  expect((await upstreamCalls()).slice(before).map(call => call.model)).toEqual(["fixture-responses"]);
+}, 20_000);
+
 test("review context is not dispatched to protocols that cannot carry it", async () => {
   const before = (await upstreamCalls()).length;
   for (const model of ["fixture-responses", "fixture-gemini"] as const) {
-    const response = await postMessages(model, false, firstTurn, key, true);
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: { code: "unsupported_safeguards" } });
+    const id = `opencode-zen/${model}`;
+    for (const wire of [id, desktopModelEntry(id).name]) {
+      const response = await postMessages(wire, false, firstTurn, key, { review: true });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "unsupported_safeguards" } });
+    }
   }
   expect(await upstreamCalls()).toHaveLength(before);
 }, 20_000);
@@ -117,7 +190,8 @@ for (const model of models) {
   for (const stream of [false, true]) {
     test(`Claude Desktop /v1/messages: ${model} tool round trip (${stream ? "split SSE" : "JSON"})`, async () => {
       const before = (await upstreamCalls()).length;
-      const tool = await readBlock(await postMessages(model, stream, firstTurn, key), stream, "tool_use");
+      const wire = desktopModelEntry(`opencode-zen/${model}`).name;
+      const tool = await readBlock(await postMessages(wire, stream, firstTurn, key), stream, "tool_use");
       expect(tool.name).toBe("read_file");
       expect(tool.input).toEqual({ path: "fixture" });
       expect(tool.id).toMatch(/\S/);
@@ -125,7 +199,7 @@ for (const model of models) {
 
       // The fixture scans the entire history for the trigger. Replace it to avoid replaying the call.
       const result = { type: "tool_result", tool_use_id: tool.id, content: toolOutput };
-      const follow = await postMessages(model, stream, [
+      const follow = await postMessages(wire, stream, [
         { role: "user", content: "continue" },
         { role: "assistant", content: [tool] },
         { role: "user", content: [result] },

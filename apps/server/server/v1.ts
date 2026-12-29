@@ -18,6 +18,7 @@ import {
 import { resolveKeepaliveThreshold } from "../open-sse/utils/keepaliveThreshold.ts";
 import { OPENAI_RESPONSES_IN_PROGRESS_FRAME } from "../open-sse/utils/sseHeartbeat.ts";
 import { generateRequestId } from "../src/shared/utils/requestId.ts";
+import { restoreDesktopModel } from "../src/shared/utils/desktopRoutes.ts";
 import { POST as countTokens } from "../src/app/api/v1/messages/count_tokens/route.ts";
 
 const invalid = (c: Context, message: string, status: 400 | 500 = 400) =>
@@ -31,6 +32,7 @@ export function createV1Api(ensureTranslators: () => Promise<unknown>) {
     await ensureTranslators();
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== "object") return invalid(c, "Request body must be a JSON object");
+    if (!restoreDesktopModel(c.req.raw, body)) return invalid(c, "Invalid Desktop routing ID.");
     try {
       const reply = handleChat(c.req.raw as any, null, body);
       if (!resolveStreamFlag(body.stream, c.req.header("accept") ?? "", "claude")) return await reply;

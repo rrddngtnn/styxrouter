@@ -60,7 +60,7 @@ the Desktop MCP configuration. No additional launcher is required.
 1. In **Connect tools → Clients → Claude Desktop**, check the router root,
    including any proxy prefix but without `/v1`. Use HTTPS outside loopback.
    Give the client key `chat` for `/v1/messages` and `models` for discovery.
-2. Choose discovery or pin exact Claude IDs. Choose a credential source below
+2. Choose discovery or pin exact chat model IDs or combos. Choose a credential source below
    and **Download JSON**. The panel key field is for **Test connection** only;
    the download and the ordinary clipboard never include that key.
 3. On the sign-in screen in Claude Desktop, choose **Help → Troubleshooting →
@@ -88,26 +88,35 @@ optional `/api/oauth/usage` endpoint; StyxRouter does not provide this usage vie
 
 ### Desktop model selection
 
-- **Discover Claude models at launch**: the app loads `GET /v1/models` with
-  the client key and filters the result for Claude IDs. The target field only
+- **Discover chat models at launch**: the app loads `GET /v1/models` with
+  the client key. The target field only
   selects the panel test model. Forward `Authorization`, `X-Styx-Client`,
   `anthropic-version` and `anthropic-beta` through your reverse proxy and
   stream SSE without buffering.
-  `X-Styx-Client: claude-desktop` selects a compact catalog with exact IDs and
-  display names. It grants no access. The panel's suggestions use the panel
+  `X-Styx-Client: claude-desktop` selects a compact catalog with Desktop routing
+  IDs and display names. It grants no access. The panel's suggestions use the panel
   catalog and do not establish what a particular key can call.
 - **Pin the target model and optional alternatives**: set the default first and
-  enter additional exact IDs, one per line. For example, `vendor/Org/claude-sonnet-4-6`
-  is a nested route. Use IDs your router serves. The list replaces discovery.
+  enter additional exact IDs, one per line. Use the IDs your router serves,
+  such as `vendor/Org/claude-sonnet-4-6`, `codex/gpt-6.3-astra`, a Gemini
+  route or a named combo. The list replaces discovery.
   The app can use a different model for its connection check.
 
-We tested Claude Desktop 20.3155.2 on Linux x64 with disposable profiles and
-synthetic keys. The app discovered a key-scoped route from StyxRouter and
-completed its Messages check against a simulated upstream. Pinned lists and
-keyring lookup also worked with a local test gateway. The app removed GPT and
-Gemini IDs even from explicit lists. Opaque aliases could pass a connection
-check yet leave the picker empty. The panel suggests Claude routes and does
-not rename other models.
+Desktop filters raw GPT and Gemini IDs even in explicit lists. StyxRouter
+keeps recognizable Claude IDs intact. For other chat routes it generates
+client-specific `styx-claude-desktop-v1:` aliases. The prefix identifies the
+client; the rest encodes the original ID. The display label uses the original
+ID. No alias records, Claude capabilities or model tiers are assigned. Enter
+the original ID in the panel, not the generated name. Use a matching StyxRouter
+gateway and keep the client header in the profile. Before checking permissions
+or routing Messages and token counts, the gateway restores the exact target.
+
+On Claude Desktop 20.3155.2 for Linux x64, the picker displayed the original
+GPT, Gemini, combo and custom route IDs in both discovery and pinned lists.
+We switched from GPT to Gemini in both modes using disposable profiles and a
+local gateway. Separate simulated upstream tests cover streaming, JSON and tool calls
+through OpenAI Responses and Gemini. This is a StyxRouter compatibility feature;
+test your own provider and client version before relying on it.
 
 ### Tool review and privacy
 
@@ -253,7 +262,7 @@ are rejected.
 
 | Client | Generated contract | Official reference |
 | --- | --- | --- |
-| [Claude Desktop](#claude-desktop) | Import the 3P gateway profile, then use a static key or the Linux keyring. Select discovery or pin full Claude IDs. | [Import configuration](https://claude.com/docs/third-party/claude-desktop/in-app-configuration), [Model picker](https://claude.com/docs/third-party/claude-desktop/models) |
+| [Claude Desktop](#claude-desktop) | Import the 3P gateway profile, then use a static key or the Linux keyring. Discover chat routes or pin model IDs and combos. | [Import configuration](https://claude.com/docs/third-party/claude-desktop/in-app-configuration), [Model picker](https://claude.com/docs/third-party/claude-desktop/models) |
 | Claude Code | `ANTHROPIC_BASE_URL` is the router root; `ANTHROPIC_AUTH_TOKEN` supplies the gateway credential. Settings use an `env` object. | [Connect to a gateway](https://code.claude.com/docs/en/llm-gateway-connect), [gateway compatibility](https://code.claude.com/docs/en/llm-gateway-protocol) |
 | [Codex Desktop and CLI](#codex-model-discovery) | `~/.codex/config.toml`: `model_provider`, `model_providers.styx`, `base_url` ending in `/v1`, `env_key`, `wire_api = "responses"`. | [Connect to a gateway](https://developers.openai.com/codex/enterprise/connect-to-a-gateway) |
 | [Antigravity CLI](#antigravity-cli) | One terminal command uses the router root and API key with `AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai`. Choose a model with `/model` or `--model`. | [CLI reference](https://antigravity.google/docs/cli/reference), [Connect to a gateway](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway) |

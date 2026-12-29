@@ -1,4 +1,5 @@
 import { ALL_COMBOS_ACCESS_RULE } from "../src/shared/constants/comboAccess.ts";
+import { desktopModelEntry } from "../src/shared/utils/desktopRoutes.ts";
 import { getApiKeyMetadata, isModelAllowedForKey } from "../src/lib/db/apiKeys.ts";
 
 // Native clients opt into a compact picker. This hint never grants access.
@@ -60,10 +61,17 @@ export async function gatewayCatalog(request: Request) {
     if (scoped && !(await isModelAllowedForKey(key, row.id))) continue;
     models.push(row);
   }
-  // Claude filters IDs itself. Preserve the exact route and never assign a
-  // Claude tier, family or context capability to another provider's model.
+  // Project only authorized targets. A malformed catalog row should not
+  // prevent discovery of other models.
   const entries = request.headers.get("x-styx-client") === "claude-desktop"
-    ? models.map(({ id, name }) => ({ id, type: "model", display_name: name || id }))
+    ? models.flatMap(({ id, name }) => {
+        try {
+          const entry = desktopModelEntry(id);
+          return [{ id: entry.name, type: "model", display_name: entry.labelOverride || name || id }];
+        } catch {
+          return [];
+        }
+      })
     : models;
   return Response.json({ object: "list", data: entries }, {
     headers: { "Cache-Control": "private, no-store", Vary: "Authorization, X-Styx-Client" },

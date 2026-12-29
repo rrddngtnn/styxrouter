@@ -15,7 +15,7 @@ import { ApiReference } from "../components/tools/ApiReference.tsx";
 import { useFilterQuery } from "../lib/filter-query.ts";
 import { useFetch } from "../lib/useFetch.ts";
 import { cliSnippet, desktopSnippets } from "../lib/antigravityGateway.ts";
-import { claudeDesktopHeaders, claudeDesktopSnippets, isClaudeRoute, type ClaudeCredential } from "../lib/claudeDesktop.ts";
+import { claudeDesktopDefaultModel, claudeDesktopHeaders, claudeDesktopModelEntries, claudeDesktopSnippets, type ClaudeCredential } from "../lib/claudeDesktop.ts";
 import { isChatModel, normalizeRouterBase, shellQuote, type DesktopPicker, type PickerDraft } from "../lib/clientConfig.ts";
 import "./tools.css";
 
@@ -551,9 +551,8 @@ export function Tools() {
 
   const models = useFetch<{ data?: CatalogOption[] }>("/v1/models?configuredOnly=true&prefix=canonical");
   const allModels = models.status === "ok" ? models.data.data ?? [] : [];
-  const catalog = claude ? allModels.filter(m => isChatModel(m) && isClaudeRoute(m.id))
-    : antigravity || agy || isCodex(tool) ? allModels.filter(isChatModel) : allModels;
-  const defaultModel =
+  const catalog = desktop || agy || isCodex(tool) ? allModels.filter(isChatModel) : allModels;
+  const defaultModel = claude ? claudeDesktopDefaultModel(catalog) :
     catalog.find((m) => m.owned_by && m.owned_by !== "combo")?.id ??
     catalog[0]?.id ?? "";
 
@@ -579,8 +578,17 @@ export function Tools() {
   const shownKey = key.trim();
   const hasRealKey = !!shownKey && shownKey !== "YOUR_STYX_KEY";
   const shownModel = model.trim() || defaultModel;
-  const invalidClaudeTarget = claude && !!shownModel && (!isClaudeRoute(shownModel) ||
-    (allModels.some(m => m.id === shownModel) && !catalog.some(m => m.id === shownModel)));
+  let probeModel = shownModel;
+  let probeModelError = "";
+  if (claude && shownModel) {
+    try {
+      // The discovery target is only a probe; use the same wire name as a pin.
+      probeModel = claudeDesktopModelEntries(shownModel, { mode: "pin", additional: "" }, allModels)[0].name;
+    } catch (e) {
+      probeModel = "";
+      probeModelError = e instanceof Error ? e.message : "Invalid Desktop routing ID.";
+    }
+  }
   const lookup = modelLookup(new Map(catalog.flatMap(m => m.name ? [[m.id, m.name] as const] : [])));
   const describe = (id: string) => {
     const name = lookup(id);
@@ -609,7 +617,7 @@ export function Tools() {
   }
 
   async function runLiveProbe() {
-    if (probe.current || reviewing.current || !hasRealKey || !shownModel || invalidClaudeTarget || snippetError) return;
+    if (probe.current || reviewing.current || !hasRealKey || !probeModel || snippetError) return;
     const responses = isCodex(tool);
     const messages = claude || tool === "claude-code";
     const target = `${root}/v1/${responses ? "responses" : messages ? "messages" : "chat/completions"}`;
@@ -638,9 +646,9 @@ export function Tools() {
           ...(claude && claudeDesktopHeaders),
         },
         body: JSON.stringify(responses
-          ? { model: shownModel, input: "Reply with the word ok.", max_output_tokens: 16, stream: false }
-          : messages ? { model: shownModel, messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 32, stream: false }
-          : { model: shownModel, messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 16 }),
+          ? { model: probeModel, input: "Reply with the word ok.", max_output_tokens: 16, stream: false }
+          : messages ? { model: probeModel, messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 32, stream: false }
+          : { model: probeModel, messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 16 }),
       });
       const payload = await res.json().catch(() => null);
       if (probe.current !== controller) return;
@@ -727,22 +735,19 @@ export function Tools() {
                 {pickerLabel}
                 <PanelSelect label={pickerLabel} value={picker.mode}
                   onValueChange={mode => setPicker({ mode: mode === "pin" ? "pin" : "discover", additional })} options={[
-                    { value: "discover", label: tr(claude ? "Discover Claude models at launch" : "Discover chat models at launch") },
+                    { value: "discover", label: tr("Discover chat models at launch") },
                     { value: "pin", label: tr("Pin the target model and optional alternatives") },
                   ]} />
               </label>}
               <div className="tools-field">
                 <ModelPicker label={tr(agy ? "Target model (optional)" : claude && picker.mode === "pin" ? "Default model" : "Target model")} value={model} onChange={setModel} catalog={catalog}
-                  placeholder={agy ? tr("Choose in agy with /model") : defaultModel ? describe(defaultModel) : claude ? "provider/claude-sonnet-4-6" : "provider/model-id"} />
-                {antigravity && picker.mode === "discover" && <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
-                {claude && <small>{picker.mode === "discover"
-                  ? tr("Claude filters /v1/models for Claude IDs. Target model only affects Test connection.")
-                  : tr("The first ID is the default. Claude Desktop removes non-Claude models.")}</small>}
-                {invalidClaudeTarget && picker.mode === "discover" && <small className="bad" role="alert">{tr("Enter a full Claude model ID to test this gateway.")}</small>}
+                  includeNoThink={claude} placeholder={agy ? tr("Choose in agy with /model") : defaultModel ? describe(defaultModel) : "provider/model-id"} />
+                {desktop && picker.mode === "discover" && <small>{tr("The app loads /v1/models with its own key. Target model only affects Test connection.")}</small>}
+                {probeModelError && picker.mode === "discover" && <small className="bad" role="alert">{tr(probeModelError)}</small>}
               </div>
               {desktop && picker.mode === "pin" && <label className="tools-field">
                 {tr("Additional model IDs (one per line)")}
-                <textarea rows={2} value={additional} placeholder={claude ? "provider/claude-opus-4-6" : "provider/model-id"}
+                <textarea rows={2} value={additional} placeholder="provider/model-id"
                   onChange={e => setPicker({ mode: "pin", additional: e.target.value })} />
                 <small>{tr("The target model comes first. Use exact IDs allowed by the key.")}</small>
               </label>}
@@ -763,7 +768,7 @@ export function Tools() {
               </div>
               {error && <p className="bad" role="alert">{error}</p>}
               <div className="row-actions tools-request-test">
-                <button type="button" className="btn-add" disabled={probing || !hasRealKey || !shownModel || invalidClaudeTarget || !!snippetError} onClick={runLiveProbe}>
+                <button type="button" className="btn-add" disabled={probing || !hasRealKey || !probeModel || !!snippetError} onClick={runLiveProbe}>
                   <Play size={14} aria-hidden="true" />{probing ? tr("Testing…") : tr("Test connection")}
                 </button>
                 {probing && <button type="button" className="btn-ghost" onClick={() => {
@@ -778,7 +783,9 @@ export function Tools() {
                 {claude && <div className="tools-note">{claudeCredential === "static"
                   ? tr("After import, replace YOUR_STYX_KEY in the app, apply changes and restart.")
                   : example === 1 ? tr("Run once in a terminal with libsecret-tools. Enter your key at the prompt.")
-                  : tr("Use Store key first, then import the JSON and restart Claude.")}</div>}
+                  : tr("Use Store key first, then import the JSON and restart Claude.")}
+                  {(claudeCredential === "static" || example !== 1) && <> {tr("Non-Claude routes use Styx compatibility aliases and show the original model ID. Translated routes do not support provider reviews.")}</>}
+                </div>}
                 {antigravity && <div className="tools-note">{example === 1
                   ? tr("Merge the managed JSON and supply AGY_LLM_GATEWAY_API_KEY separately. Skip the launcher.")
                   : picker.mode === "discover" ? tr("Discovers models with your key at launch.") : tr("Uses the models pinned in Connection settings.")}</div>}

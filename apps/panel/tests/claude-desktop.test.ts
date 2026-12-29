@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { buildSnippets } from "../src/pages/Tools";
+import { claudeDesktopDefaultModel, claudeDesktopModelEntries } from "../src/lib/claudeDesktop.ts";
 import { translate } from "../src/lib/preferences-core.ts";
 
 const root = "https://router.example/team";
@@ -25,18 +26,50 @@ test("Desktop imports a key-free gateway profile, not Claude Code's environment 
   expect(cli[0]!.body).not.toContain("inferenceProvider");
 });
 
-test("pins preserve the exact default and nested IDs in order; unsupported pins fail visibly", () => {
+test("pins use the original IDs as labels for translated routes, preserving order and case", () => {
+  const gpt = "codex/gpt-5.4";
+  const gemini = "google/gemini-pro";
+  const alias = "claude/vendor/gpt-4";
+  const combo = "Team [Fallback]";
   const other = "bedrock/us.anthropic.claude-opus-4.6";
-  const catalog = [{ id: model, type: "image" }, { id: model, type: "chat" }, { id: "blocked/claude-test", type: "embedding" }];
-  const build = (id: string, extra: string) => buildSnippets("claude-desktop", root, key, id, pin(extra), catalog);
-  const profile = JSON.parse(build(model, `${other}\r\n${model}\n${other}\n${model.toLowerCase()}`)[0]!.body);
+  const catalog = [{ id: model, type: "image" }, { id: model, type: "chat" }, { id: combo, owned_by: "combo" }];
+  const extra = `${other}\r\n${gemini}\n${gpt}\n${alias}\n${combo}\n${other}\n${model}\n${model.toLowerCase()}`;
+  const body = buildSnippets("claude-desktop", root, key, gpt, pin(extra), catalog)[0]!.body;
+  expect(body).not.toContain(key);
+  const profile = JSON.parse(body);
+  const translated = (id: string) => ({ name: expect.stringMatching(/^styx-claude-desktop-/), labelOverride: id });
   expect(profile.modelDiscoveryEnabled).toBe(false);
-  expect(profile.inferenceModels).toEqual([{ name: model }, { name: other }, { name: model.toLowerCase() }]);
-  for (const invalid of ["sonnet", "codex/gpt-5.4", "google/gemini-pro", "claude/vendor/gpt-4", "Team", "blocked/claude-test", "claude-x,b", "claude-x\0", "two ids/claude-sonnet-4-6"]) {
+  expect(profile.inferenceModels).toEqual([
+    translated(gpt), { name: other }, translated(gemini), translated(alias), translated(combo), { name: model }, { name: model.toLowerCase() },
+  ]);
+  expect(new Set(profile.inferenceModels.map((entry: { name: string }) => entry.name)).size).toBe(7);
+  expect(claudeDesktopModelEntries(gpt, pin(""), catalog)[0]).toEqual(profile.inferenceModels[0]);
+});
+
+test("invalid Desktop routing IDs and known non-chat pins fail visibly", () => {
+  const catalog = [
+    { id: "blocked/claude-test", type: "embedding" },
+    { id: "images-only", supported_endpoints: ["images"] },
+  ];
+  const build = (id: string, extra: string) => buildSnippets("claude-desktop", root, key, id, pin(extra), catalog);
+  const encoded = claudeDesktopModelEntries("Team", pin(""), catalog)[0]!.name;
+  for (const invalid of ["blocked/claude-test", "images-only", "claude-x,b", "claude-x\0", encoded, "a".repeat(4096), "é".repeat(257)]) {
     expect(() => build(invalid, "")).toThrow();
     expect(() => build(model, invalid)).toThrow();
   }
   expect(() => build("", model)).toThrow();
+});
+
+test("Desktop prefers its previous Claude default, then another chat model or combo", () => {
+  const combo = { id: "Team", owned_by: "combo" };
+  const nonClaude = { id: "codex/gpt-5.4", owned_by: "codex" };
+  const claude = { id: model };
+  const providerClaude = { id: "anthropic/claude-opus-4-6", owned_by: "anthropic" };
+  expect(claudeDesktopDefaultModel([combo, nonClaude, claude, providerClaude])).toBe(providerClaude.id);
+  expect(claudeDesktopDefaultModel([combo, nonClaude, claude])).toBe(model);
+  expect(claudeDesktopDefaultModel([combo, nonClaude])).toBe(nonClaude.id);
+  expect(claudeDesktopDefaultModel([combo])).toBe(combo.id);
+  expect(claudeDesktopDefaultModel([])).toBe("");
 });
 
 test("the keyring setup command and credential helper use the same literal attributes, without a key", () => {
@@ -67,7 +100,9 @@ test("rejects unsafe destinations and helper arguments; local tunnels remain ava
     const url = `http://${host}:20128`;
     expect(JSON.parse(profile(url)[0]!.body).inferenceGatewayBaseUrl).toBe(url);
   }
-  for (const label of ["Download JSON", "Claude Desktop model picker", "Store key", "Credential source", "Default model"]) {
+  for (const label of ["Download JSON", "Claude Desktop model picker", "Store key", "Credential source", "Default model", "Discover chat models at launch",
+    "Invalid Desktop routing ID.", "Non-Claude routes use Styx compatibility aliases and show the original model ID. Translated routes do not support provider reviews."]) {
+    expect(translate("en", label)).toBe(label);
     expect(translate("id", label)).not.toBe(label);
   }
 });

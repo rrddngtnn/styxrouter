@@ -1,3 +1,4 @@
+import { desktopModelEntry, isClaudeRoute } from "../../../server/src/shared/utils/desktopRoutes.ts";
 import type { CatalogOption } from "../components/ModelPicker.tsx";
 import type { Recipe } from "../components/tools/RecipeViewer.tsx";
 import { gatewayRoot, pinnedModels, shellQuote, type DesktopPicker } from "./clientConfig.ts";
@@ -5,10 +6,15 @@ import { gatewayRoot, pinnedModels, shellQuote, type DesktopPicker } from "./cli
 export type ClaudeCredential = "static" | "keyring";
 export const claudeDesktopHeaders = { "X-Styx-Client": "claude-desktop" } as const;
 
-// Desktop 20.3155.2 removes non-Claude IDs even from explicit lists. Check
-// the model segment, not a provider prefix such as claude/<unrelated-id>.
-export function isClaudeRoute(id: string) {
-  return !/[,\s\x00-\x1f\x7f]/.test(id) && /(?:^|[./_-])claude-[a-z0-9][^/]*$/i.test(id);
+// Preserve the former suggestion when a Claude route is still in the chat catalog.
+export function claudeDesktopDefaultModel(chatCatalog: CatalogOption[]) {
+  const native = chatCatalog.filter(m => isClaudeRoute(m.id));
+  return native.find(m => m.owned_by && m.owned_by !== "combo")?.id ?? native[0]?.id ??
+    chatCatalog.find(m => m.owned_by && m.owned_by !== "combo")?.id ?? chatCatalog[0]?.id ?? "";
+}
+
+export function claudeDesktopModelEntries(model: string, picker: DesktopPicker, catalog: CatalogOption[]) {
+  return pinnedModels(model, picker, catalog, "Claude Desktop").map(desktopModelEntry);
 }
 
 // Claude Desktop imports a flat 3P profile. It obtains the actual credential
@@ -17,10 +23,7 @@ export function claudeDesktopSnippets(
   base: string, model: string, picker: DesktopPicker, catalog: CatalogOption[], credential: ClaudeCredential,
 ): Recipe[] {
   const root = gatewayRoot(base, "Claude Desktop");
-  const ids = pinnedModels(model, picker, catalog, "Claude Desktop");
-  if (ids.some(id => !isClaudeRoute(id))) {
-    throw new Error("Use full Claude model IDs. Desktop filters out other models, even in a pinned list.");
-  }
+  const entries = claudeDesktopModelEntries(model, picker, catalog);
 
   // Keep keyring entries separate even for gateways mounted on the same host.
   // Desktop rejects percent signs and double quotes in helper arguments.
@@ -43,7 +46,7 @@ export function claudeDesktopSnippets(
       inferenceGatewayApiKey: "YOUR_STYX_KEY",
     }),
     modelDiscoveryEnabled: picker.mode === "discover",
-    ...(ids.length ? { inferenceModels: ids.map(name => ({ name })) } : {}),
+    ...(entries.length ? { inferenceModels: entries } : {}),
   };
   const file = "styx-claude-desktop.json";
   const recipes: Recipe[] = [{

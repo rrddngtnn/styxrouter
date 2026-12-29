@@ -10,13 +10,13 @@ import "./catalog-controls.css";
 export interface CatalogOption { id: string; name?: string; owned_by?: string; type?: string; supported_endpoints?: string[]; capabilities?: { fixed_effort?: string } }
 
 /** Match loosely, but keep the first exact ID and catalog order within each effort group. */
-export function modelSuggestions(catalog: readonly CatalogOption[], query: string): CatalogOption[] {
+export function modelSuggestions(catalog: readonly CatalogOption[], query: string, includeNoThink = false): CatalogOption[] {
   const term = query.trim().toLowerCase();
   const seen = new Set<string>();
   const regular: CatalogOption[] = [];
   const fixed: CatalogOption[] = [];
   for (const model of catalog) {
-    if (!model.id || model.id.startsWith("no-think/") || seen.has(model.id)) continue;
+    if (!model.id || (!includeNoThink && model.id.startsWith("no-think/")) || seen.has(model.id)) continue;
     seen.add(model.id);
     if (term && !model.id.toLowerCase().includes(term) && !model.name?.toLowerCase().includes(term)) continue;
     (model.capabilities?.fixed_effort ? fixed : regular).push(model);
@@ -24,13 +24,14 @@ export function modelSuggestions(catalog: readonly CatalogOption[], query: strin
   return regular.concat(fixed);
 }
 
-export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabled = false, placeholder = "provider/model-id" }: {
+export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabled = false, includeNoThink = false, placeholder = "provider/model-id" }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
   catalog?: CatalogOption[];
   disabled?: boolean;
+  includeNoThink?: boolean;
   placeholder?: string;
 }) {
   const tr = useTranslator();
@@ -42,7 +43,7 @@ export function ModelPicker({ label, value, onChange, onKeyDown, catalog, disabl
   const [menu, setMenu] = useState<{ activeId?: string } | null>(null);
   const state = useFetch<{ data?: CatalogOption[] }>(catalog ? null : "/v1/models?configuredOnly=true&prefix=canonical");
   const options = catalog ?? (state.status === "ok" ? state.data.data ?? [] : []);
-  const matches = useMemo(() => modelSuggestions(options, value), [options, value]);
+  const matches = useMemo(() => modelSuggestions(options, value, includeNoThink), [options, value, includeNoThink]);
   const open = !disabled && menu !== null && matches.length > 0;
   const activeId = open ? menu?.activeId : undefined;
   const active = activeId ? matches.findIndex(model => model.id === activeId) : -1;

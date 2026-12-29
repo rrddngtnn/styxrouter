@@ -116,7 +116,9 @@ wire_api = "responses"
 **[Claude Desktop](docs/harness-connections.md#claude-desktop):** Download the
 gateway JSON from **Connect tools → Clients → Claude Desktop**. Import it in
 **Configure Third-Party Inference** and supply a router key in the app or via
-the Linux keyring. Use Claude model IDs, including the provider prefix.
+the Linux keyring. Discover chat routes or pin exact model IDs and combos.
+StyxRouter creates Desktop routing aliases for non-Claude targets. Translated
+routes cannot handle provider tool reviews.
 
 **Claude Code:** Use the router root without `/v1`.
 
