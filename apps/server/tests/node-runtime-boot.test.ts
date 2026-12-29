@@ -133,12 +133,26 @@ test.if(Boolean(nodeBin))("Node.js runtime serves health, auth, storage, and pan
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   expect(cookie).toBeTruthy();
 
+  const overview = () => fetch(`${base}/api/usage/analytics?view=overview&range=7d`, { headers: { Cookie: cookie! } });
+  const first = await overview();
+  expect(first.status).toBe(200);
+  expect(first.headers.get("x-styxrouter-analytics-cache")).toBe("miss");
+  await first.json();
+  const next = await overview();
+  expect(next.status).toBe(200);
+  await next.json();
+
   const runtime = await fetch(`${base}/api/process-health/runtime`, { headers: { Cookie: cookie! } });
-  expect(await runtime.json()).toMatchObject({
+  const diagnostics = await runtime.json();
+  expect(diagnostics).toMatchObject({
     runtime: "Node.js", runtimeVersion: expect.stringMatching(/^\d+\./),
     sqliteDriver: expect.stringMatching(/^(node:sqlite|better-sqlite3|sql\.js)$/),
     restartCount: null, revision: null,
   });
+  if (diagnostics.sqliteDriver === "better-sqlite3" ||
+      (diagnostics.sqliteDriver === "node:sqlite" && parseInt(diagnostics.runtimeVersion, 10) >= 24)) {
+    expect(next.headers.get("x-styxrouter-analytics-cache")).toBe("hit");
+  }
 
   const storage = await fetch(`${base}/api/storage-health`, {
     headers: { Cookie: cookie! },

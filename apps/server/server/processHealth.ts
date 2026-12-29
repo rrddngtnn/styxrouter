@@ -3,6 +3,7 @@ import { tokenSchedulerHealth } from "./tokenSchedulerHealth";
 import { readFile } from "node:fs/promises";
 import { getOpenDbInstance } from "../src/lib/db/core";
 import { backupSchedulerHealth } from "./backups.ts";
+import { latencySnapshot } from "./latency.ts";
 import serverPackage from "../package.json" with { type: "json" };
 
 // A snapshot keeps its original asOf: it is never relabelled as a newer observation.
@@ -31,6 +32,10 @@ export function releaseDiagnostics(env: NodeJS.ProcessEnv) {
 export function createProcessHealthApi() {
   const app = new Hono();
   const release = releaseDiagnostics(process.env);
+  app.get("/latency", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(latencySnapshot());
+  });
   app.get("/runtime", (c) => {
     c.header("Cache-Control", "no-store");
     return c.json({

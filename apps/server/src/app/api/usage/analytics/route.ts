@@ -11,18 +11,17 @@ import {
   getDailyCostRows,
   getHeatmapRows,
   getModelUsageRows,
-  getProviderCostRows,
   getProviderUsageRows,
   getAccountCostRows,
   getAccountUsageRows,
   getApiKeyUsageRows,
-  getServiceTierUsageRows,
   getApiKeyMetadataRows,
   getWeeklyPatternRows,
   getPresetCostModelRows,
 } from "@/lib/db/usageAnalytics";
 import { getFallbackStats, getErrorTypeBreakdown } from "@/lib/db/callLogStats";
-import { getOpenDbInstance } from "@/lib/db/core";
+import { analyticsSnapshot } from "@/lib/db/usageAnalytics/cache";
+import { recordAnalyticsTiming } from "../../../../../server/latency.ts";
 import { buildByProviderRows } from "@/lib/usage/providerDisplayNames";
 import { toNumber } from "@/shared/utils/numeric";
 
@@ -68,20 +67,8 @@ const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 // cheap SQLite change fingerprint so any usage write invalidates immediately.
 const ANALYTICS_CACHE_TTL_MS = 30_000;
 const ANALYTICS_CACHE_MAX_ENTRIES = 32;
-type AnalyticsCacheEntry = { fingerprint: string; expires: number; body: unknown };
+type AnalyticsCacheEntry = NonNullable<ReturnType<typeof analyticsSnapshot>> & { expires: number; body: string };
 const analyticsCache = new Map<string, AnalyticsCacheEntry>();
-
-function analyticsFingerprint(): string {
-  const db = getOpenDbInstance();
-  if (!db) return "no-db";
-  try {
-    const dataVersion = Number((db.prepare("PRAGMA data_version").get() as any)?.data_version ?? 0);
-    const totalChanges = Number((db.prepare("SELECT total_changes() AS n").get() as any)?.n ?? 0);
-    return `${dataVersion}:${totalChanges}`;
-  } catch {
-    return "unknown";
-  }
-}
 
 type PricingByProvider = Record<string, Record<string, Record<string, unknown>>>;
 type UsageCostRow = {
@@ -357,12 +344,37 @@ export async function GET(request: Request) {
   if (authError) return authError;
 
   try {
-    const { searchParams } = new URL(request.url);
-    const cacheKey = `${new URL(request.url).pathname}?${searchParams.toString()}`;
-    const now = Date.now();
+    const started = performance.now();
+    const { pathname, searchParams } = new URL(request.url);
+    const overview = searchParams.get("view") === "overview";
+    const cacheKey = `${pathname}?${searchParams.toString()}`;
+    const snapshot = analyticsSnapshot(overview);
+    function respond(body: string, hit: boolean) {
+      const elapsed = performance.now() - started;
+      recordAnalyticsTiming(overview, hit, elapsed);
+      return new Response(body, { headers: {
+        "Content-Type": "application/json", "Cache-Control": "no-store",
+        "Server-Timing": `analytics;dur=${elapsed.toFixed(1)};desc="${hit ? "hit" : "miss"}"`,
+        "X-StyxRouter-Analytics-Cache": hit ? "hit" : "miss",
+      } });
+    }
     const cached = analyticsCache.get(cacheKey);
-    if (cached && cached.expires > now && cached.fingerprint === analyticsFingerprint()) {
-      return Response.json(cached.body, { headers: { "X-StyxRouter-Analytics-Cache": "hit" } });
+    if (snapshot && cached && cached.expires > started && cached.db === snapshot.db && cached.revision === snapshot.revision) {
+      return respond(cached.body, true);
+    }
+    function finish(result: unknown) {
+      const body = JSON.stringify(result);
+      const end = snapshot && analyticsSnapshot(overview);
+      // Async pricing and label reads can straddle a write. Never cache an
+      // earlier report under the newer generation.
+      if (end && snapshot && end.db === snapshot.db && end.revision === snapshot.revision) {
+        if (analyticsCache.size >= ANALYTICS_CACHE_MAX_ENTRIES) {
+          const oldest = analyticsCache.keys().next().value;
+          if (oldest !== undefined) analyticsCache.delete(oldest);
+        }
+        analyticsCache.set(cacheKey, { ...snapshot, expires: started + ANALYTICS_CACHE_TTL_MS, body });
+      }
+      return respond(body, false);
     }
 
     const range = searchParams.get("range") || "30d";
@@ -379,7 +391,7 @@ export async function GET(request: Request) {
       : endDate || null;
     const presetsParam = searchParams.get("presets");
 
-    const apiKeys = await getApiKeys();
+    const apiKeys = overview ? [] : await getApiKeys();
     const currentApiKeyNames = new Map<string, string>();
     for (const apiKey of apiKeys) {
       if (typeof apiKey.id === "string" && typeof apiKey.name === "string") {
@@ -486,31 +498,29 @@ export async function GET(request: Request) {
       });
     }
 
-    const heatmapRows = getHeatmapRows(heatmapConditions, heatmapParams);
+    const heatmapRows = overview ? [] : getHeatmapRows(heatmapConditions, heatmapParams);
 
     const modelRows = getModelUsageRows(unifiedSource, unifiedParams);
 
-    const providerCostRows = getProviderCostRows(unifiedSource, unifiedParams);
-
-    const providerRows = getProviderUsageRows(unifiedSource, unifiedParams);
+    // Model rows already group the same underlying data by provider, model
+    // and service tier. Reuse them instead of issuing two more GROUP BYs.
+    const providerRows = overview ? [] : getProviderUsageRows(unifiedSource, unifiedParams);
 
     const accountCostWhereClause = whereClause
       .replace(/timestamp/g, "usage_history.timestamp")
       .replace(/LOWER\(provider\)/g, "LOWER(usage_history.provider)")
       .replace(/api_key_/g, "usage_history.api_key_");
-    const accountCostRows = getAccountCostRows(accountCostWhereClause, params);
+    const accountCostRows = overview ? [] : getAccountCostRows(accountCostWhereClause, params);
 
-    const accountRows = getAccountUsageRows(accountCostWhereClause, params);
+    const accountRows = overview ? [] : getAccountUsageRows(accountCostWhereClause, params);
 
     const apiKeyWhereClause = appendWhereCondition(
       whereClause,
       "(api_key_id IS NOT NULL AND api_key_id != '') OR (api_key_name IS NOT NULL AND api_key_name != '')"
     );
-    const apiKeyRows = getApiKeyUsageRows(apiKeyWhereClause, params);
+    const apiKeyRows = overview ? [] : getApiKeyUsageRows(apiKeyWhereClause, params);
 
-    const serviceTierRows = getServiceTierUsageRows(unifiedSource, unifiedParams);
-
-    const apiKeyMetadataRows = getApiKeyMetadataRows(apiKeyWhereClause, params);
+    const apiKeyMetadataRows = overview ? [] : getApiKeyMetadataRows(apiKeyWhereClause, params);
 
     const apiKeyMetadata = new Map<string, { latestName: string; aliases: Set<string> }>();
     for (const row of apiKeyMetadataRows) {
@@ -527,10 +537,10 @@ export async function GET(request: Request) {
       apiKeyMetadata.set(groupKey, existing);
     }
 
-    const weeklyRows = getWeeklyPatternRows(unifiedSource, unifiedParams);
+    const weeklyRows = overview ? [] : getWeeklyPatternRows(unifiedSource, unifiedParams);
 
-    const fallbackRow = getFallbackStats(whereClause, params);
-    const errorBreakdown = getErrorTypeBreakdown(whereClause, params);
+    const fallbackRow = overview ? null : getFallbackStats(whereClause, params);
+    const errorBreakdown = overview ? [] : getErrorTypeBreakdown(whereClause, params);
 
     const summary = {
       totalRequests: Number(summaryRow?.totalRequests || 0),
@@ -604,6 +614,7 @@ export async function GET(request: Request) {
         computeCostFromPricing
       );
       dailyCostByDate.set(date, (dailyCostByDate.get(date) || 0) + cost);
+      if (overview) continue;
 
       // Group tokens by model for the day
       const normalizedModel = normalizeModelName(row.model as string);
@@ -703,9 +714,17 @@ export async function GET(request: Request) {
 
     const totalCost = Array.from(dailyCostByDate.values()).reduce((sum, cost) => sum + cost, 0);
     summary.totalCost = roundCost(totalCost);
+    if (overview) {
+      const { totalRequests, promptTokens, completionTokens, totalTokens, uniqueModels, uniqueAccounts,
+        successfulRequests, successRatePct, avgLatencyMs, totalCost: cost } = summary;
+      return finish({ range, provider, dailyTrend, byModel: byModel.slice(0, 6), summary: {
+        totalRequests, promptTokens, completionTokens, totalTokens, uniqueModels, uniqueAccounts,
+        successfulRequests, successRatePct, avgLatencyMs, totalCost: cost,
+      } });
+    }
 
     const providerCostByProvider = new Map<string, number>();
-    for (const row of providerCostRows) {
+    for (const row of modelRows) {
       const provider = toStringValue(row.provider);
       if (!provider) continue;
       const cost = computeUsageRowCost(
@@ -812,7 +831,7 @@ export async function GET(request: Request) {
         usageSavingsTokens: number;
       }
     >();
-    for (const row of serviceTierRows) {
+    for (const row of modelRows) {
       const serviceTier = normalizeServiceTier(row.serviceTier);
       const existing = serviceTierMap.get(serviceTier) || {
         serviceTier,
@@ -977,17 +996,7 @@ export async function GET(request: Request) {
       analytics.presetSummaries = presetSummaries;
     }
 
-    if (analyticsCache.size >= ANALYTICS_CACHE_MAX_ENTRIES) {
-      const oldest = analyticsCache.keys().next().value;
-      if (oldest !== undefined) analyticsCache.delete(oldest);
-    }
-    analyticsCache.set(cacheKey, {
-      fingerprint: analyticsFingerprint(),
-      expires: Date.now() + ANALYTICS_CACHE_TTL_MS,
-      body: analytics,
-    });
-
-    return Response.json(analytics);
+    return finish(analytics);
   } catch (error) {
     console.error("Error computing analytics:", error);
     // Surface the real (sanitized) reason so the dashboard can show it instead of a
