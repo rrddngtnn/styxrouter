@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.17 | 2026-12-29 | Choose GPT, Gemini, custom chat routes and combos in Claude Desktop through automatic discovery or ordered pins. StyxRouter preserves the original labels and checks access on the restored target for Messages and token counts. Translated routes still reject unsupported tool reviews. No database migration. |
 | v0.5.16 | 2026-12-29 | Connect Claude Desktop through its third-party gateway mode with a downloadable, key-free configuration, automatic discovery or pinned Claude models, and optional Linux keyring storage. Provider tool reviews pass through native Messages routes unchanged; routes that cannot preserve them return `400 unsupported_safeguards`. No database migration. |
 | v0.5.15 | 2026-12-29 | Add Codex Desktop and a single OpenAI-compatible terminal command for Antigravity CLI to Connect tools. Search clients, switch examples and collapse settings on mobile to reach the preview faster. Both Codex clients test through Responses, and their catalog now respects the `models` endpoint permission. No database migration. |
 | v0.5.14 | 2026-12-28 | Connect Antigravity Desktop through its native gateway with a key-free Linux launcher or managed settings, automatic discovery and pinned models. Enforce model denials and key-group rules on chat and routing targets. Unify panel dropdowns, preview destinations in the command palette and tighten CLI version cards. No database migration. |
