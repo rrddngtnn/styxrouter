@@ -1,0 +1,12 @@
+name: Set up the locked workspace
+description: Use the CI Bun runtime and keep fixture scratch on the runner.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: '1.4.3'
+    - shell: bash
+      run: bun install --frozen-lockfile

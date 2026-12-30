@@ -45,7 +45,7 @@ test('OCI product title and release version are distinct from the Bun base versi
   expect(dockerfile).toContain('ARG STYX_VERSION=dev');
   expect(dockerfile).toContain('org.opencontainers.image.title="StyxRouter"');
   expect(dockerfile).toContain('org.opencontainers.image.version="${STYX_VERSION}"');
-  expect(dockerfile).toContain('COPY --from=panel /build/apps/panel/dist ./panel');
+  expect(dockerfile).toContain('COPY --from=panel --chown=bun:bun /build/apps/panel/dist ./panel');
   const workflow = text('../../../.github/workflows/release.yml');
   expect(workflow).toContain('STYX_VERSION=${{ steps.image-version.outputs.version }}');
   expect(workflow).toContain('org.opencontainers.image.title=StyxRouter');

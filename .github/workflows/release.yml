@@ -16,8 +16,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: false
+  # Superseded PR builds can stop. A new verification must never evict a publication.
+  group: docker-${{ inputs.publish && 'publish' || 'verify' }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -65,7 +66,9 @@ jobs:
           # This is a single tested image, not an untested multi-arch rebuild.
           provenance: false
       - name: Health, built panel, no-key auth and byte-exact notices
-        run: python3 scripts/docker-smoke.py styxrouter:verify
+        run: |
+          python3 scripts/docker-smoke.py styxrouter:verify
+          docker image inspect --format 'Verified image size (bytes): {{.Size}}' styxrouter:verify
   publication_hygiene:
     name: Protected review and hygiene (exact image)
     if: >-
@@ -75,6 +78,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: publication-hygiene
+    outputs:
+      image_id: ${{ steps.export-image.outputs.image_id }}
     steps:
       - name: Require provenance review for this commit
         env:
@@ -135,11 +140,17 @@ jobs:
             "$RUNNER_TEMP/hygiene-summary.log" \
             "$RUNNER_TEMP/image-hygiene/responses.json"
       - name: Export the exact cleared image
-        run: docker save styxrouter:verify -o "$RUNNER_TEMP/styxrouter.tar"
+        id: export-image
+        run: |
+          set -euo pipefail
+          image_id=$(docker image inspect --format '{{.Id}}' styxrouter:verify)
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker save styxrouter:verify | zstd -q -1 -T2 -o "$RUNNER_TEMP/styxrouter.tar.zst"
+          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-docker-image
-          path: ${{ runner.temp }}/styxrouter.tar
+          path: ${{ runner.temp }}/styxrouter.tar.zst
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -170,11 +181,15 @@ jobs:
           path: ${{ runner.temp }}/verified
       - name: Load and tag exact verified image (no rebuild)
         env:
+          VERIFIED_ID: ${{ needs.publication_hygiene.outputs.image_id }}
           RELEASE_REF: ${{ github.ref }}
           RELEASE_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          docker load -i "$RUNNER_TEMP/verified/styxrouter.tar"
+          zstd -dc "$RUNNER_TEMP/verified/styxrouter.tar.zst" | docker load
+          [[ "$VERIFIED_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{.Id}}' styxrouter:verify)" = "$VERIFIED_ID"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' styxrouter:verify)" = "$GITHUB_SHA"
           tags=("$IMAGE:sha-$GITHUB_SHA")
           if [[ "$RELEASE_REF" == refs/heads/main ]]; then
             tags+=("$IMAGE:latest")
@@ -212,4 +227,4 @@ jobs:
             *) printf 'Cannot read package visibility (HTTP %s)\n' "$status" >&2; exit 1 ;;
           esac
           printf 'Published verified linux/amd64 image to GHCR; package visibility remains %s; npm disabled.\n' "$visibility" >> "$GITHUB_STEP_SUMMARY"
-          while IFS= read -r tag; do printf -- '- `%s`\n' "$tag" >> "$GITHUB_STEP_SUMMARY"; done < "$RUNNER_TEMP/image-tags"
+          while IFS= read -r tag; do printf -- '- %s\n' "$tag" >> "$GITHUB_STEP_SUMMARY"; done < "$RUNNER_TEMP/image-tags"

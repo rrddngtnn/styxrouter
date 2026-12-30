@@ -36,16 +36,18 @@ ENV STYX_VERSION=${STYX_VERSION} \
     NODE_ENV=production \
     PORT=20128 \
     DATA_DIR=/data
+# Set ownership on copy. A recursive chown in the last layer would copy
+# the entire production dependency tree into the published image twice.
+RUN mkdir -p /data /app/apps/server && chown bun:bun /data /app /app/apps /app/apps/server
 WORKDIR /app/apps/server
-COPY --from=deps /app/node_modules /app/node_modules
-COPY --from=deps /app/apps/server/node_modules ./node_modules
-COPY apps/server/ ./
+COPY --from=deps --chown=bun:bun /app/node_modules /app/node_modules
+COPY --from=deps --chown=bun:bun /app/apps/server/node_modules ./node_modules
+COPY --chown=bun:bun apps/server/ ./
 # Preserve root lineage and every retained legal/asset notice in the artifact.
-COPY LICENSE CREDITS.md /app/
-COPY docs/notices/augment-sdk-MIT.txt /app/notices/augment-sdk-MIT.txt
-COPY apps/panel/src/components/provider-icon-NOTICE.md /app/notices/provider-icon-NOTICE.md
-COPY --from=panel /build/apps/panel/dist ./panel
-RUN mkdir -p /data && chown -R bun:bun /data /app
+COPY --chown=bun:bun LICENSE CREDITS.md /app/
+COPY --chown=bun:bun docs/notices/augment-sdk-MIT.txt /app/notices/augment-sdk-MIT.txt
+COPY --chown=bun:bun apps/panel/src/components/provider-icon-NOTICE.md /app/notices/provider-icon-NOTICE.md
+COPY --from=panel --chown=bun:bun /build/apps/panel/dist ./panel
 USER bun
 VOLUME /data
 EXPOSE 20128

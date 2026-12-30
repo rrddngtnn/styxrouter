@@ -38,6 +38,22 @@ Write database probes as `.test.ts` files and use this runner. Never set
 `STYX_ISOLATED_TEST` yourself or use production data. Some integration tests
 bind local ports; run them away from live instances.
 
+CI checks pull requests, `main`, and `v*` tags. For a branch without a PR,
+use the **CI** workflow's manual trigger. The server matrix runs each file
+once, including `experiments`. Only the first shard needs Caddy and Playwright
+Chromium. To inspect a shard or reproduce it after building the panel:
+
+```bash
+bun --no-env-file apps/server/scripts/test-isolated.ts --list --ci-shard 2/9 tests experiments
+bun --no-env-file apps/server/scripts/test-isolated.ts --ci-shard 2/9 tests experiments
+```
+
+Check the shard log for failed filenames and timings. Use **Re-run failed jobs**
+to repeat the affected shards and their dependent checks. The required `test`
+check depends on all shards, typechecks, panel, Python, docs and public hygiene.
+Docker verification runs independently. Publishing still requires the
+[protected review](docs/publication-hygiene.md#publishing-a-container-image).
+
 Browser fixtures use `node:test` and `.browser.mjs` names. Run them with
 Node's `node --test`, a local fixture-only panel server, and installed Playwright
 Chromium. Bun's test runner does not support these fixtures' hooks. Keep

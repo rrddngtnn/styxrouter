@@ -1,11 +1,18 @@
 import { expect, mock, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 
-mock.module("@/shared/utils/testProcess", () => ({ isAutomatedTestProcess: () => false }));
-const { getDbInstance } = await import("../src/lib/db/core");
+// Initialize an isolated test DB before opting into real pre-write backups.
+// Otherwise the mock also starts the production integrity child and timers.
+let initializing = true;
+mock.module("@/shared/utils/testProcess", () => ({ isAutomatedTestProcess: () => initializing }));
+const { getDbInstance, DB_BACKUPS_DIR } = await import("../src/lib/db/core");
 const { deleteProviderConnections } = await import("../src/lib/db/providers/deletion");
 
 test("bulk deletion preserves requested connections inserted while backup is pending", async () => {
   const db = getDbInstance();
+  initializing = false;
   db.prepare("INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)")
     .run("databaseSettings", "autoBackupEnabled", "true");
   const insert = db.prepare("INSERT INTO provider_connections (id, provider, auth_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?)");
@@ -28,5 +35,12 @@ test("bulk deletion preserves requested connections inserted while backup is pen
     expect(db.prepare("SELECT id FROM provider_connections WHERE id = ?").get("bulk-old")).toBeFalsy();
     expect(db.prepare("SELECT id FROM provider_connections WHERE id = ?").get("bulk-new")).toBeTruthy();
     expect(db.prepare("SELECT id FROM quota_snapshots WHERE connection_id = ?").get("bulk-new")).toBeTruthy();
+    const snapshots = readdirSync(DB_BACKUPS_DIR!).filter(name => name.endsWith("_pre-write.sqlite"));
+    expect(snapshots).toHaveLength(1);
+    const copy = new Database(join(DB_BACKUPS_DIR!, snapshots[0]), { readonly: true });
+    try {
+      expect(copy.query("SELECT id FROM provider_connections WHERE provider = 'bulk-race' ORDER BY id").all())
+        .toEqual([{ id: "bulk-new" }, { id: "bulk-old" }]);
+    } finally { copy.close(); }
   } finally { release(); db.backup = original; }
 });
