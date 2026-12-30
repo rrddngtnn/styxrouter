@@ -15,7 +15,9 @@ function open({ file, driver }: JobMessage, readOnly: boolean): SqliteAdapter {
     const { Database } = runtimeRequire(driver) as {
       Database: new (name: string, options: object) => BunSqliteDatabaseLike;
     };
-    return createBunSqliteAdapter(new Database(file, { readonly: readOnly, create: false }), file);
+    // Bun 1.4.3 requires an explicit open mode when creation is disabled.
+    const options = readOnly ? { readonly: true } : { readwrite: true, create: false };
+    return createBunSqliteAdapter(new Database(file, options), file);
   }
   if (driver === "node:sqlite" && !process.versions.bun) {
     const { DatabaseSync } = runtimeRequire(driver) as {

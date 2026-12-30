@@ -3,7 +3,7 @@ import "./helpers/test-secrets";
 import { afterAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { prepareConversation, resolveConversationId } from "../open-sse/services/conversationTracker";
-import { getConversationTurnPage } from "../src/lib/db/agenticConversations";
+import { createAgenticConversation, getConversationTurnPage, insertConversationTurnNodes } from "../src/lib/db/agenticConversations";
 import { canUseWorker, databaseJobStats, DatabaseBusyError, drainDatabaseJobs } from "../src/lib/db/jobQueue";
 import { closeDbInstance, getDbInstance, resetDbInstance } from "../src/lib/db/core";
 import { runDatabaseJob } from "../src/lib/db/databaseJobs";
@@ -54,6 +54,26 @@ test("a real worker commits appends in arrival order with identity-only input", 
   resetDbInstance();
   expect((await resolveConversationId(first)).conversationId).toBe(id);
 }, 15000);
+
+test("the worker appends to a persisted v0.5.19 chain without changing its on-disk identity", async () => {
+  // Synthetic values produced by the tagged v0.5.19 tracker. Don't use the
+  // implementation under test to construct the legacy fingerprint or nodes.
+  const id = "conv_fixture_legacy";
+  const apiKeyId = "fixture-legacy";
+  const fingerprintHash = "695deda2502e87ee998f6c71665d36b24b9ce13f9f70104f87317d3b47bc4389";
+  const firstId = "f63621ce9d1bdbd1b91dc71981d7512d56c7cd2b9c7de09a6ab0273fbce931ea";
+  createAgenticConversation({ id, apiKeyId, fingerprintHash });
+  insertConversationTurnNodes(id, "old", [{ id: firstId, parentId: null, role: "user",
+    contentHash: "fb73edfa2c6397ca3ea564915d27565df9ecb47c58993e30ab7e83d040210508" }]);
+  const request = input(["prior turn", "next turn"], "new", apiKeyId);
+  const result = await resolveConversationId({ ...request, model: "old-model",
+    body: { ...request.body, tools: [{ name: "write" }, { function: { name: "read" } }] } });
+  expect(result).toEqual({ conversationId: id, isNewConversation: false });
+  const { nodes } = getConversationTurnPage(id);
+  expect(nodes).toHaveLength(2);
+  expect(nodes[1]).toMatchObject({ parentId: firstId, lastCorrelationId: "new",
+    id: "2fc87e520ed9d7ae625a222fa350044048feb3bc8fbbc8b3cff987d0330f9ef1" });
+});
 
 test("an aborted node write rolls back the root and earlier nodes, without replay or error leakage", async () => {
   const db = getDbInstance();

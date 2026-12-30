@@ -1,4 +1,4 @@
-import { trackConversation, type ConversationJob } from "../../../open-sse/services/conversationTracking.ts";
+import { trackConversation, type ConversationJob } from "../../../open-sse/services/conversationChain.ts";
 import type { SqliteAdapter } from "./adapters/types.ts";
 import { readReport, type ReportFilters } from "./usageAnalytics/report.ts";
 import { getProviderDailyUsageRows } from "./usageAnalytics/queries.ts";
