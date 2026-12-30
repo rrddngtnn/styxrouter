@@ -153,6 +153,11 @@ test.if(Boolean(nodeBin))("Node.js runtime serves health, auth, storage, and pan
       (diagnostics.sqliteDriver === "node:sqlite" && parseInt(diagnostics.runtimeVersion, 10) >= 24)) {
     expect(next.headers.get("x-styxrouter-analytics-cache")).toBe("hit");
   }
+  if (diagnostics.sqliteDriver === "node:sqlite" && parseInt(diagnostics.runtimeVersion, 10) >= 24) {
+    const latency = await fetch(`${base}/api/process-health/latency`, { headers: { Cookie: cookie! } });
+    expect(latency.status).toBe(200);
+    expect((await latency.json()).databaseWorker).toMatchObject({ completed: 1, failed: 0, queued: 0, running: null });
+  }
 
   const storage = await fetch(`${base}/api/storage-health`, {
     headers: { Cookie: cookie! },

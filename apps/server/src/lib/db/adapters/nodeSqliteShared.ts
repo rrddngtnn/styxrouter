@@ -1,8 +1,9 @@
 import fs from "node:fs";
-import { requireSynchronous, requireSynchronousCallback } from "./synchronous";
+import { requireSynchronous, requireSynchronousCallback } from "./synchronous.ts";
 import type { PreparedStatement, RunResult, SqliteAdapter } from "./types";
 
 export interface NodeSqliteDatabaseLike {
+  readonly isTransaction?: boolean;
   prepare(sql: string): {
     run(...p: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint };
     get(...p: unknown[]): unknown;
@@ -126,7 +127,7 @@ export function createNodeSqliteAdapterFromDatabase(
 
   function runImmediate<T>(fn: () => T): T {
     requireSynchronousCallback(fn);
-    if (transactionDepth > 0) {
+    if (transactionDepth > 0 || db.isTransaction) {
       return runSavepoint(fn);
     }
 
@@ -166,6 +167,10 @@ export function createNodeSqliteAdapterFromDatabase(
     driver: "node:sqlite",
     get open() {
       return _isOpen;
+    },
+    get inTransaction() {
+      // Older Node builds only expose transactions entered through the adapter.
+      return db.isTransaction ?? (transactionDepth > 0 ? true : undefined);
     },
     get name() {
       return filePath;

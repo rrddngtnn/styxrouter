@@ -21,6 +21,7 @@ import { runMigrations } from "./migrationRunner";
 import { runDbHealthCheck } from "./healthCheck";
 import { startIntegrityCheck, stopIntegrityCheck } from "./integrityCheck";
 import { resetAllDbModuleState } from "./stateReset";
+import { assertDatabaseJobsIdle } from "./jobQueue.ts";
 import { parseStoredPayload } from "../logPayloads";
 import { DEFAULT_DATABASE_SETTINGS, type DatabaseSettings } from "@/types/databaseSettings";
 import {
@@ -1454,6 +1455,7 @@ export function pingDb(): boolean {
 }
 
 export function closeDbInstance(options?: { checkpointMode?: CheckpointMode | null }): boolean {
+  assertDatabaseJobsIdle();
   clearDbHealthCheckScheduler();
   clearWalTruncateScheduler();
   stopIntegrityCheck();
@@ -1744,10 +1746,12 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
 // ──────────────── Auto-Vacuum Management ────────────────
 
 export function applyDatabaseOptimizationSettings(settings: DatabaseOptimizationSettings): void {
+  assertDatabaseJobsIdle();
   applyDatabaseOptimizationSettingsForDb(getDbInstance(), settings, { applyPersistent: true });
 }
 
 export function setAutoVacuum(mode: "NONE" | "FULL" | "INCREMENTAL"): void {
+  assertDatabaseJobsIdle();
   setAutoVacuumForDb(getDbInstance(), mode);
 }
 
@@ -1774,6 +1778,7 @@ export function runManualVacuum(): { success: boolean; duration: number; error?:
 }
 
 export function setPageSize(pageSize: number): void {
+  assertDatabaseJobsIdle();
   setPageSizeForDb(getDbInstance(), pageSize);
 }
 

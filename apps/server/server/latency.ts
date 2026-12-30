@@ -1,3 +1,5 @@
+import { databaseJobStats } from "../src/lib/db/jobQueue.ts";
+
 // Fixed-size, process-local diagnostics. Never retain request data or URLs.
 const intervalMs = 250;
 const slowMs = 500;
@@ -49,5 +51,6 @@ export function latencySnapshot() {
       maxMs: recent.at(-1) ?? null,
     },
     analytics: reports,
+    databaseWorker: databaseJobStats(),
   };
 }

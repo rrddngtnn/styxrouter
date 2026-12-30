@@ -234,10 +234,8 @@ import {
   detectMalformedNonStream,
   describeMalformedNonStream,
 } from "../utils/diagnostics.ts";
-import {
-  checkTokenLimits,
-  recordTokenUsage,
-} from "@styxrouter/open-sse/services/tokenLimitCounter.ts";
+import { checkTokenLimits } from "@styxrouter/open-sse/services/tokenLimitCounter.ts";
+import { hasPendingUsage, waitForUsageWrites } from "@/lib/db/pendingUsage.ts";
 import {
   COOLDOWN_MS,
   HTTP_STATUS,
@@ -347,7 +345,6 @@ import { recordNonStreamingUsageStats } from "./chatCore/nonStreamingUsageStats.
 import {
   createBodyTimeoutError,
   readStreamChunkWithTimeout,
-  computeBillableTokens,
   normalizeExecutorResult,
   executeWithUpstreamStartTimeout,
   resolveConnectionTimeoutMs,
@@ -3589,6 +3586,14 @@ export async function handleChatCore({
 
   // ── Tier 2: Authoritative per-model/provider token-limit check (provider now resolved) ──
   if (apiKeyInfo?.id) {
+    if (hasPendingUsage(apiKeyInfo.id)) {
+      try {
+        await waitForUsageWrites(apiKeyInfo.id);
+      } catch {
+        trackPendingRequest(model, provider, pendingConnId, false, undefined, pendingScope.id);
+        return createErrorResult(503, "Usage accounting unavailable", null, "USAGE_ACCOUNTING_UNAVAILABLE", "local_queue_capacity");
+      }
+    }
     try {
       const tokenBreach = checkTokenLimits(
         apiKeyInfo.id,
@@ -4971,7 +4976,7 @@ export async function handleChatCore({
 
     // Save structured call log with full payloads
     const cacheUsageLogMeta = buildCacheUsageLogMeta(usage);
-    recordNonStreamingUsageStats(usage, {
+    await recordNonStreamingUsageStats(usage, {
       traceEnabled,
       provider,
       connectionId: successConnectionId,

@@ -69,6 +69,7 @@ test("analytics cache serves hits and invalidates immediately when usage writes 
     const diagnostics = await (await fetch(server.base + "/api/process-health/latency", { headers: { cookie } })).json();
     expect(diagnostics.analytics.overview).toMatchObject({ hits: 1, misses: 1 });
     expect(diagnostics.analytics.full).toMatchObject({ hits: 1, misses: 2 });
+    expect(diagnostics.databaseWorker).toMatchObject({ completed: 3, failed: 0, queued: 0, running: null });
   } finally {
     if (proc) await stopTestProcess(proc);
     rmSync(dir, { recursive: true, force: true });

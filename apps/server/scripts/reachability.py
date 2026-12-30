@@ -53,9 +53,10 @@ def resolve_local(from_file: Path, spec: str):
 
 def seeds():
     s = {ROOT / "server/styx.ts", ROOT / "bin/styxrouter.ts"}
-    w = ROOT / "src/lib/usage/callLogArtifactWorker.ts"
-    if w.is_file():
-        s.add(w.resolve())
+    for worker in ("src/lib/usage/callLogArtifactWorker.ts", "src/lib/db/databaseWorker.ts"):
+        w = ROOT / worker
+        if w.is_file():
+            s.add(w.resolve())
     up = ROOT / "server/upstream.ts"
     if up.is_file() and re.search(r"\bmountTree\s*\(", up.read_text()):
         for pref in json.loads(

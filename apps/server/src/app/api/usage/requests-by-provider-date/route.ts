@@ -1,5 +1,6 @@
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
-import { buildUnifiedSource, getProviderDailyUsageRows } from "@/lib/db/usageAnalytics";
+import { runDatabaseJob } from "@/lib/db/databaseJobs";
+import { DatabaseBusyError } from "@/lib/db/jobQueue";
 
 /**
  * GET /api/usage/requests-by-provider-date — #4009
@@ -103,18 +104,13 @@ export async function GET(request: Request) {
     const { sinceIso, untilIso } = resolveDateWindow(searchParams, range);
     const rawCutoffDate = await resolveRawCutoffDate();
 
-    const { unifiedSource, unifiedParams } = buildUnifiedSource({
-      sinceIso,
-      untilIso,
-      rawCutoffDate,
-      apiKeyWhere: "",
-      apiKeyParams: {},
-    });
-
-    const rows = getProviderDailyUsageRows(unifiedSource, unifiedParams);
+    const rows = await runDatabaseJob({ kind: "daily", input: { sinceIso, untilIso, rawCutoffDate } });
 
     return Response.json({ rows, range, date: singleDate ?? null });
   } catch (error) {
+    if (error instanceof DatabaseBusyError) {
+      return Response.json({ error: "Database worker busy" }, { status: 503, headers: { "Retry-After": "2" } });
+    }
     return errorResponse(error);
   }
 }

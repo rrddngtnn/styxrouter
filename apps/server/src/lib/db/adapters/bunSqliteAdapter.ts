@@ -1,4 +1,4 @@
-import { requireSynchronous, requireSynchronousCallback } from "./synchronous";
+import { requireSynchronous, requireSynchronousCallback } from "./synchronous.ts";
 import type { PreparedStatement, RunResult, SqliteAdapter } from "./types";
 
 /**

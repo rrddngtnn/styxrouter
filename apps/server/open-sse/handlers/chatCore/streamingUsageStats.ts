@@ -3,16 +3,11 @@
  * decomposition, #3501).
  *
  * Extracted from handleChatCore's onStreamComplete: records per-request usage analytics for a
- * completed streaming response — the fire-and-forget `saveRequestUsage` row and the per-api-key
- * billable-token counter (only on a 200 stream). Side-effect only (no handler state is mutated,
- * nothing is returned); best-effort, every write swallows its own errors. The per-request context
- * is threaded via `ctx` so the call site stays byte-identical; behaviour is unchanged. The
- * compression usage-receipt attach stays in the handler (it is a handler-bound closure).
+ * completed streaming response. The receipt includes the counter update on
+ * success; the next policy check for this key waits for it.
  */
 
 import { saveRequestUsage } from "@/lib/usageDb";
-import { recordTokenUsage } from "../../services/tokenLimitCounter.ts";
-import { computeBillableTokens } from "./upstreamTimeouts.ts";
 import { type EffectiveServiceTier } from "./serviceTier.ts";
 
 export type RecordStreamingUsageStatsContext = {
@@ -48,25 +43,9 @@ function persistStreamingUsageRow(usage: object, ctx: RecordStreamingUsageStatsC
     serviceTier: ctx.effectiveServiceTier,
     comboStrategy: ctx.isCombo ? ctx.comboStrategy || undefined : undefined,
     endpoint: ctx.endpoint || undefined,
-  }).catch((err) => {
+  }, streamStatus === 200).catch((err) => {
     console.error("Failed to save usage stats:", err.message);
   });
-}
-
-function recordStreamingBillableTokens(usage: object, ctx: RecordStreamingUsageStatsContext): void {
-  if (!ctx.apiKeyInfo?.id || ctx.streamStatus !== 200) return;
-  try {
-    const billable = computeBillableTokens(usage);
-    if (billable > 0)
-      recordTokenUsage(
-        ctx.apiKeyInfo.id,
-        ctx.provider || "unknown",
-        ctx.model || "unknown",
-        billable
-      );
-  } catch {
-    // never block the stream on counter recording
-  }
 }
 
 export function recordStreamingUsageStats(
@@ -75,5 +54,4 @@ export function recordStreamingUsageStats(
 ): void {
   if (!usage || typeof usage !== "object") return;
   persistStreamingUsageRow(usage, ctx);
-  recordStreamingBillableTokens(usage, ctx);
 }

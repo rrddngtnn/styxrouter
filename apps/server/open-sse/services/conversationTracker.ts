@@ -31,21 +31,20 @@
  * @see Issue: X-ConversationId / agentic conversation tracking
  */
 
-import { createHmac, randomUUID } from "node:crypto";
+import { runDatabaseJob } from "../../src/lib/db/databaseJobs.ts";
+import type { ConversationTurnIndex } from "../../src/lib/db/conversationQueries.ts";
 import {
-  createAgenticConversation,
-  findAgenticConversationsByFingerprint,
-  getConversationTurnIndex,
-  insertConversationTurnNodes,
-  touchOrCreateExternalConversation,
-  updateAgenticConversation,
-  type ConversationTurnIndex,
-} from "../../src/lib/db/agenticConversations.ts";
+  conversationDigest, DEFAULT_RECONNECT_MAX_STEPS, matchHashes,
+  type ConversationJob, type ConversationRole, type FindReconnectMatchResult, type ReconnectWalkBudget,
+} from "./conversationChain.ts";
+
+export { DEFAULT_RECONNECT_MAX_STEPS };
+export type { FindReconnectMatchResult, ReconnectMatch, ReconnectWalkBudget } from "./conversationChain.ts";
 
 type JsonRecord = Record<string, unknown>;
 
 interface CanonicalTurn {
-  role: "system" | "user" | "assistant" | "tool";
+  role: ConversationRole;
   text: string;
   /** 'text' | 'tool_use' | 'tool_result' — carried through to
    * conversation_turn_nodes so the tree view (and any other consumer) can
@@ -200,10 +199,10 @@ export function extractCanonicalTurns(body: JsonRecord | null | undefined): Cano
 
 // ── Fingerprint (identity, O(1) regardless of history size) ─────────────
 
-// Content fingerprint for conversation identity, not a password/credential hash — keyed with a
-// fixed context label so it reads as a domain-separated digest rather than a bare password hash.
+// Persisted content identity. The input is a role + text or a namespace
+// made from the key's public row ID, model and tool names, never a bearer key.
 function hashHex(text: string): string {
-  return createHmac("sha256", "styx-conversation-fingerprint-v1").update(text).digest("hex");
+  return conversationDigest().update(text).digest("hex");
 }
 
 function extractToolNames(body: JsonRecord | null | undefined): string[] {
@@ -265,85 +264,6 @@ export function hashTurnContent(turn: CanonicalTurn): string {
   return hashHex(`${turn.role} ${turn.text}`);
 }
 
-/**
- * Upper bound on chain-node id computations a single resolveConversationId
- * call may spend across ALL fingerprint candidates, start turns and duplicate
- * anchors (#7847-class stall). Real coding-agent histories combine 1000+
- * turns with heavily duplicated tool outputs, so the (start × anchor × walk)
- * product is unbounded without a cap: measured on production traffic the
- * walk blocked the request path for 10-130 s before this bound existed.
- * Exhausting the budget degrades exactly like a no-match — the request mints
- * a new conversation — never a wrong attachment.
- */
-export const DEFAULT_RECONNECT_MAX_STEPS = 150_000;
-
-function chainNodeIdFromHash(parentId: string, turnHash: string): string {
-  return hashHex(`${parentId} ${turnHash}`);
-}
-
-function chainNodeId(parentId: string, turn: CanonicalTurn): string {
-  return chainNodeIdFromHash(parentId, hashTurnContent(turn));
-}
-
-interface NewTurnNode {
-  id: string;
-  parentId: string | null;
-  role: string;
-  contentHash: string;
-}
-
-/** Build the new-node run for turns[fromIndex:], chained off `chainAnchor`. */
-function buildNewNodes(
-  turns: CanonicalTurn[],
-  fromIndex: number,
-  chainAnchor: string,
-  rootId: string,
-  turnHashes?: string[]
-): NewTurnNode[] {
-  const nodes: NewTurnNode[] = [];
-  let parent = chainAnchor;
-  for (let i = fromIndex; i < turns.length; i++) {
-    const turnHash = turnHashes ? turnHashes[i] : hashTurnContent(turns[i]);
-    const nodeId = chainNodeIdFromHash(parent, turnHash);
-    nodes.push({
-      id: nodeId,
-      // The root anchor is a hashing seed, not a real node — the first turn
-      // of a tree has no parent turn.
-      parentId: parent === rootId ? null : parent,
-      role: turns[i].role,
-      contentHash: turnHash,
-    });
-    parent = nodeId;
-  }
-  return nodes;
-}
-
-export interface ReconnectMatch {
-  /** Index into `chainTurns` where the reconnection was found (turns before
-   * this index were dropped from the chain's view — a compacted summary the
-   * client sent instead of resending them verbatim — and are not inserted
-   * as nodes). */
-  startIndex: number;
-  /** How far the match extends past startIndex (>= startIndex + 1). */
-  matchEndIndex: number;
-  /** Node id to chain new nodes off (the last matched node). */
-  anchorNodeId: string;
-  /** True when `anchorNodeId` already has a recorded child in this chain —
-   * i.e. turns[matchEndIndex] (if any) would collide with an existing,
-   * DIFFERENT turn rather than simply being new. See resolveConversationId's
-   * doc comment for what this distinction now controls. */
-  anchorHasChild: boolean;
-}
-
-/**
- * Logical work budget shared by all candidate walks for one request. Reused
- * edges cost the same steps so the cutoff and winning anchor stay stable.
- */
-export interface ReconnectWalkBudget {
-  stepsLeft: number;
-  stepsUsed: number;
-}
-
 export interface FindReconnectMatchOptions {
   /** Memoized `hashTurnContent` per chain turn, computed once per request. */
   turnHashes?: string[];
@@ -351,11 +271,6 @@ export interface FindReconnectMatchOptions {
   maxSteps?: number;
   /** Shared budget across several calls (resolveConversationId's candidate loop). */
   budget?: ReconnectWalkBudget;
-}
-
-export interface FindReconnectMatchResult {
-  match: ReconnectMatch | null;
-  stepsUsed: number;
 }
 
 /**
@@ -402,77 +317,24 @@ export function findReconnectMatch(
     stepsLeft: options.maxSteps ?? DEFAULT_RECONNECT_MAX_STEPS,
     stepsUsed: 0,
   };
-  let best: ReconnectMatch | null = null;
-  // Repeated turns and overlapping suffixes revisit the same edges. Keep the
-  // last lookup per parent (including misses) for this candidate only. A
-  // different next turn still requires a fresh check against the stored IDs.
-  const edges = new Map<string, { hash: string; child: string | null }>();
-
-  for (let s = 0; s < chainTurns.length; s++) {
-    if (budget.stepsLeft <= 0) break;
-    const anchors = index.byContentHash.get(turnHashes[s]);
-    if (!anchors) continue;
-    for (const anchorNodeId of anchors) {
-      if (budget.stepsLeft <= 0) break;
-      // The anchor claim itself costs one step: with no budget left to claim
-      // even the hash-bucket anchor, the walker must report no match rather
-      // than an unverified one.
-      budget.stepsLeft -= 1;
-      budget.stepsUsed += 1;
-      let parent = anchorNodeId;
-      let matchEndIndex = s + 1;
-      while (matchEndIndex < chainTurns.length && budget.stepsLeft > 0) {
-        budget.stepsLeft -= 1;
-        budget.stepsUsed += 1;
-        const hash = turnHashes[matchEndIndex];
-        let edge = edges.get(parent);
-        if (!edge || edge.hash !== hash) {
-          const id = chainNodeIdFromHash(parent, hash);
-          edge = { hash, child: index.nodeIds.has(id) ? id : null };
-          edges.set(parent, edge);
-        }
-        if (edge.child === null) break;
-        parent = edge.child;
-        matchEndIndex++;
-      }
-      const anchorHasChild = index.parentsWithChildren.has(parent);
-      // Longest verified run wins outright. An equal-length run breaks
-      // toward anchorHasChild===false: a tie means both candidate anchors'
-      // recorded next-turn already differs from what's being requested (the
-      // walk stopped for the same reason on both), so the anchor with NO
-      // established child is the safe, unambiguous "just append here" — the
-      // other, having a different recorded child already, would incorrectly
-      // read as a divergence purely because it happened to be tried first.
-      const isBetter =
-        !best ||
-        matchEndIndex > best.matchEndIndex ||
-        (matchEndIndex === best.matchEndIndex && !anchorHasChild && best.anchorHasChild);
-      if (isBetter) {
-        best = { startIndex: s, matchEndIndex, anchorNodeId: parent, anchorHasChild };
-      }
-      // Can't do better than matching every turn through to the end.
-      if (best && best.matchEndIndex === chainTurns.length) {
-        return { match: best, stepsUsed: budget.stepsUsed };
-      }
-    }
-  }
-  return { match: best, stepsUsed: budget.stepsUsed };
+  return matchHashes(turnHashes, index, budget);
 }
 
 // ── Orchestration ─────────────────────────────────────────────────────────
 
 const MAX_STORED_ID_LENGTH = 128;
 
-export async function resolveConversationId(
-  input: ResolveConversationIdInput
-): Promise<ResolveConversationIdResult> {
+// Only send identity data across the thread boundary. In particular, do not
+// structured-clone (or retain in a queue) multi-megabyte request bodies.
+export function prepareConversation(input: ResolveConversationIdInput): ConversationJob {
   // Client override wins outright — deterministic, zero heuristic risk.
   // Same header feature #8249 already reads (chatCore.ts); we don't invent a
   // new prefix so the existing header's contract/format stays unchanged.
   if (input.clientSessionIdHeader && input.clientSessionIdHeader.trim()) {
-    const id = input.clientSessionIdHeader.trim().slice(0, MAX_STORED_ID_LENGTH);
-    touchOrCreateExternalConversation(id, { apiKeyId: input.apiKeyId });
-    return { conversationId: id, isNewConversation: false };
+    return {
+      sessionId: input.clientSessionIdHeader.trim().slice(0, MAX_STORED_ID_LENGTH),
+      apiKeyId: input.apiKeyId,
+    };
   }
 
   const turns = extractCanonicalTurns(input.body);
@@ -495,79 +357,16 @@ export async function resolveConversationId(
   // — previously every (start × anchor × walk-step) re-hashed the turn's full
   // text twice, which on long duplicate-heavy coding-agent histories blocked
   // the pre-routing request path for 10-130 s.
-  const turnHashes = chainTurns.map(hashTurnContent);
-  const walkBudget: ReconnectWalkBudget = { stepsLeft: DEFAULT_RECONNECT_MAX_STEPS, stepsUsed: 0 };
+  return {
+    fingerprintHash, apiKeyId: input.apiKeyId, correlationId: input.correlationId,
+    roles: chainTurns.map(turn => turn.role), turnHashes: chainTurns.map(hashTurnContent),
+  };
+}
 
-  const candidates = findAgenticConversationsByFingerprint(fingerprintHash);
-  for (const candidate of candidates) {
-    if (walkBudget.stepsLeft <= 0) break;
-    const index = getConversationTurnIndex(candidate.id);
-    if (index.nodeIds.size === 0) continue;
-
-    const { match } = findReconnectMatch(chainTurns, index, {
-      turnHashes,
-      budget: walkBudget,
-    });
-    // No match anywhere in the chain means this candidate isn't actually
-    // this conversation's lineage — it only shares the coarse fingerprint
-    // bucket (apiKeyId/model/toolNames), which real traffic proves is not
-    // enough to assume overlap on its own (see computeFingerprintHash's doc
-    // comment) — try the next candidate rather than attaching a completely
-    // unrelated turn.
-    if (!match) continue;
-
-    if (match.matchEndIndex === chainTurns.length) {
-      // Every turn from the reconnect point onward already exists on this
-      // chain (e.g. an exact retry, or the whole request is already fully
-      // recorded) — a real continuation, nothing new to insert.
-      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 });
-      return { conversationId: candidate.id, isNewConversation: false };
-    }
-
-    if (!match.anchorHasChild) {
-      // Genuine tail growth: the reconnect point has no recorded child yet,
-      // so turns[matchEndIndex:] are simply turns this conversation hasn't
-      // seen before — append them to this SAME chain. Turns before
-      // startIndex (a compacted-away prefix, if any) are never inserted —
-      // they don't represent new content, just the client's own context
-      // management.
-      const newNodes = buildNewNodes(
-        chainTurns,
-        match.matchEndIndex,
-        match.anchorNodeId,
-        candidate.id,
-        turnHashes
-      );
-      insertConversationTurnNodes(candidate.id, input.correlationId, newNodes);
-      updateAgenticConversation(candidate.id, { turnCount: candidate.turnCount + 1 });
-      return { conversationId: candidate.id, isNewConversation: false };
-    }
-
-    // The reconnect point already has a DIFFERENT recorded child — this
-    // request's turn at that position diverges from what's on file (a real
-    // OpenClaw cache-aware-context edit: turn `c` became `c'`). As of the
-    // 2026-08-06 redesign, an edited/duplicated turn no longer forks a
-    // branch inside this conversation's own chain — every StyxRouter
-    // conversation is now a single straight line, never a tree. The
-    // diverging history becomes its own independent conversation instead
-    // (built fresh below, from this request's full turn list) — distinct
-    // conversation ids for `a b c d` and `a b c' d'`, not one tree with two
-    // branches. This is both simpler to store/query and fixes a real UX
-    // problem the branching model had: real OpenClaw traffic accumulates
-    // dozens of edits per session, and indenting one more level per fork
-    // eventually left no horizontal space for content at all. Keep checking
-    // remaining candidates first, though — a later candidate may already BE
-    // that independent conversation from a previous edit at this same spot
-    // (e.g. a repeated retry of the edited turn), which should continue
-    // that one rather than minting yet another new id for it.
-  }
-
-  const id = `conv_${randomUUID()}`;
-  createAgenticConversation({ id, apiKeyId: input.apiKeyId, fingerprintHash });
-  insertConversationTurnNodes(
-    id,
-    input.correlationId,
-    buildNewNodes(chainTurns, 0, id, id, turnHashes)
-  );
-  return { conversationId: id, isNewConversation: true };
+export async function resolveConversationId(
+  input: ResolveConversationIdInput
+): Promise<ResolveConversationIdResult> {
+  // Submit before yielding: preserve arrival order, the caller's transaction
+  // and the reset fence. Workers only import the hash-chain implementation.
+  return runDatabaseJob({ kind: "conversation", input: prepareConversation(input) });
 }
