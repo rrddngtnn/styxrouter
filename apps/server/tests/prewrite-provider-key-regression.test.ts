@@ -2,14 +2,17 @@ import { expect, test, mock } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
-mock.module("@/shared/utils/testProcess", () => ({ isAutomatedTestProcess: () => false }));
+// Enable the real backup path only after test-mode database initialization.
+let initializing = true;
+mock.module("@/shared/utils/testProcess", () => ({ isAutomatedTestProcess: () => initializing }));
 const { getDbInstance, DB_BACKUPS_DIR } = await import("../src/lib/db/core");
 const { deleteProviderConnection, deleteProviderConnectionsByProvider } = await import("../src/lib/db/providers/deletion");
 const { deleteApiKey } = await import("../src/lib/db/apiKeys");
 const { readdirSync } = await import("node:fs");
+const db = getDbInstance();
+initializing = false;
 
 test("provider deletion awaits a snapshot containing the connection", async () => {
-  const db = getDbInstance();
   db.prepare("INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)").run("databaseSettings", "autoBackupEnabled", "true");
   db.prepare("INSERT INTO provider_connections (id, provider, auth_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
     .run("prewrite-provider", "fixture", "apikey", new Date().toISOString(), new Date().toISOString());
@@ -34,7 +37,6 @@ test("provider deletion awaits a snapshot containing the connection", async () =
 });
 
 test("provider-wide deletion does not delete connections inserted while backup is pending", async () => {
-  const db = getDbInstance();
   const insert = db.prepare("INSERT INTO provider_connections (id, provider, auth_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?)");
   const now = new Date().toISOString();
   insert.run("race-old", "race-provider", "apikey", now, now);
@@ -55,7 +57,6 @@ test("provider-wide deletion does not delete connections inserted while backup i
 });
 
 test("key deletion awaits a snapshot containing the key", async () => {
-  const db = getDbInstance();
   db.prepare("INSERT INTO api_keys (id, name, key, machine_id, created_at) VALUES (?, ?, ?, ?, ?)")
     .run("prewrite-key", "fixture", "fixture-key", "fixture-machine", new Date().toISOString());
   const original = db.backup;

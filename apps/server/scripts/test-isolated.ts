@@ -1,14 +1,19 @@
 #!/usr/bin/env bun
 // Bun shares a module cache and process.env across test files. Run each file in
 // its own process, with an isolated home and data directory before any imports.
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 const serverDir = resolve(import.meta.dir, "..");
 const inputs = process.argv.slice(2);
-const files: string[] = [];
+const listOnly = inputs[0] === "--list";
+if (listOnly) inputs.shift();
+const shard = inputs[0] === "--ci-shard";
+if (shard) inputs.shift();
+const spec = shard ? inputs.shift() : undefined;
+let files: string[] = [];
 function collect(input: string) {
   const full = isAbsolute(input) ? input : resolve(serverDir, input);
   if (statSync(full).isDirectory()) {
@@ -22,10 +27,66 @@ function collect(input: string) {
 for (const input of inputs.length ? inputs : ["tests"]) collect(input);
 if (!files.length) throw new Error("No test files found");
 
+// Keep the local runner serial. CI uses independent machines, not concurrent
+// processes sharing ports, a working directory, or the same SQLite fixtures.
+const label = (file: string) => relative(serverDir, file).replaceAll("\\", "/");
+if (shard) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(spec ?? "");
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (!match || total < 2 || total > 64 || index > total) throw new Error("Invalid --ci-shard N/TOTAL");
+  if (new Set(files).size !== files.length) throw new Error("Overlapping test inputs");
+
+  // Rough seconds for the slowest fixtures from a full run. Hints only: an
+  // unknown file always gets assigned, and a stale hint cannot skip a test.
+  const slow = new Map<string, number>([
+    ["token-health-observability-sdd", 33], ["panel-model-test-regression", 22],
+    ["provider-model-probe-integration", 17], ["account-model-probe", 16],
+    ["inference-idle-timeout-regression", 13], ["opencode-native-http-contract", 13],
+    ["version-refresh-independent-regression", 11], ["augment-api-http", 10],
+    ["generic-429-http-regression", 9], ["routing-trace-correlation-regression", 9],
+    ["routing-trace-fetch-provenance", 9], ["routing-trace-nonstream-independent", 9],
+    ["routing-trace-upstream-outcomes-regression", 9],
+  ]);
+  const buckets: string[][] = Array.from({ length: total }, () => []);
+  const loads = Array<number>(total - 1).fill(0);
+  const ordinary: { file: string; weight: number }[] = [];
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    if (/\b(?:CHROMIUM_PATH|CHROME_PATH|PLAYWRIGHT_MODULE)\b|["']caddy["']/.test(source)) {
+      buckets[0].push(file);
+    } else {
+      const key = label(file).replace(/^tests\//, "").replace(/\.test\.ts$/, "");
+      ordinary.push({ file, weight: slow.get(key) ?? (source.includes("--noEmit") ? 15 : 1) });
+    }
+  }
+  for (const { file, weight } of ordinary.sort((a, b) => b.weight - a.weight)) {
+    const lightest = loads.indexOf(Math.min(...loads));
+    buckets[lightest + 1].push(file);
+    loads[lightest] += weight;
+  }
+  if (buckets.some(bucket => !bucket.length)) throw new Error("Empty CI shard");
+  const all = files.length;
+  files = buckets[index - 1];
+  if (!listOnly) {
+    console.log(`Server shard ${spec}: ${files.length} of ${all} files`);
+    if (index === 1 && (!existsSync(process.env.CHROMIUM_PATH ?? "") ||
+        !existsSync(process.env.PLAYWRIGHT_MODULE ?? "") || !Bun.which("caddy"))) {
+      throw new Error("CI fixture shard requires Chromium, Playwright and Caddy");
+    }
+  }
+}
+if (listOnly) {
+  console.log(JSON.stringify(files.map(label)));
+  process.exit(0);
+}
+
 const root = mkdtempSync(join(tmpdir(), "styx-tests-"));
-let failed = 0;
+const failed: string[] = [];
+const timings: { file: string; ms: number }[] = [];
 try {
   for (const [index, file] of files.entries()) {
+    const start = performance.now();
     const sandbox = join(root, String(index));
     const home = join(sandbox, "home");
     const temp = join(sandbox, "tmp");
@@ -51,7 +112,7 @@ try {
       });
       if (!available) { console.error(`Refusing ${file}: fixed port ${port} is unavailable`); collision = true; }
     }
-    if (collision) { failed++; continue; }
+    if (collision) { failed.push(label(file)); continue; }
     // Do not forward application secrets, path overrides, or runtime injection flags.
     // Fixtures may explicitly provide synthetic keys to their own subprocesses.
     // The default inherited cwd is dotenv-free. Explicit cwd changes, symlinks,
@@ -73,10 +134,15 @@ try {
         ...Object.fromEntries(["PLAYWRIGHT_MODULE", "CHROMIUM_PATH", "LD_LIBRARY_PATH", "STYX_BROWSER_TMPDIR"].filter(key => process.env[key]).map(key => [key, process.env[key]])) },
       stdin: "inherit", stdout: "inherit", stderr: "inherit",
     });
-    if (child.exitCode !== 0) failed++;
+    timings.push({ file: label(file), ms: Math.round(performance.now() - start) });
+    if (child.exitCode !== 0) failed.push(label(file));
   }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-console.log(`\nIsolated test files: ${files.length - failed} passed, ${failed} failed (${files.length} total)`);
-if (failed) process.exitCode = 1;
+console.log(`\nIsolated test files: ${files.length - failed.length} passed, ${failed.length} failed (${files.length} total)`);
+if (shard) console.log("Slowest files (ms):", JSON.stringify(timings.sort((a, b) => b.ms - a.ms).slice(0, 5)));
+if (failed.length) {
+  console.error("Failed test files:", JSON.stringify(failed));
+  process.exitCode = 1;
+}
