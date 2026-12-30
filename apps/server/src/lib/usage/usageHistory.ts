@@ -8,7 +8,11 @@
  */
 
 import { getDbInstance } from "../db/core";
+import { runDatabaseJob } from "../db/databaseJobs.ts";
+import { trackUsageWrite } from "../db/pendingUsage.ts";
+import { syncCache } from "../../../open-sse/services/tokenLimitCounter.ts";
 import { protectPayloadForLog } from "../logPayloads";
+import { redactLogUrl } from "../logUrlRedaction";
 import {
   resolveOrphanedUsageAccountIdentity,
   resolveUsageAccountIdentity,
@@ -641,112 +645,51 @@ export interface UsageEntry {
 /**
  * Save request usage entry to SQLite.
  */
-export async function saveRequestUsage(entry: UsageEntry) {
+export async function saveRequestUsage(entry: UsageEntry, countTokens = false) {
   if (!shouldPersistToDisk) return;
 
   try {
     const db = getDbInstance();
-    const timestamp = entry.timestamp || new Date().toISOString();
+    const now = Date.now();
+    const timestamp = entry.timestamp || new Date(now).toISOString();
     const serviceTier = normalizeServiceTier(entry.serviceTier ?? entry.service_tier);
 
     const tokensInput = getLoggedInputTokens(entry.tokens);
     const tokensOutput = getLoggedOutputTokens(entry.tokens);
     const connection = entry.connectionId
-      ? (db.prepare("SELECT * FROM provider_connections WHERE id = ?").get(entry.connectionId) as
+      ? (db.prepare(`SELECT id, provider, auth_type, display_name, email, name, provider_specific_data
+          FROM provider_connections WHERE id = ?`).get(entry.connectionId) as
           Record<string, unknown> | undefined)
       : undefined;
     const accountIdentity = connection
       ? resolveUsageAccountIdentity(connection)
       : resolveOrphanedUsageAccountIdentity(entry.provider, entry.connectionId);
 
-    // Dedup guard: skip INSERT when an identical row already exists in the same
-    // second. This prevents double-counting when onRequestSuccess fires more
-    // than once (e.g. combo routing calling the callback from both the
-    // streaming and non-streaming paths for the same underlying request).
-    // Keyed on the natural identity of a request: timestamp + provider + model
-    // + connectionId + apiKeyId + token counts. If only the endpoint is missing
-    // on the existing row, fill it in rather than inserting a duplicate.
-    let inserted = false;
-
-    db.transaction(() => {
-      const existing = db
-        .prepare(
-          `SELECT id, endpoint FROM usage_history
-           WHERE timestamp = ?
-             AND COALESCE(provider, '')     = COALESCE(?, '')
-             AND COALESCE(model, '')        = COALESCE(?, '')
-             AND COALESCE(connection_id, '') = COALESCE(?, '')
-             AND COALESCE(api_key_id, '')   = COALESCE(?, '')
-             AND tokens_input  = ?
-             AND tokens_output = ?
-           ORDER BY id DESC LIMIT 1`
-        )
-        .get(
-          timestamp,
-          entry.provider || null,
-          entry.model || null,
-          entry.connectionId || null,
-          entry.apiKeyId || null,
-          tokensInput,
-          tokensOutput
-        ) as { id: number; endpoint: string | null } | undefined;
-
-      if (existing) {
-        // Back-fill endpoint if the original row missed it.
-        if (!existing.endpoint && entry.endpoint) {
-          db.prepare(`UPDATE usage_history SET endpoint = ? WHERE id = ?`).run(
-            entry.endpoint,
-            existing.id
-          );
-        }
-        return; // duplicate — do not insert
-      }
-
-      db.prepare(
-        `
-        INSERT INTO usage_history (provider, model, connection_id, account_key, account_label,
-          account_label_priority, api_key_id, api_key_name, tokens_input, tokens_output,
-          tokens_cache_read, tokens_cache_creation, tokens_reasoning, service_tier, status, success,
-          latency_ms, ttft_ms, error_code, combo_strategy, endpoint, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `
-      ).run(
-        entry.provider || null,
-        entry.model || null,
-        entry.connectionId || null,
-        accountIdentity.accountKey,
-        accountIdentity.accountLabel,
-        accountIdentity.accountLabelPriority,
-        entry.apiKeyId || null,
-        entry.apiKeyName || null,
-        tokensInput,
-        tokensOutput,
-        getPromptCacheReadTokens(entry.tokens),
-        getPromptCacheCreationTokens(entry.tokens),
-        getReasoningTokens(entry.tokens),
-        serviceTier,
-        entry.status || null,
-        entry.success === false ? 0 : 1,
-        Number.isFinite(Number(entry.latencyMs)) ? Number(entry.latencyMs) : 0,
-        Number.isFinite(Number(entry.timeToFirstTokenMs))
-          ? Number(entry.timeToFirstTokenMs)
-          : Number.isFinite(Number(entry.latencyMs))
-            ? Number(entry.latencyMs)
-            : 0,
-        entry.errorCode || null,
-        entry.comboStrategy || entry.combo_strategy || null,
-        entry.endpoint || null,
-        timestamp
-      );
-
-      inserted = true;
-    })();
+    const latency = Number.isFinite(Number(entry.latencyMs)) ? Number(entry.latencyMs) : 0;
+    const input = {
+      timestamp, serviceTier, ...accountIdentity,
+      provider: entry.provider || null, model: entry.model || null, connectionId: entry.connectionId || null,
+      apiKeyId: entry.apiKeyId || null, apiKeyName: entry.apiKeyName || null,
+      input: tokensInput, output: tokensOutput, cacheRead: getPromptCacheReadTokens(entry.tokens),
+      cacheCreation: getPromptCacheCreationTokens(entry.tokens), reasoning: getReasoningTokens(entry.tokens),
+      status: entry.status || null, success: entry.success === false ? 0 : 1, latency,
+      ttft: Number.isFinite(Number(entry.timeToFirstTokenMs)) ? Number(entry.timeToFirstTokenMs) : latency,
+      errorCode: entry.errorCode || null, comboStrategy: entry.comboStrategy || entry.combo_strategy || null,
+      endpoint: redactLogUrl(entry.endpoint || null), countTokensAt: countTokens ? now : null,
+    };
+    const nested = db.inTransaction === true;
+    const write = runDatabaseJob({ kind: "usage", input });
+    trackUsageWrite(input.apiKeyId, write);
+    const { inserted, counters } = await write;
+    // A savepoint release inside a caller-owned transaction is not a commit.
+    if (nested || !db.open) return;
+    for (const counter of counters) syncCache(counter.limitId, counter.windowStart, counter.total);
 
     // Decoupled via the event bus so usageHistory never imports providerLimits
     // (which would pull the executors/translator graph into the type-check surface).
     // Only emit when a row was actually inserted — not on dedup no-ops.
     if (inserted) {
-      emitUsageRecorded(entry.provider, entry.connectionId);
+      emitUsageRecorded(input.provider, input.connectionId);
     }
   } catch (error) {
     console.error("Failed to save usage stats:", error);

@@ -13,6 +13,7 @@
  */
 
 import { markServerStopping } from "@/lib/serverLifecycle";
+import { drainDatabaseJobs } from "./db/jobQueue.ts";
 
 /** Grace period before forced exit (default 30s, configurable) */
 const SHUTDOWN_TIMEOUT_MS = parseInt(process.env.SHUTDOWN_TIMEOUT_MS || "30000", 10);
@@ -117,6 +118,7 @@ async function cleanup(): Promise<void> {
       );
     }
     await closeCallLogSaves();
+    await drainDatabaseJobs();
     if (closeAuditDb()) {
       console.log("[Shutdown] MCP audit database checkpointed and closed.");
     }

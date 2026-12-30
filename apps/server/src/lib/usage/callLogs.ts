@@ -9,6 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { RequestPipelinePayloads } from "@styxrouter/open-sse/utils/requestLogger.ts";
 import { getDbInstance } from "../db/core";
+import { runDatabaseJob } from "../db/databaseJobs.ts";
+import type { CallLogSummary } from "../db/historyWrites.ts";
 import { getRequestDetailLogByCallLogId } from "../db/detailedLogs";
 import { shouldPersistToDisk } from "./migrations";
 import { getCallLogApiKeyContext } from "./callLogApiKeyContext";
@@ -68,6 +70,7 @@ export {
 type JsonRecord = Record<string, unknown>;
 
 const pendingCallLogSaves = new Set<Promise<void>>();
+const pendingResponses = new Map<string, Set<Promise<void>>>();
 let callLogSavesClosing = false;
 
 type CallLogSummaryRow = {
@@ -142,9 +145,8 @@ async function resolveAccountName(connectionId: string | null | undefined) {
   }
 
   try {
-    const { getProviderConnections } = await import("@/lib/localDb");
-    const connections = await getProviderConnections();
-    const conn = connections.find((item) => item.id === connectionId);
+    const conn = getDbInstance().prepare("SELECT name, email FROM provider_connections WHERE id = ?")
+      .get(connectionId) as { name: string | null; email: string | null } | undefined;
     if (conn) {
       account = pickDisplayValue(
         [toStringOrNull(conn.name), toStringOrNull(conn.email)],
@@ -543,33 +545,7 @@ async function saveCallLogOperation(entry: any): Promise<void> {
       }
     }
 
-    const db = getDbInstance();
-    db.prepare(
-      `
-      INSERT INTO call_logs (
-        id, timestamp, method, path, status, model, requested_model, provider,
-        account, connection_id, duration, tokens_in, tokens_out,
-        tokens_cache_read, tokens_cache_creation, tokens_reasoning, tokens_compressed,
-        reasoning_source, reasoning_chars,
-        cache_source, request_type, source_format, target_format, api_key_id, api_key_name,
-        combo_name, combo_step_id, combo_execution_key, error_summary, detail_state,
-        artifact_relpath, artifact_size_bytes, artifact_sha256,
-        has_request_body, has_response_body, has_pipeline_details, request_summary,
-        correlation_id, model_pinned, session_tag, response_id, error_type
-      )
-      VALUES (
-        @id, @timestamp, @method, @path, @status, @model, @requestedModel, @provider,
-        @account, @connectionId, @duration, @tokensIn, @tokensOut,
-        @tokensCacheRead, @tokensCacheCreation, @tokensReasoning, @tokensCompressed,
-        @reasoningSource, @reasoningChars,
-        @cacheSource, @requestType, @sourceFormat, @targetFormat, @apiKeyId, @apiKeyName,
-        @comboName, @comboStepId, @comboExecutionKey, @errorSummary, @detailState,
-        @artifactRelPath, @artifactSizeBytes, @artifactSha256,
-        @hasRequestBody, @hasResponseBody, @hasPipelineDetails, @requestSummary,
-        @correlationId, @modelPinned, @sessionTag, @responseId, @errorType
-      )
-    `
-    ).run({
+    const summary: CallLogSummary = {
       ...logEntry,
       errorSummary: toStoredErrorSummary(protectedError),
       detailState,
@@ -580,7 +556,8 @@ async function saveCallLogOperation(entry: any): Promise<void> {
       hasResponseBody: protectedResponseBody !== null ? 1 : 0,
       hasPipelineDetails: protectedPipelinePayloads ? 1 : 0,
       requestSummary,
-    });
+    };
+    await runDatabaseJob({ kind: "callLog", input: summary });
 
     scheduleCallLogRotation();
   } catch (error) {
@@ -591,13 +568,31 @@ async function saveCallLogOperation(entry: any): Promise<void> {
 export function saveCallLog(entry: any): Promise<void> {
   if (isPanelProbeLogContext() || !shouldPersistToDisk || callLogSavesClosing) return Promise.resolve();
 
+  const keyId = entry.apiKeyId || getCallLogApiKeyContext()?.apiKeyId;
+  const responseKey = keyId && typeof entry.responseId === "string" && entry.responseId
+    ? JSON.stringify([keyId, entry.responseId]) : null;
   const operation = saveCallLogOperation(entry);
   pendingCallLogSaves.add(operation);
-  void operation.then(
-    () => pendingCallLogSaves.delete(operation),
-    () => pendingCallLogSaves.delete(operation)
-  );
+  if (responseKey) {
+    const saves = pendingResponses.get(responseKey) ?? new Set();
+    saves.add(operation);
+    pendingResponses.set(responseKey, saves);
+  }
+  const remove = () => {
+    pendingCallLogSaves.delete(operation);
+    if (!responseKey) return;
+    const saves = pendingResponses.get(responseKey);
+    saves?.delete(operation);
+    if (!saves?.size) pendingResponses.delete(responseKey);
+  };
+  void operation.then(remove, remove);
   return operation;
+}
+
+export async function waitForResponseSave(responseId: string, apiKeyId: string | null) {
+  if (!apiKeyId || !responseId) return;
+  const saves = pendingResponses.get(JSON.stringify([apiKeyId, responseId]));
+  if (saves) await Promise.allSettled(saves);
 }
 
 export async function waitForCallLogSaves(timeoutMs: number): Promise<boolean> {

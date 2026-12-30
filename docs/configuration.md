@@ -21,12 +21,43 @@ Hono host; it is not a list of features enabled in this server.
 | `STORAGE_ENCRYPTION_KEY` | Used to derive the provider-credential encryption key. Generate a separate 64-character hex value and preserve it. |
 | `PORT` | Native HTTP port; default `20128`. Does not change the `0.0.0.0` binding. |
 | `DATA_DIR` | Data location; Docker sets `/data`. Use an absolute writable path for source installs. |
+| `STYX_DB_WORKER` | Set to `0` at startup to run SQLite jobs on the main connection. The worker is enabled by default when supported. |
 | `STYX_TRUSTED_PUBLIC_ORIGIN` | Exact canonical public HTTPS origin for management-write origin checks and proxied panel model tests. |
 | `AUTH_COOKIE_SECURE` | Set to `true` for Secure session cookies on HTTPS deployments. Do not enable it for plain HTTP local login. |
 
 Generate each secret separately with `openssl rand -hex 32`; use a long unique
 password rather than the template value. Restrict environment-file permissions
 and keep secrets out of Git, logs, and issue reports.
+
+## SQLite worker
+
+StyxRouter starts one database thread on demand. It uses the existing
+`DATA_DIR/storage.sqlite` file for conversation matching and turn writes,
+usage receipts and their token counters, call-log summaries, and the analytics
+and provider-by-date reports. Reports open read-only connections. Memory
+databases, caller-owned transactions, and drivers other than `bun:sqlite` or
+`node:sqlite` run inline, as do drivers without transaction-state reporting.
+
+The thread runs one job at a time. It accepts up to 16 jobs including the
+active one, with an estimated 8 MiB total input budget. Each connection has
+an 8 MiB SQLite page-cache target and a 2-second busy timeout. These are not
+limits on total process memory or query time. A job has a 120-second deadline
+including its wait. A native call may finish later; the router waits for the
+old thread to exit before replacing it and never retries an uncertain commit.
+
+If the queue fills, uncached reports return `503` with `Retry-After: 2`.
+Conversation tracking is best-effort; chat can continue without a tracked ID.
+Usage and call-log writes that cannot enter the queue use the main connection
+before dispatch. A completed chat's usage row and token counters commit
+together; policy checks wait for outstanding receipts for the same key.
+
+With a panel session, check `GET /api/process-health/latency` → `databaseWorker`.
+`starts`, `completed`, `failed`, `timeouts`, `rejected` and `inlineWrites`
+(overflow writes) are process counters. `running`, `queued` and `estimatedBytes`
+show the current backlog. `lastMs` and `maxMs` include queue time for completed
+jobs. Compare these with `eventLoop` delays. A request that needs a result can
+still wait for the disk or another writer. Authentication, routing, policy
+reads, pricing, response formatting and maintenance still run on the host.
 
 ## Panel sessions and API keys
 

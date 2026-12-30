@@ -4,6 +4,7 @@ import { DEFAULT_DATABASE_SETTINGS, type DatabaseSettings } from "@/types/databa
 
 import { backupDbFile } from "./backup";
 import { DATA_DIR, SQLITE_FILE, applyDatabaseOptimizationSettings, getDbInstance } from "./core";
+import { assertDatabaseJobsIdle } from "./jobQueue.ts";
 import { invalidateDbCache } from "./readCache";
 import { getDatabaseStats } from "./stats";
 import { getState as getVacuumSchedulerState, refreshVacuumScheduler } from "./vacuumScheduler";
@@ -269,6 +270,7 @@ export function updateDatabaseSettings(
 ): UserDatabaseSettings {
   const nextSettings = getUserDatabaseSettings();
   const optimizationUpdated = updates.optimization !== undefined;
+  if (optimizationUpdated) assertDatabaseJobsIdle();
 
   for (const section of DATABASE_SETTINGS_SECTIONS) {
     if (updates[section] !== undefined) {

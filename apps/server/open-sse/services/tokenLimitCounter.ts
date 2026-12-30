@@ -18,9 +18,10 @@ import {
   getWindowUsage,
   incrementWindowTokens,
   getTokenLimitsForRequest,
-  logTokenLimitReset,
   type TokenLimit,
-} from "@/lib/localDb";
+} from "../../src/lib/db/tokenLimits.ts";
+import { applyTokenDelta, historicalTokens } from "../../src/lib/db/tokenLimitQueries.ts";
+import { registerDbStateResetter } from "../../src/lib/db/stateReset.ts";
 
 interface CacheEntry {
   windowStart: string;
@@ -43,46 +44,7 @@ const CACHE_TTL_MS = 5_000;
  * Returns the windowed total (>= 0). DB-authoritative point-in-time read.
  */
 export function seedWindowUsageFromHistory(limit: TokenLimit, now = Date.now()): number {
-  const { periodStartAt } = resetWindowIfElapsed(limit, now);
-  const lowerBound = new Date(periodStartAt).toISOString();
-  const db = getDbInstance();
-
-  // Canonical billable total = input + output + reasoning. tokens_cache_read and
-  // tokens_cache_creation are a BREAKDOWN already inside tokens_input (see migration
-  // 012_fix_token_input_cache_tokens.sql) — summing them again would double-count.
-  // This must mirror computeBillableTokens() in chatCore/upstreamTimeouts.ts.
-  const tokenSum = `COALESCE(SUM(
-      COALESCE(tokens_input, 0) + COALESCE(tokens_output, 0)
-      + COALESCE(tokens_reasoning, 0)
-    ), 0) AS total`;
-
-  let row: unknown;
-  if (limit.scopeType === "model") {
-    row = db
-      .prepare(
-        `SELECT ${tokenSum} FROM usage_history
-         WHERE api_key_id = ? AND model = ? AND timestamp >= ?`
-      )
-      .get(limit.apiKeyId, limit.scopeValue, lowerBound);
-  } else if (limit.scopeType === "provider") {
-    row = db
-      .prepare(
-        `SELECT ${tokenSum} FROM usage_history
-         WHERE api_key_id = ? AND provider = ? AND timestamp >= ?`
-      )
-      .get(limit.apiKeyId, limit.scopeValue, lowerBound);
-  } else {
-    row = db
-      .prepare(
-        `SELECT ${tokenSum} FROM usage_history
-         WHERE api_key_id = ? AND timestamp >= ?`
-      )
-      .get(limit.apiKeyId, lowerBound);
-  }
-
-  const total = row && typeof row === "object" ? (row as { total?: unknown }).total : 0;
-  const n = typeof total === "number" ? total : Number(total);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  return historicalTokens(getDbInstance(), limit, now);
 }
 
 /**
@@ -116,12 +78,14 @@ export function getCurrentWindowUsage(
   // seed to the counter row so a subsequent recordTokenUsage increment does not
   // forget the existing historical usage in this window (force-fresh read then
   // first record must accumulate on top of history, not restart from 0).
-  if (dbUsage === 0 && (!cached || cached.windowStart !== windowStart)) {
+  if (dbUsage === 0 && (forceFresh || !cached || cached.windowStart !== windowStart)) {
     const seeded = seedWindowUsageFromHistory(limit, now);
     if (seeded > 0) {
-      // UPSERT creates the row at `seeded`; safe because there is no row yet
-      // (dbUsage === 0). Returns the new authoritative total.
-      dbUsage = incrementWindowTokens(limit.id, windowStart, seeded);
+      // A worker may have initialized the same window after our first read.
+      // Recheck under the write lock before seeding; never add a stale seed.
+      const db = getDbInstance();
+      dbUsage = db.immediate(() => getWindowUsage(limit, now) ||
+        incrementWindowTokens(limit.id, windowStart, seedWindowUsageFromHistory(limit, now)));
     }
   }
 
@@ -159,6 +123,7 @@ export function invalidateLimit(limitId: string): void {
 export function clearTokenLimitCache(): void {
   cache.clear();
 }
+registerDbStateResetter(clearTokenLimitCache);
 
 /**
  * Breach detail returned when an applicable token limit is exceeded. `remaining`
@@ -240,8 +205,7 @@ export function checkTokenLimits(
 /**
  * Record token consumption against every applicable token limit for a request.
  *
- * FIRE-AND-FORGET: scheduled on a microtask so it NEVER blocks the SSE stream.
- * The DB work runs inside a synchronous better-sqlite3 transaction so the
+ * Standalone compatibility helper. The DB work runs in a transaction so the
  * reset-detection + reset-log + atomic increment for all matching limits commit
  * atomically. The in-memory cache is updated to the new authoritative totals.
  *
@@ -264,79 +228,11 @@ export function recordTokenUsage(
   const delta = Number.isFinite(tokens) && tokens > 0 ? Math.floor(tokens) : 0;
   if (delta <= 0) return;
 
-  // Schedule off the hot path; never await, never block the stream.
-  Promise.resolve()
-    .then(() => {
-      const now = Date.now();
-      const limits = getTokenLimitsForRequest(apiKeyId, provider || "", model || "");
-      if (!limits || limits.length === 0) return;
-
-      const db = getDbInstance();
-      const applied: Array<{ limitId: string; windowStart: string; total: number }> = [];
-
-      const tx = db.transaction(() => {
-        for (const limit of limits) {
-          if (limit.enabled === false) continue;
-
-          const { windowStart } = resetWindowIfElapsed(limit, now);
-
-          const currentRow = db
-            .prepare(
-              "SELECT tokens_used FROM api_key_token_counters WHERE limit_id = ? AND window_start = ?"
-            )
-            .get(limit.id, windowStart) as { tokens_used?: number } | undefined;
-
-          // First write to a new window? Detect rollover from the prior window.
-          if (!currentRow) {
-            const priorRow = db
-              .prepare(
-                `SELECT window_start, tokens_used FROM api_key_token_counters
-                 WHERE limit_id = ? AND window_start < ?
-                 ORDER BY window_start DESC LIMIT 1`
-              )
-              .get(limit.id, windowStart) as
-              | { window_start?: string; tokens_used?: number }
-              | undefined;
-            const prevTokens =
-              priorRow && typeof priorRow.tokens_used === "number" ? priorRow.tokens_used : 0;
-            if (prevTokens > 0) {
-              logTokenLimitReset(limit.id, prevTokens, windowStart);
-            }
-
-            // Cold window with no counter row: seed from usage_history so the
-            // running total reflects prior usage already recorded in this window
-            // before applying the new delta. Synchronous (better-sqlite3) — safe
-            // inside this transaction. Mirrors getCurrentWindowUsage seed-on-miss.
-            const seeded = seedWindowUsageFromHistory(limit, now);
-            if (seeded > 0) {
-              incrementWindowTokens(limit.id, windowStart, seeded);
-            }
-          }
-
-          const total = incrementWindowTokens(limit.id, windowStart, delta);
-          applied.push({ limitId: limit.id, windowStart, total });
-        }
-      });
-
-      try {
-        tx();
-        // Update the read accelerator to the new authoritative totals.
-        for (const a of applied) {
-          syncCache(a.limitId, a.windowStart, a.total);
-        }
-      } catch (err) {
-        // better-sqlite3 auto-rolls-back on throw; verify we are not stuck mid-txn.
-        if (db.inTransaction) {
-          try {
-            db.exec("ROLLBACK");
-          } catch {
-            // already rolled back
-          }
-        }
-        // Swallow — usage recording must never surface to the request path.
-      }
-    })
-    .catch(() => {
-      // Microtask scheduling/setup failure — non-fatal, never blocks the stream.
-    });
+  // Compatibility for callers with no usage receipt. Chat writes both in one
+  // transaction instead of scheduling a second, independent increment.
+  void Promise.resolve().then(() => {
+    const db = getDbInstance();
+    const applied = db.immediate(() => applyTokenDelta(db, apiKeyId, provider, model, delta, Date.now()));
+    for (const a of applied) syncCache(a.limitId, a.windowStart, a.total);
+  }).catch(() => {});
 }

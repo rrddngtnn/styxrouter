@@ -3,18 +3,13 @@
  * decomposition, #3501 — response-handling slice of executeProviderRequest).
  *
  * Extracted from handleChatCore's non-streaming success path: records per-request usage analytics
- * for a successful non-streaming response — an optional trace console line, the fire-and-forget
- * `saveRequestUsage` row, and the per-api-key billable-token counter. Side-effect only (no handler
- * state is mutated, nothing is returned); best-effort, every write swallows its own errors. The
- * per-request context is threaded via `ctx` so the call site stays byte-identical; behaviour is
- * unchanged.
+ * for a successful non-streaming response. Await the receipt before returning
+ * the response. The history row and per-key token counters commit together.
  */
 
 import { saveRequestUsage } from "@/lib/usageDb";
 import { formatUsageLog } from "@/lib/usage/tokenAccounting";
 import { COLORS } from "../../utils/stream.ts";
-import { recordTokenUsage } from "../../services/tokenLimitCounter.ts";
-import { computeBillableTokens } from "./upstreamTimeouts.ts";
 import { type EffectiveServiceTier } from "./serviceTier.ts";
 
 export type RecordNonStreamingUsageStatsContext = {
@@ -39,9 +34,9 @@ function logUsageTrace(
   console.log(`${COLORS.green}${msg}${COLORS.reset}`);
 }
 
-function persistUsageRow(usage: object, ctx: RecordNonStreamingUsageStatsContext): void {
+function persistUsageRow(usage: object, ctx: RecordNonStreamingUsageStatsContext): Promise<void> {
   const { provider, connectionId, model, startTime, apiKeyInfo, effectiveServiceTier } = ctx;
-  saveRequestUsage({
+  return saveRequestUsage({
     provider: provider || "unknown",
     model: model || "unknown",
     tokens: usage,
@@ -57,34 +52,17 @@ function persistUsageRow(usage: object, ctx: RecordNonStreamingUsageStatsContext
     serviceTier: effectiveServiceTier,
     comboStrategy: ctx.isCombo ? ctx.comboStrategy || undefined : undefined,
     endpoint: ctx.endpoint || undefined,
-  }).catch((err) => {
+  }, true).catch((err) => {
     console.error("Failed to save usage stats:", err.message);
   });
 }
 
-function recordBillableTokens(
-  usage: object,
-  apiKeyInfo: RecordNonStreamingUsageStatsContext["apiKeyInfo"],
-  provider: string | null | undefined,
-  model: string | null | undefined
-): void {
-  if (!apiKeyInfo?.id) return;
-  try {
-    const billable = computeBillableTokens(usage);
-    if (billable > 0)
-      recordTokenUsage(apiKeyInfo.id, provider || "unknown", model || "unknown", billable);
-  } catch {
-    // never block the response on counter recording
-  }
-}
-
-export function recordNonStreamingUsageStats(
+export async function recordNonStreamingUsageStats(
   usage: unknown,
   ctx: RecordNonStreamingUsageStatsContext
-): void {
+): Promise<void> {
   if (!usage || typeof usage !== "object") return;
 
   if (ctx.traceEnabled) logUsageTrace(usage, ctx.provider, ctx.connectionId);
-  persistUsageRow(usage, ctx);
-  recordBillableTokens(usage, ctx.apiKeyInfo, ctx.provider, ctx.model);
+  await persistUsageRow(usage, ctx);
 }

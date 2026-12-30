@@ -18,6 +18,8 @@ import {
 import { isDashboardSessionAuthenticated } from "./apiAuth";
 import { resolveComboForModel } from "@/lib/db/modelComboMappings";
 import { checkBudget } from "@/domain/costRules";
+import { hasPendingUsage, waitForUsageWrites } from "@/lib/db/pendingUsage.ts";
+import { isDeepStrictEqual } from "node:util";
 import { checkTokenLimits } from "@styxrouter/open-sse/services/tokenLimitCounter.ts";
 import {
   errorResponse,
@@ -87,6 +89,7 @@ export interface ApiKeyMetadata {
   usedBudget?: number;
   isActive?: boolean;
   isBanned?: boolean;
+  revokedAt?: string | null;
   expiresAt?: string | null;
   accessSchedule?: AccessSchedule | null;
   maxRequestsPerDay?: number | null;
@@ -442,6 +445,7 @@ type PolicyContext = {
 
 function validateKeyStatus(context: PolicyContext): Response | null {
   const { apiKeyInfo } = context;
+  if (apiKeyInfo.revokedAt) return errorResponse(HTTP_STATUS.FORBIDDEN, "This API key is revoked");
   if (apiKeyInfo.isActive === false) {
     return errorResponse(HTTP_STATUS.FORBIDDEN, "This API key is disabled");
   }
@@ -715,6 +719,18 @@ export async function enforceApiKeyPolicy(
     return { apiKey, apiKeyInfo: null, rejection: null };
   }
 
+  if (hasPendingUsage(apiKeyInfo.id)) {
+    try {
+      await waitForUsageWrites(apiKeyInfo.id);
+      const current = await getApiKeyMetadata(apiKey);
+      if (!current || current.id !== apiKeyInfo.id) {
+        return { apiKey, apiKeyInfo: null, rejection: errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key") };
+      }
+      apiKeyInfo = current;
+    } catch {
+      return { apiKey, apiKeyInfo, rejection: errorResponse(HTTP_STATUS.SERVICE_UNAVAILABLE, "Usage accounting unavailable") };
+    }
+  }
   const context = { request, apiKey, apiKeyInfo, modelStr };
   const statusRejection = validateKeyStatus(context);
   if (statusRejection) return { apiKey, apiKeyInfo, rejection: statusRejection };
@@ -736,4 +752,22 @@ export async function enforceApiKeyPolicy(
   if (rateRejection) return { apiKey, apiKeyInfo, rejection: rateRejection };
 
   return { apiKey, apiKeyInfo, rejection: null };
+}
+
+/** Don't use an old grant after a queued conversation write. Do not charge
+ * request rate limits or run throttling twice. */
+export async function recheckKeyAfterTracking(policy: ApiKeyPolicyResult): Promise<Response | null> {
+  const { apiKey, apiKeyInfo } = policy;
+  if (!apiKey || !apiKeyInfo) return null;
+  try {
+    const current = await getApiKeyMetadata(apiKey);
+    if (!current || !isDeepStrictEqual(current, apiKeyInfo) || current.revokedAt ||
+        (current.expiresAt && !(Date.parse(current.expiresAt) > Date.now())) ||
+        (current.accessSchedule?.enabled && !isWithinSchedule(current.accessSchedule))) {
+      return errorResponse(HTTP_STATUS.FORBIDDEN, "API key policy changed while waiting");
+    }
+    return null;
+  } catch {
+    return errorResponse(HTTP_STATUS.SERVICE_UNAVAILABLE, "API key policy unavailable");
+  }
 }

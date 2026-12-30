@@ -1,25 +1,8 @@
-import { getProviderById } from "@/shared/constants/providers";
 import { stripCodexEffortSuffix } from "@styxrouter/open-sse/executors/codex/reasoningSuffix.ts";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
-import { getApiKeys } from "@/lib/db/apiKeys";
 import { getUserDatabaseSettings } from "@/lib/db/databaseSettings";
-import {
-  buildUnifiedSource,
-  buildPresetUnifiedSource,
-  getUsageSummary,
-  getDailyUsage,
-  getDailyCostRows,
-  getHeatmapRows,
-  getModelUsageRows,
-  getProviderUsageRows,
-  getAccountCostRows,
-  getAccountUsageRows,
-  getApiKeyUsageRows,
-  getApiKeyMetadataRows,
-  getWeeklyPatternRows,
-  getPresetCostModelRows,
-} from "@/lib/db/usageAnalytics";
-import { getFallbackStats, getErrorTypeBreakdown } from "@/lib/db/callLogStats";
+import { runDatabaseJob } from "@/lib/db/databaseJobs";
+import { DatabaseBusyError } from "@/lib/db/jobQueue";
 import { analyticsSnapshot } from "@/lib/db/usageAnalytics/cache";
 import { recordAnalyticsTiming } from "../../../../../server/latency.ts";
 import { buildByProviderRows } from "@/lib/usage/providerDisplayNames";
@@ -104,10 +87,6 @@ function normalizeServiceTier(value: unknown): "standard" | "priority" | "flex" 
 
 function getServiceTierLabelId(serviceTier: string): string {
   return normalizeServiceTier(serviceTier);
-}
-
-function appendWhereCondition(whereClause: string, condition: string): string {
-  return whereClause ? `${whereClause} AND (${condition})` : `WHERE (${condition})`;
 }
 
 function findKeyInsensitive(obj: Record<string, any> | undefined | null, key: string): any {
@@ -391,14 +370,6 @@ export async function GET(request: Request) {
       : endDate || null;
     const presetsParam = searchParams.get("presets");
 
-    const apiKeys = overview ? [] : await getApiKeys();
-    const currentApiKeyNames = new Map<string, string>();
-    for (const apiKey of apiKeys) {
-      if (typeof apiKey.id === "string" && typeof apiKey.name === "string") {
-        currentApiKeyNames.set(apiKey.id, apiKey.name);
-      }
-    }
-
     // Raw-data cutoff: must match cleanupUsageHistory's rollup/delete boundary —
     // retention.usageHistory (src/lib/db/cleanup.ts), NOT aggregation.rawDataRetentionDays.
     const dbSettings = getUserDatabaseSettings();
@@ -407,50 +378,10 @@ export async function GET(request: Request) {
     rawCutoff.setDate(rawCutoff.getDate() - rawRetentionDays);
     const rawCutoffIso = rawCutoff.toISOString();
 
-    const conditions = [];
-    const params: Record<string, string> = {};
-    if (provider) {
-      conditions.push("LOWER(provider) = LOWER(@provider)");
-      params.provider = provider;
-    }
-
-    if (sinceIso) {
-      conditions.push("timestamp >= @since");
-      params.since = sinceIso;
-    }
-    if (untilIso) {
-      conditions.push("timestamp <= @until");
-      params.until = untilIso;
-    }
-
-    let apiKeyWhere = "";
-    if (apiKeyIds.length > 0) {
-      const placeholders = apiKeyIds.map((_, i) => `@apiKey${i}`);
-      apiKeyIds.forEach((key, i) => {
-        params[`apiKey${i}`] = key;
-      });
-      apiKeyWhere = `(api_key_name IN (${placeholders.join(",")}) OR api_key_id IN (${placeholders.join(",")}))`;
-      conditions.push(apiKeyWhere);
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-    // Build the UNION data source that merges recent raw rows with older aggregated history.
-    // SQL is encapsulated in usageAnalytics.ts — the route only supplies filter parameters.
     const rawCutoffDate = rawCutoffIso.split("T")[0];
-    const apiKeyParamEntries: Record<string, string> = {};
-    apiKeyIds.forEach((key, i) => {
-      apiKeyParamEntries[`apiKey${i}`] = key;
-    });
-
-    const { unifiedSource, unifiedParams } = buildUnifiedSource({
-      sinceIso: sinceIso ?? null,
-      untilIso: untilIso ?? null,
-      rawCutoffDate,
-      apiKeyWhere,
-      apiKeyParams: apiKeyParamEntries,
-      provider,
-    });
+    const allowedRanges = new Set(["1d", "7d", "30d", "90d", "ytd", "all"]);
+    const presetRanges = overview || !presetsParam ? [] : [...new Set(presetsParam.split(",")
+      .map(preset => preset.trim()).filter(preset => allowedRanges.has(preset)))];
 
     // Fetch pricing data for cost calculation (no rows loaded)
     const { getPricing } = await import("@/lib/db/settings");
@@ -469,11 +400,6 @@ export async function GET(request: Request) {
       await import("@/lib/usage/costCalculator");
     const { PROVIDER_ID_TO_ALIAS } = await import("@styxrouter/open-sse/config/providerModels");
 
-    const summaryRow = getUsageSummary(unifiedSource, unifiedParams);
-
-    const dailyRows = getDailyUsage(unifiedSource, unifiedParams);
-    const dailyCostRows = getDailyCostRows(unifiedSource, unifiedParams);
-
     const heatmapStart = new Date();
     heatmapStart.setUTCDate(heatmapStart.getUTCDate() - 364);
     // Custom date range might need a wider heatmap window
@@ -484,44 +410,26 @@ export async function GET(request: Request) {
       }
     }
 
-    // Heatmap needs its own whereClause if api keys are filtered
-    const heatmapConditions = ["timestamp >= @heatmapStart"];
-    if (apiKeyWhere) heatmapConditions.push(apiKeyWhere);
-    const heatmapParams: Record<string, string> = { heatmapStart: heatmapStart.toISOString() };
-    if (provider) {
-      heatmapConditions.push("LOWER(provider) = LOWER(@provider)");
-      heatmapParams.provider = provider;
+    const {
+      summaryRow, dailyRows, dailyCostRows, modelRows, heatmapRows, providerRows,
+      accountCostRows, accountRows, apiKeyRows, apiKeyMetadataRows, weeklyRows,
+      fallbackRow, errorBreakdown, presetRows, apiKeys,
+    } = await runDatabaseJob({
+      kind: "report",
+      input: {
+        overview, provider, sinceIso, untilIso, rawCutoffDate, apiKeyIds,
+        heatmapStart: heatmapStart.toISOString(),
+        presets: presetRanges.filter(preset => preset !== range)
+          .map(preset => ({ range: preset, sinceIso: getRangeStartIso(preset) })),
+      },
+    });
+
+    const currentApiKeyNames = new Map<string, string>();
+    for (const apiKey of apiKeys) {
+      if (typeof apiKey.id === "string" && typeof apiKey.name === "string") {
+        currentApiKeyNames.set(apiKey.id, apiKey.name);
+      }
     }
-    if (apiKeyIds.length > 0) {
-      apiKeyIds.forEach((key, i) => {
-        heatmapParams[`apiKey${i}`] = key;
-      });
-    }
-
-    const heatmapRows = overview ? [] : getHeatmapRows(heatmapConditions, heatmapParams);
-
-    const modelRows = getModelUsageRows(unifiedSource, unifiedParams);
-
-    // Model rows already group the same underlying data by provider, model
-    // and service tier. Reuse them instead of issuing two more GROUP BYs.
-    const providerRows = overview ? [] : getProviderUsageRows(unifiedSource, unifiedParams);
-
-    const accountCostWhereClause = whereClause
-      .replace(/timestamp/g, "usage_history.timestamp")
-      .replace(/LOWER\(provider\)/g, "LOWER(usage_history.provider)")
-      .replace(/api_key_/g, "usage_history.api_key_");
-    const accountCostRows = overview ? [] : getAccountCostRows(accountCostWhereClause, params);
-
-    const accountRows = overview ? [] : getAccountUsageRows(accountCostWhereClause, params);
-
-    const apiKeyWhereClause = appendWhereCondition(
-      whereClause,
-      "(api_key_id IS NOT NULL AND api_key_id != '') OR (api_key_name IS NOT NULL AND api_key_name != '')"
-    );
-    const apiKeyRows = overview ? [] : getApiKeyUsageRows(apiKeyWhereClause, params);
-
-    const apiKeyMetadataRows = overview ? [] : getApiKeyMetadataRows(apiKeyWhereClause, params);
-
     const apiKeyMetadata = new Map<string, { latestName: string; aliases: Set<string> }>();
     for (const row of apiKeyMetadataRows) {
       const apiKeyId = toStringValue(row.apiKeyId);
@@ -536,11 +444,6 @@ export async function GET(request: Request) {
       addApiKeyAlias(existing.aliases, apiKeyName);
       apiKeyMetadata.set(groupKey, existing);
     }
-
-    const weeklyRows = overview ? [] : getWeeklyPatternRows(unifiedSource, unifiedParams);
-
-    const fallbackRow = overview ? null : getFallbackStats(whereClause, params);
-    const errorBreakdown = overview ? [] : getErrorTypeBreakdown(whereClause, params);
 
     const summary = {
       totalRequests: Number(summaryRow?.totalRequests || 0),
@@ -950,11 +853,6 @@ export async function GET(request: Request) {
     } as any;
 
     if (presetsParam) {
-      const allowedRanges = new Set(["1d", "7d", "30d", "90d", "ytd", "all"]);
-      const presetRanges = presetsParam
-        .split(",")
-        .map((preset) => preset.trim())
-        .filter((preset) => allowedRanges.has(preset));
       const presetSummaries: Record<string, { totalCost: number }> = {};
 
       for (const presetRange of presetRanges) {
@@ -965,17 +863,7 @@ export async function GET(request: Request) {
           continue;
         }
 
-        const presetSinceIso = getRangeStartIso(presetRange);
-        const { unifiedSource: pSrc, unifiedParams: pParams } = buildPresetUnifiedSource({
-          sinceIso: presetSinceIso ?? null,
-          untilIso: null,
-          rawCutoffDate,
-          apiKeyWhere,
-          apiKeyParams: apiKeyParamEntries,
-          provider,
-        });
-
-        const presetModelRows = getPresetCostModelRows(pSrc, pParams);
+        const presetModelRows = presetRows.find(preset => preset.range === presetRange)!.rows;
 
         let presetTotalCost = 0;
         for (const row of presetModelRows) {
@@ -998,6 +886,9 @@ export async function GET(request: Request) {
 
     return finish(analytics);
   } catch (error) {
+    if (error instanceof DatabaseBusyError) {
+      return Response.json({ error: "Database worker busy" }, { status: 503, headers: { "Retry-After": "2" } });
+    }
     console.error("Error computing analytics:", error);
     // Surface the real (sanitized) reason so the dashboard can show it instead of a
     // generic placeholder (#3356). buildErrorBody strips stacks/absolute paths.

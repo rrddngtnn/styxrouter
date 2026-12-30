@@ -10,6 +10,7 @@
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerHostShutdown, startBunHost } from "../server/hostShutdown.ts";
 
 const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(pkgRoot);
@@ -17,9 +18,8 @@ process.chdir(pkgRoot);
 const mod = await import("../server/styx.ts");
 const srv = mod.default;
 if (srv && typeof srv.fetch === "function") {
-  const bun = (globalThis as { Bun?: { serve?: (opts: unknown) => unknown } }).Bun;
-  if (typeof bun?.serve === "function") {
-    bun.serve(srv);
+  if (process.versions.bun) {
+    startBunHost(srv);
   } else {
     const { serve } = await import("@hono/node-server");
     const httpServer = serve({
@@ -31,13 +31,11 @@ if (srv && typeof srv.fetch === "function") {
     // are not terminated at Node's 5-minute default requestTimeout.
     if ("requestTimeout" in httpServer) httpServer.requestTimeout = 0;
     if ("timeout" in httpServer) httpServer.timeout = 0;
-    const shutdown = () => {
+    registerHostShutdown(() => new Promise<void>((resolve) => {
+      httpServer.close(() => resolve());
       if ("closeIdleConnections" in httpServer && typeof httpServer.closeIdleConnections === "function") {
         httpServer.closeIdleConnections();
       }
-      httpServer.close(() => process.exit(0));
-    };
-    process.once("SIGINT", shutdown);
-    process.once("SIGTERM", shutdown);
+    }));
   }
 }

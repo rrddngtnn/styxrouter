@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { extendQuotaSyncTimeout } from "./quotaSyncTimeout.ts";
+import { startBunHost } from "./hostShutdown.ts";
 import { servePanel } from "./panel.ts";
 import { handleChat, markExactTargetProbe } from "../src/sse/handlers/chat.ts";
 import { sanitizeProbeError, readBoundedProbeJson, sanitizeProbeOutput, isCompletedProbeChoice } from "./modelProbeResult.ts";
@@ -647,6 +648,7 @@ void (async () => {
   } catch (e: any) {
     console.warn("[BOOT] applyRuntimeSettings failed:", e?.message || e);
   }
+  if (process.env.STYX_TEST_MODE === "1" || process.env.BUN_TEST) return;
   try {
     const { getZcodeVersion } = await import("../open-sse/services/zcodeVersion.ts");
     await getZcodeVersion();
@@ -659,7 +661,7 @@ void (async () => {
 // those probes fail even though the server is listening. Pin `0.0.0.0` to
 // cover both IPv4 and IPv6 loopback traffic (dual-stack via mapped v6
 // addresses when IPv6 is enabled on the host).
-export default {
+const config = {
   port, hostname: "0.0.0.0",
   fetch(
     request: Request,
@@ -674,3 +676,9 @@ export default {
     return app.fetch(request, { peerAddress });
   },
 };
+
+// Direct Bun/Docker startup needs a server handle for stop(false). Do not
+// also hand Bun a default fetch export to auto-serve a second listener.
+const directBun = import.meta.main && Boolean(process.versions.bun);
+if (directBun) startBunHost(config);
+export default directBun ? undefined : config;

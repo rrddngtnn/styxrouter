@@ -116,6 +116,7 @@ import {
 } from "./chatHelpers";
 import { buildModalityBridgeHeader } from "@/lib/guardrails/modalityBridge/bridgeStats";
 import { resolveConversationId } from "@styxrouter/open-sse/services/conversationTracker.ts";
+import { waitForResponseSave } from "@/lib/usage/callLogs";
 import {
   isAntigravityMissingProjectError,
   isProviderBreakerFailureStatus,
@@ -150,7 +151,7 @@ import { resolveForcedConnectionForCredentialPool } from "../services/sessionAff
 import { RequestTelemetry, recordTelemetry } from "../../shared/utils/requestTelemetry";
 import { generateRequestId } from "../../shared/utils/requestId";
 import { logAuditEvent } from "../../lib/compliance/index";
-import { enforceApiKeyPolicy, hasModelAccessRules } from "../../shared/utils/apiKeyPolicy";
+import { enforceApiKeyPolicy, hasModelAccessRules, recheckKeyAfterTracking } from "../../shared/utils/apiKeyPolicy";
 import { hasProviderQuotaBypassScope } from "../../shared/constants/apiKeyPolicyScopes";
 import { cloneBoundedForLog } from "@styxrouter/open-sse/utils/requestLogger.ts";
 import { extractLastUserText, isInternalUsageCommand, handleInternalUsageCommand } from "@/lib/usage/internalUsageCommand";
@@ -745,6 +746,7 @@ async function handleChatImplementation(
   ) {
     const previousResponseId = (body as { previous_response_id: string }).previous_response_id;
     const detailedLoggingEnabled = await isDetailedLoggingEnabled();
+    if (detailedLoggingEnabled) await waitForResponseSave(previousResponseId, apiKeyInfo?.id ?? null);
     const stored = detailedLoggingEnabled
       ? resolvePreviousResponseState(previousResponseId, apiKeyInfo?.id ?? null)
       : null;
@@ -849,6 +851,11 @@ async function handleChatImplementation(
       error: error instanceof Error ? error.message : String(error),
     });
   }
+
+  // A client may disconnect while the database thread is queued or writing.
+  if (request.signal?.aborted) return errorResponse(499, "Request aborted");
+  const changedPolicy = await recheckKeyAfterTracking(policy);
+  if (changedPolicy) return changedPolicy;
 
   // T08: per-key active session limit (0 = unlimited).
   if (apiKeyInfo?.id && sessionId) {
@@ -2181,6 +2188,7 @@ async function handleSingleModelChat(
       }
       const { result, tlsFingerprintUsed } = execution;
       if (!result.success) releaseOAuthSession();
+      if (result.errorCode === "USAGE_ACCOUNTING_UNAVAILABLE") return result.response;
 
       const proxyLatency = Date.now() - proxyStartTime;
       const providerAlias = PROVIDER_ID_TO_ALIAS[provider] || provider;
