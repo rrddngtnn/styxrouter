@@ -7,6 +7,7 @@ published as `ghcr.io/rrddngtnn/styxrouter:<tag>` for `linux/amd64`.
 
 | Version | Date | Summary |
 | --- | --- | --- |
+| v0.5.20 | 2026-12-30 | Move conversation tracking, usage and call-log writes, and dashboard analytics queries to a bounded SQLite worker on supported runtimes. Count a chat's first usage record only once in a new token window. Add worker diagnostics and a `STYX_DB_WORKER=0` opt-out. No database migration. |
 | v0.5.19 | 2026-12-30 | Reuse verified lookups when matching long conversation histories. Preserve native one-token truncations during Claude Desktop connection checks instead of returning a false 502. No database migration. |
 | v0.5.18 | 2026-12-29 | Load panel pages on demand, fetch a smaller Overview report and defer model labels until needed. Reuse analytics aggregates, invalidate cached reports on relevant writes and expose event-loop delay and analytics timing to signed-in administrators. No database migration. |
 | v0.5.17 | 2026-12-29 | Choose GPT, Gemini, custom chat routes and combos in Claude Desktop through automatic discovery or ordered pins. StyxRouter preserves the original labels and checks access on the restored target for Messages and token counts. Translated routes still reject unsupported tool reviews. No database migration. |
